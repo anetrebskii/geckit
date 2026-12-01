@@ -168,7 +168,8 @@ export function application(runtime: CoreRuntime) {
   return {
     'service:bootstrap': async () => {
       void sessions.refresh(getSettings().projects).then(() => runtime.refreshManager()).catch(() => undefined)
-      return { ...runtime.current(), manager: runtime.managerView(), speech: speechModel(), home: homedir(), platform: process.platform, name: machineName(hostname()), version }
+      const state: Omit<ReturnType<CoreRuntime['current']>, 'sessionRevision'> & { readonly sessionRevision?: number } = runtime.current()
+      return { ...state, manager: runtime.managerView(), speech: speechModel(), home: homedir(), platform: process.platform, name: machineName(hostname()), version }
     },
     /** What a remote workspace needs of this computer to start, without the whole state that `service:bootstrap` carries. */
     'service:about': () => ({ speech: speechModel(), home: homedir(), platform: process.platform, name: machineName(hostname()), version }),

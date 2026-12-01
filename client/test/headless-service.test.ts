@@ -16,6 +16,7 @@ import type { ManagerView } from '../src/shared/manager'
 import type { ChannelsView } from '../src/shared/channels'
 import { askedEndpoint } from '../src/cli/endpoint'
 import { connectRpc } from '../src/core/rpc'
+import type { RpcEvent } from '../src/core/rpc'
 import { parseConfiguration } from '../src/core/configuration'
 import type { ServiceEvents, ServiceMethods } from '../src/service/application'
 
@@ -124,8 +125,22 @@ it('runs without display or Electron, rejects competitors and private-socket cal
   expect(await raw({ action: 'operator', args: ['shutdown'], token: 'wrong' })).toEqual({ ok: false, error: 'Operator access denied.' })
   await expect(exec(process.execPath, [join(folder, 'service', 'cli.js'), 'service', 'status'], { cwd: client, env: { ...env, CODEX_THREAD_ID: 'agent' } })).rejects.toMatchObject({ code: 1, stdout: expect.stringContaining('Operator access denied.') })
   expect(await cli('projects', 'add', project)).toContain(project)
-  const id = await send('complete')
-  await eventually(() => items(id), (all) => all.some((one) => one.kind === 'theirs' && one.text === 'fixture:complete'))
+  const events: RpcEvent<ServiceEvents>[] = []
+  const token = (await readFile(join(directory, 'operator-token'), 'utf8')).trim()
+  const desktop = await connectRpc<ServiceMethods, ServiceEvents>(directory, token, (event) => events.push(event), 'session-deltas')
+  try {
+    const initial = await desktop.call('service:bootstrap')
+    expect(initial.sessionRevision).toEqual(expect.any(Number))
+    const id = await send('complete')
+    await eventually(() => items(id), (all) => all.some((one) => one.kind === 'theirs' && one.text === 'fixture:complete'))
+    await eventually(async () => events, (all) => all.some((event) => event.name === 'desktop:sessionsChanged'
+      && event.args[0].revision > (initial.sessionRevision ?? -1)
+      && event.args[0].changed.some((row) => row.id === id)))
+    expect(events.some((event) => event.name === 'chat:sessions')).toBe(false)
+  } finally {
+    desktop.close()
+    await desktop.closed
+  }
 }, 20_000)
 
 it('applies agent settings and shortcuts through real CLI/handlers without approval, persists and runs the changed prompt', async () => {

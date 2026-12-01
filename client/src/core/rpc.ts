@@ -7,6 +7,7 @@ import { deserialize, serialize } from 'node:v8'
 
 import { askedEndpoint } from '../cli/endpoint'
 import { RpcOutput, RpcOutputLimitError } from './rpc-output'
+import type { RpcOutputPressure } from './rpc-output'
 
 const VERSION = 1
 const MAX_FRAME = 64 * 1024 * 1024
@@ -25,7 +26,8 @@ export type RpcEvent<Events extends MethodsOf<Events>> = {
 interface RequestFrame { readonly kind: 'request'; readonly id: number; readonly name: string; readonly args: Value[] }
 type ReplyFrame = Pick<RequestFrame, 'id'> & ({ readonly kind: 'result'; readonly value: Value } | { readonly kind: 'failure'; readonly error: string })
 type EventFrame = Pick<RequestFrame, 'name' | 'args'> & { readonly kind: 'event' }
-type Frame = RequestFrame | ReplyFrame | EventFrame | { readonly kind: 'hello'; readonly version: number; readonly token: string } | { readonly kind: 'accepted' } | { readonly kind: 'rejected'; readonly error: string }
+type EventMode = 'legacy' | 'session-deltas' | 'none'
+type Frame = RequestFrame | ReplyFrame | EventFrame | { readonly kind: 'hello'; readonly version: number; readonly token: string; readonly events?: EventMode } | { readonly kind: 'accepted' } | { readonly kind: 'rejected'; readonly error: string }
 
 export interface RpcClient<Methods extends MethodsOf<Methods>> {
   call<K extends EventName<Methods>>(method: K, ...args: Parameters<Methods[K]>): Promise<Awaited<ReturnType<Methods[K]>>>
@@ -36,6 +38,7 @@ export interface RpcClient<Methods extends MethodsOf<Methods>> {
 export interface RpcSocketClosure {
   readonly reason: string
   readonly code?: string
+  readonly pressure?: RpcOutputPressure
 }
 
 export class RpcDisconnectedError extends Error {
@@ -45,7 +48,9 @@ export class RpcDisconnectedError extends Error {
 export interface RpcServer<Events extends MethodsOf<Events>> {
   readonly ready: Promise<void>
   readonly connections: number
+  hasSubscribers(mode: Exclude<EventMode, 'none'>): boolean
   broadcast<K extends EventName<Events>>(event: K, ...args: Parameters<Events[K]>): void
+  broadcastTo<K extends EventName<Events>>(mode: Exclude<EventMode, 'none'>, event: K, ...args: Parameters<Events[K]>): void
   close(): Promise<void>
 }
 
@@ -61,7 +66,8 @@ export function rpcErrorCode(error: unknown): string | undefined {
 function closure(socket: Socket): RpcSocketClosure {
   const reason = closeReasons.get(socket) ?? (socket.errored === null ? 'peer-closed' : 'socket-error')
   const code = rpcErrorCode(socket.errored)
-  return { reason, ...(code === undefined ? {} : { code }) }
+  const pressure = socket.errored instanceof RpcOutputLimitError ? socket.errored.pressure : undefined
+  return { reason, ...(code === undefined ? {} : { code }), ...(pressure === undefined ? {} : { pressure }) }
 }
 
 function destroy(socket: Socket, reason: string, error?: Error): void {
@@ -74,7 +80,10 @@ function frame(bytes: Buffer): Frame {
   const value: unknown = deserialize(bytes)
   if (value === null || typeof value !== 'object' || !('kind' in value)) throw new Error('Invalid GeckIt service frame.')
   if (value.kind === 'accepted') return { kind: value.kind }
-  if (value.kind === 'hello' && 'version' in value && typeof value.version === 'number' && 'token' in value && typeof value.token === 'string') return { kind: value.kind, version: value.version, token: value.token }
+  if (value.kind === 'hello' && 'version' in value && typeof value.version === 'number' && 'token' in value && typeof value.token === 'string') {
+    const events = 'events' in value && (value.events === 'session-deltas' || value.events === 'none') ? value.events : 'legacy'
+    return { kind: value.kind, version: value.version, token: value.token, events }
+  }
   if (value.kind === 'rejected' && 'error' in value && typeof value.error === 'string') return { kind: value.kind, error: value.error }
   if ((value.kind === 'request' || value.kind === 'event') && 'name' in value && typeof value.name === 'string' && 'args' in value && Array.isArray(value.args)) {
     if (value.kind === 'event') return { kind: value.kind, name: value.name, args: value.args as Value[] }
@@ -97,7 +106,7 @@ function updateKey(value: Frame): string | undefined {
   return JSON.stringify([value.name, update.id, item.id])
 }
 
-function send(socket: Socket, value: Frame, flushed?: () => void): boolean {
+function send(socket: Socket, value: Frame, flushed?: () => void, method?: string): boolean {
   if (socket.destroyed || !socket.writable) return false
   try {
     let body = serialize(value)
@@ -116,7 +125,8 @@ function send(socket: Socket, value: Frame, flushed?: () => void): boolean {
       })
       outputs.set(socket, output)
     }
-    output.send(Buffer.concat([size, body]), updateKey(value), oversized ? undefined : flushed)
+    const label = 'name' in value ? value.name : method ?? value.kind
+    output.send(Buffer.concat([size, body]), updateKey(value), oversized ? undefined : flushed, label)
     return true
   } catch (error) {
     destroy(socket, error instanceof RpcOutputLimitError ? 'output-queue-full' : 'write-frame', error instanceof Error ? error : new Error(String(error)))
@@ -181,7 +191,7 @@ interface RpcServerOptions<Methods> {
 
 export function listenRpc<Methods extends MethodsOf<Methods>, Events extends MethodsOf<Events>>(directory: string, token: string, methods: Methods, options: RpcServerOptions<Methods> = {}): RpcServer<Events> {
   const sockets = new Set<Socket>()
-  const authenticated = new Set<Socket>()
+  const authenticated = new Map<Socket, EventMode>()
   let closing: Promise<void> | undefined
   mkdirSync(directory, { recursive: true, mode: 0o700 })
   const server = createServer((socket) => {
@@ -204,7 +214,7 @@ export function listenRpc<Methods extends MethodsOf<Methods>, Events extends Met
           return
         }
         clearTimeout(timer)
-        authenticated.add(socket)
+        authenticated.set(socket, message.events ?? 'legacy')
         send(socket, { kind: 'accepted' })
         options.onConnect?.()
         return
@@ -216,8 +226,8 @@ export function listenRpc<Methods extends MethodsOf<Methods>, Events extends Met
       if (message.name === options.observeCloseAfter) observeClose = true
       pending.add(message.id)
       void Promise.resolve().then(() => method(...message.args as never[]) as Value | Promise<Value>).then(
-        (value) => { send(socket, { kind: 'result', id: message.id, value }, () => options.onAnswered?.(message.name as EventName<Methods>)) },
-        (error: Error) => { send(socket, { kind: 'failure', id: message.id, error: error instanceof Error ? error.message : String(error) }) },
+        (value) => { send(socket, { kind: 'result', id: message.id, value }, () => options.onAnswered?.(message.name as EventName<Methods>), message.name) },
+        (error: Error) => { send(socket, { kind: 'failure', id: message.id, error: error instanceof Error ? error.message : String(error) }, undefined, message.name) },
       ).finally(() => pending.delete(message.id))
     })
   })
@@ -233,8 +243,15 @@ export function listenRpc<Methods extends MethodsOf<Methods>, Events extends Met
   return {
     ready,
     get connections() { return authenticated.size },
+    hasSubscribers: (mode) => {
+      for (const subscribed of authenticated.values()) if (subscribed === mode) return true
+      return false
+    },
     broadcast: (name, ...args) => {
-      for (const socket of authenticated) send(socket, { kind: 'event', name, args: args as Value[] })
+      for (const [socket, mode] of authenticated) if (mode !== 'none') send(socket, { kind: 'event', name, args: args as Value[] })
+    },
+    broadcastTo: (mode, name, ...args) => {
+      for (const [socket, subscribed] of authenticated) if (subscribed === mode) send(socket, { kind: 'event', name, args: args as Value[] })
     },
     close: () => {
       if (closing) return closing
@@ -248,7 +265,7 @@ export function listenRpc<Methods extends MethodsOf<Methods>, Events extends Met
   }
 }
 
-export function connectRpc<Methods extends MethodsOf<Methods>, Events extends MethodsOf<Events>>(directory: string, token: string, onEvent?: (event: RpcEvent<Events>) => void): Promise<RpcClient<Methods>> {
+export function connectRpc<Methods extends MethodsOf<Methods>, Events extends MethodsOf<Events>>(directory: string, token: string, onEvent?: (event: RpcEvent<Events>) => void, events: EventMode = onEvent === undefined ? 'none' : 'legacy'): Promise<RpcClient<Methods>> {
   return new Promise((resolve, reject) => {
     const socket = connect(rpcEndpoint(directory))
     let accepted = false
@@ -258,7 +275,7 @@ export function connectRpc<Methods extends MethodsOf<Methods>, Events extends Me
     let finish: (details: RpcSocketClosure) => void = () => undefined
     const closed = new Promise<RpcSocketClosure>((done) => { finish = done })
     const timer = setTimeout(() => destroy(socket, 'handshake-timeout', new Error('GeckIt service authentication timed out.')), HANDSHAKE_TIMEOUT)
-    socket.once('connect', () => { send(socket, { kind: 'hello', version: VERSION, token }) })
+    socket.once('connect', () => { send(socket, { kind: 'hello', version: VERSION, token, events }) })
     socket.on('error', (error: NodeJS.ErrnoException) => { failure = accepted && error.code !== undefined ? new Error('GeckIt service disconnected.', { cause: error }) : error })
     socket.on('close', () => {
       clearTimeout(timer)

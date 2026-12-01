@@ -9,10 +9,12 @@ import { version } from '../src/shared/version'
 import { askedEndpoint } from '../src/cli/endpoint'
 import { listenRpc, rpcEndpoint } from '../src/core/rpc'
 import type { RpcEvent } from '../src/core/rpc'
+import { sessionListUpdates } from '../src/core/session-list-sync'
 import { connectDesktop, ServiceCompatibilityError } from '../src/main/service-client'
 import type { DesktopServiceClient } from '../src/main/service-client'
 import type { ServiceEvents, ServiceMethods } from '../src/service/application'
 import { DEFAULT_SETTINGS } from '../src/shared/api'
+import type { ChatSession } from '../src/shared/api'
 import { DEFAULT_MANAGER_CONFIG } from '../src/shared/manager'
 import type { ChannelScreenRequest } from '../src/shared/channel-ui'
 import type { ChannelId } from '../src/shared/channels'
@@ -80,6 +82,42 @@ it('attaches to an existing service, publishes bootstrap before buffered events,
   await expect(client.call('settings:get')).rejects.toThrow('disconnected')
   const second = await attach(path)
   expect(second.connected).toBe(true)
+})
+
+it('applies only session changes newer than bootstrap and preserves ties, additions and removals', async () => {
+  const path = directory()
+  writeFileSync(join(path, 'operator-token'), 'secret', { mode: 0o600 })
+  const a: ChatSession = { id: 'a', root: '/a', title: 'A', stands: '', state: 'idle', at: 1, here: true, mode: 'manual' }
+  const b = { ...a, id: 'b' }
+  const c = { ...a, id: 'c', at: 2 }
+  const update = sessionListUpdates([a, b])
+  const publish = (rows: ChatSession[], revision: number): void => {
+    const change = update(rows, revision)
+    if (change !== undefined) server.broadcastTo('session-deltas', 'desktop:sessionsChanged', change)
+  }
+  const methods = {
+    'desktop:hello': () => hello(),
+    'service:bootstrap': () => {
+      publish([a], 1)
+      publish([b, a], 2)
+      const state = { ...snapshot(), sessions: [b, a], sessionRevision: 2 }
+      publish([a, b], 3)
+      return state
+    },
+  }
+  const server = listenRpc<typeof methods, ServiceEvents>(path, 'secret', methods)
+  cleanup.push(server.close)
+  await server.ready
+  const delivered: (readonly ChatSession[])[] = []
+  const client = await attach(path, (event) => {
+    if (event.name === 'chat:sessions') delivered.push(event.args[0])
+  })
+  expect(client.snapshot.sessions).toEqual([b, a])
+  expect(delivered).toEqual([[a, b]])
+  publish([{ ...c, title: 'Added' }, a], 4)
+  publish([{ ...c, title: 'Added' }, { ...a }], 5)
+  await client.call('desktop:hello')
+  expect(delivered).toEqual([[a, b], [{ ...c, title: 'Added' }, a]])
 })
 
 it('rejects disconnected and uncertain writes, reconnects to fresh credentials, and does not replay mutations', async () => {

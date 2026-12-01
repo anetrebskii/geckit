@@ -8,6 +8,7 @@ import { version as bundledVersion } from '../shared/version'
 import { askedEndpoint, endpointOnDisk } from '../cli/endpoint'
 import { connectRpc, rpcEndpoint, rpcErrorCode } from '../core/rpc'
 import { canStartService, serviceCrashed } from '../core/ownership'
+import { applySessionListChange } from '../core/session-list-sync'
 import type { RpcClient, RpcEvent } from '../core/rpc'
 import type { ServiceEvents, ServiceMethods } from '../service/application'
 
@@ -111,6 +112,19 @@ export async function connectDesktop(options: DesktopServiceOptions): Promise<De
     let stage = 'credentials'
     let timedOut = false
     const buffered: RpcEvent<ServiceEvents>[] = []
+    let sessions: Snapshot['sessions'] = []
+    let revision = 0
+    const deliver = (event: RpcEvent<ServiceEvents>): void => {
+      if (event.name === 'desktop:sessionsChanged') {
+        const [change] = event.args
+        if (change.revision <= revision) return
+        revision = change.revision
+        sessions = applySessionListChange(sessions, change)
+        options.onEvent({ name: 'chat:sessions', args: [sessions] })
+        return
+      }
+      options.onEvent(event)
+    }
     let delivering = false
     let abandoned = false
     let connection: RpcClient<ServiceMethods> | undefined
@@ -120,9 +134,9 @@ export async function connectDesktop(options: DesktopServiceOptions): Promise<De
       if (!token) throw new Error('GeckIt service credentials are not ready.')
       stage = 'connect'
       const connecting = connectRpc<ServiceMethods, ServiceEvents>(options.directory, token, (event) => {
-        if (delivering) options.onEvent(event)
+        if (delivering) deliver(event)
         else buffered.push(event)
-      })
+      }, 'session-deltas')
       void connecting.then((connection) => { if (abandoned) connection.close() }, () => undefined)
       const expired = new Promise<never>((_resolve, reject) => {
         timeout = setTimeout(() => {
@@ -144,6 +158,8 @@ export async function connectDesktop(options: DesktopServiceOptions): Promise<De
       stage = 'bootstrap'
       const state = await Promise.race([connection.call('service:bootstrap'), expired])
       if (closed) { connection.close(); return }
+      sessions = state.sessions
+      revision = state.sessionRevision ?? 0
       snapshot = state
       connectionError = undefined
       current = connection
@@ -161,7 +177,8 @@ export async function connectDesktop(options: DesktopServiceOptions): Promise<De
       stage = 'apply-snapshot'
       options.onConnect?.(state)
       delivering = true
-      for (const event of buffered) options.onEvent(event)
+      for (const event of buffered) deliver(event)
+      buffered.length = 0
       if (outage !== undefined) {
         log.info('GeckIt desktop RPC reconnected', { pid, attempts: outage.attempts, elapsedMs: Math.round(performance.now() - outage.started) })
         outage = undefined

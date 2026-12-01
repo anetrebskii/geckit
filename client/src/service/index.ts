@@ -17,6 +17,7 @@ import { ownDataDirectory } from '../core/ownership'
 import { applyConfigurationImport } from '../core/configuration-transfer'
 import { configureCorePlatform, defaultDataDirectory } from '../core/platform'
 import { createRuntime } from '../core/runtime'
+import { sessionListUpdates } from '../core/session-list-sync'
 import { application } from '../core/application'
 import { serveLocal } from '../core/socket'
 import { listenRpc } from '../core/rpc'
@@ -147,7 +148,20 @@ async function main(): Promise<void> {
     })
     rooms = shareRooms(runtime.shares)
     rooms.keep(runtime.shares.rooms())
+    let previousSessions = targetRuntime.sessionList().sessions
+    let sessionUpdates: ReturnType<typeof sessionListUpdates> | undefined
     unsubscribe = runtime.subscribe((event) => {
+      if (event.name === 'chat:sessions') {
+        const { sessions, sessionRevision } = targetRuntime.sessionList()
+        if (rpc?.hasSubscribers('session-deltas') === true) {
+          sessionUpdates ??= sessionListUpdates(previousSessions)
+          const change = sessionUpdates(sessions, sessionRevision)
+          if (change !== undefined) rpc.broadcastTo('session-deltas', 'desktop:sessionsChanged', change)
+        } else sessionUpdates = undefined
+        previousSessions = sessions
+        rpc?.broadcastTo('legacy', 'chat:sessions', sessions)
+        return
+      }
       if (event.name === 'peer:shares') rooms?.keep(event.args[0])
       if (event.name === 'core:terminal' && rpc?.connections === 0) {
         const status = event.args[2]
