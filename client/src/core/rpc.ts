@@ -6,12 +6,13 @@ import { join } from 'node:path'
 import { deserialize, serialize } from 'node:v8'
 
 import { askedEndpoint } from '../cli/endpoint'
-import { RpcOutput } from './rpc-output'
+import { RpcOutput, RpcOutputLimitError } from './rpc-output'
 
 const VERSION = 1
 const MAX_FRAME = 64 * 1024 * 1024
 const HANDSHAKE_TIMEOUT = 5_000
 const outputs = new WeakMap<Socket, RpcOutput>()
+const closeReasons = new WeakMap<Socket, string>()
 
 type MethodsOf<T> = { [K in keyof T]: (...args: never[]) => void }
 type Value = object | string | number | boolean | bigint | null | undefined
@@ -29,7 +30,12 @@ type Frame = RequestFrame | ReplyFrame | EventFrame | { readonly kind: 'hello'; 
 export interface RpcClient<Methods extends MethodsOf<Methods>> {
   call<K extends EventName<Methods>>(method: K, ...args: Parameters<Methods[K]>): Promise<Awaited<ReturnType<Methods[K]>>>
   close(): void
-  readonly closed: Promise<void>
+  readonly closed: Promise<RpcSocketClosure>
+}
+
+export interface RpcSocketClosure {
+  readonly reason: string
+  readonly code?: string
 }
 
 export class RpcDisconnectedError extends Error {
@@ -45,6 +51,23 @@ export interface RpcServer<Events extends MethodsOf<Events>> {
 
 export function rpcEndpoint(directory: string): string {
   return process.platform === 'win32' ? `${askedEndpoint(directory)}-control` : join(directory, 'control.sock')
+}
+
+export function rpcErrorCode(error: unknown): string | undefined {
+  const code = error instanceof Error ? (error as NodeJS.ErrnoException).code : undefined
+  return typeof code === 'string' && /^E[A-Z0-9_]+$/.test(code) ? code : undefined
+}
+
+function closure(socket: Socket): RpcSocketClosure {
+  const reason = closeReasons.get(socket) ?? (socket.errored === null ? 'peer-closed' : 'socket-error')
+  const code = rpcErrorCode(socket.errored)
+  return { reason, ...(code === undefined ? {} : { code }) }
+}
+
+function destroy(socket: Socket, reason: string, error?: Error): void {
+  if (socket.destroyed) return
+  closeReasons.set(socket, reason)
+  socket.destroy(error)
 }
 
 function frame(bytes: Buffer): Frame {
@@ -81,7 +104,7 @@ function send(socket: Socket, value: Frame, flushed?: () => void): boolean {
     const oversized = body.length > MAX_FRAME
     if (oversized) {
       const error = 'GeckIt service frame is too large.'
-      if (value.kind !== 'result') throw new Error(error)
+      if (value.kind !== 'result') { destroy(socket, 'oversized-frame', new Error(error)); return false }
       body = serialize({ kind: 'failure', id: value.id, error } satisfies ReplyFrame)
     }
     const size = Buffer.allocUnsafe(4)
@@ -89,14 +112,14 @@ function send(socket: Socket, value: Frame, flushed?: () => void): boolean {
     let output = outputs.get(socket)
     if (output === undefined) {
       output = new RpcOutput(socket, (error) => {
-        socket.destroy(error instanceof Error ? error : new Error(String(error)))
+        destroy(socket, 'write-frame', error instanceof Error ? error : new Error(String(error)))
       })
       outputs.set(socket, output)
     }
     output.send(Buffer.concat([size, body]), updateKey(value), oversized ? undefined : flushed)
     return true
   } catch (error) {
-    socket.destroy(error instanceof Error ? error : new Error(String(error)))
+    destroy(socket, error instanceof RpcOutputLimitError ? 'output-queue-full' : 'write-frame', error instanceof Error ? error : new Error(String(error)))
     return false
   }
 }
@@ -108,6 +131,7 @@ function receive(socket: Socket, accept: (message: Frame) => void): void {
   let received = 0
   let parts: Buffer[] = []
   socket.on('data', (part: Buffer) => {
+    let reason = 'invalid-frame'
     try {
       let at = 0
       while (at < part.length && !socket.destroyed) {
@@ -131,10 +155,13 @@ function receive(socket: Socket, accept: (message: Frame) => void): void {
         parts = []
         length = 0
         received = 0
-        accept(frame(body))
+        const message = frame(body)
+        reason = 'message-handler-error'
+        accept(message)
+        reason = 'invalid-frame'
       }
     } catch (error) {
-      socket.destroy(error instanceof Error ? error : new Error(String(error)))
+      destroy(socket, reason, error instanceof Error ? error : new Error(String(error)))
     }
   })
 }
@@ -145,17 +172,30 @@ function matches(actual: string, expected: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right)
 }
 
-export function listenRpc<Methods extends MethodsOf<Methods>, Events extends MethodsOf<Events>>(directory: string, token: string, methods: Methods, onConnect?: () => void, onAnswered?: (name: EventName<Methods>) => void): RpcServer<Events> {
+interface RpcServerOptions<Methods> {
+  readonly onConnect?: () => void
+  readonly onAnswered?: (name: EventName<Methods>) => void
+  readonly observeCloseAfter?: EventName<Methods>
+  readonly onSocketClose?: (details: RpcSocketClosure) => void
+}
+
+export function listenRpc<Methods extends MethodsOf<Methods>, Events extends MethodsOf<Events>>(directory: string, token: string, methods: Methods, options: RpcServerOptions<Methods> = {}): RpcServer<Events> {
   const sockets = new Set<Socket>()
   const authenticated = new Set<Socket>()
   let closing: Promise<void> | undefined
   mkdirSync(directory, { recursive: true, mode: 0o700 })
   const server = createServer((socket) => {
     sockets.add(socket)
-    const timer = setTimeout(() => socket.destroy(new Error('GeckIt service authentication timed out.')), HANDSHAKE_TIMEOUT)
+    const timer = setTimeout(() => destroy(socket, 'handshake-timeout', new Error('GeckIt service authentication timed out.')), HANDSHAKE_TIMEOUT)
     const pending = new Set<number>()
+    let observeClose = false
     socket.on('error', () => undefined)
-    socket.on('close', () => { clearTimeout(timer); sockets.delete(socket); authenticated.delete(socket) })
+    socket.on('close', (hadError) => {
+      clearTimeout(timer)
+      sockets.delete(socket)
+      const wasAuthenticated = authenticated.delete(socket)
+      if (observeClose || (wasAuthenticated && hadError)) options.onSocketClose?.(closure(socket))
+    })
     receive(socket, (message) => {
       if (!authenticated.has(socket)) {
         if (message.kind !== 'hello' || message.version !== VERSION || !matches(message.token, token)) {
@@ -166,16 +206,17 @@ export function listenRpc<Methods extends MethodsOf<Methods>, Events extends Met
         clearTimeout(timer)
         authenticated.add(socket)
         send(socket, { kind: 'accepted' })
-        onConnect?.()
+        options.onConnect?.()
         return
       }
-      if (message.kind !== 'request' || pending.has(message.id)) { socket.destroy(new Error('Invalid GeckIt service request.')); return }
+      if (message.kind !== 'request' || pending.has(message.id)) { destroy(socket, 'invalid-request', new Error('Invalid GeckIt service request.')); return }
       if (!Object.hasOwn(methods, message.name) || Object.hasOwn(Object.prototype, message.name)) { send(socket, { kind: 'failure', id: message.id, error: 'Unknown GeckIt service method.' }); return }
       const method = methods[message.name as keyof Methods]
       if (typeof method !== 'function') { send(socket, { kind: 'failure', id: message.id, error: 'Unknown GeckIt service method.' }); return }
+      if (message.name === options.observeCloseAfter) observeClose = true
       pending.add(message.id)
       void Promise.resolve().then(() => method(...message.args as never[]) as Value | Promise<Value>).then(
-        (value) => { send(socket, { kind: 'result', id: message.id, value }, () => onAnswered?.(message.name as EventName<Methods>)) },
+        (value) => { send(socket, { kind: 'result', id: message.id, value }, () => options.onAnswered?.(message.name as EventName<Methods>)) },
         (error: Error) => { send(socket, { kind: 'failure', id: message.id, error: error instanceof Error ? error.message : String(error) }) },
       ).finally(() => pending.delete(message.id))
     })
@@ -200,7 +241,7 @@ export function listenRpc<Methods extends MethodsOf<Methods>, Events extends Met
       closing = ready.catch(() => undefined).then(() => new Promise<void>((resolve, reject) => {
         if (!server.listening) { resolve(); return }
         server.close((error) => error ? reject(error) : resolve())
-        for (const socket of sockets) socket.destroy()
+        for (const socket of sockets) destroy(socket, 'service-shutdown')
       }))
       return closing
     },
@@ -214,9 +255,9 @@ export function connectRpc<Methods extends MethodsOf<Methods>, Events extends Me
     let nextId = 0
     let failure = new Error('GeckIt service disconnected.')
     const pending = new Map<number, { resolve: (value: Value) => void; reject: (error: Error) => void }>()
-    let finish: () => void = () => undefined
-    const closed = new Promise<void>((done) => { finish = done })
-    const timer = setTimeout(() => socket.destroy(new Error('GeckIt service authentication timed out.')), HANDSHAKE_TIMEOUT)
+    let finish: (details: RpcSocketClosure) => void = () => undefined
+    const closed = new Promise<RpcSocketClosure>((done) => { finish = done })
+    const timer = setTimeout(() => destroy(socket, 'handshake-timeout', new Error('GeckIt service authentication timed out.')), HANDSHAKE_TIMEOUT)
     socket.once('connect', () => { send(socket, { kind: 'hello', version: VERSION, token }) })
     socket.on('error', (error: NodeJS.ErrnoException) => { failure = accepted && error.code !== undefined ? new Error('GeckIt service disconnected.', { cause: error }) : error })
     socket.on('close', () => {
@@ -224,17 +265,17 @@ export function connectRpc<Methods extends MethodsOf<Methods>, Events extends Me
       if (!accepted) reject(failure)
       for (const request of pending.values()) request.reject(new RpcDisconnectedError(failure))
       pending.clear()
-      finish()
+      finish(closure(socket))
     })
     receive(socket, (message) => {
       if (!accepted) {
-        if (message.kind === 'rejected') { socket.destroy(new Error(message.error)); return }
-        if (message.kind !== 'accepted') { socket.destroy(new Error('Invalid GeckIt service handshake.')); return }
+        if (message.kind === 'rejected') { destroy(socket, 'authentication-failed', new Error(message.error)); return }
+        if (message.kind !== 'accepted') { destroy(socket, 'invalid-handshake', new Error('Invalid GeckIt service handshake.')); return }
         accepted = true
         clearTimeout(timer)
         resolve({
           closed,
-          close: () => { socket.destroy() },
+          close: () => { destroy(socket, 'local-close') },
           call: (name, ...args) => new Promise((done, failed) => {
             if (socket.destroyed) { failed(new RpcDisconnectedError(failure)); return }
             const id = ++nextId
@@ -245,9 +286,9 @@ export function connectRpc<Methods extends MethodsOf<Methods>, Events extends Me
         return
       }
       if (message.kind === 'event') { onEvent?.({ name: message.name, args: message.args } as never); return }
-      if (message.kind !== 'result' && message.kind !== 'failure') { socket.destroy(new Error('Invalid GeckIt service response.')); return }
+      if (message.kind !== 'result' && message.kind !== 'failure') { destroy(socket, 'invalid-response', new Error('Invalid GeckIt service response.')); return }
       const request = pending.get(message.id)
-      if (!request) { socket.destroy(new Error('Unexpected GeckIt service response.')); return }
+      if (!request) { destroy(socket, 'unexpected-response', new Error('Unexpected GeckIt service response.')); return }
       pending.delete(message.id)
       if (message.kind === 'failure') request.reject(new Error(message.error))
       else request.resolve(message.value)

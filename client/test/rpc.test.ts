@@ -147,7 +147,8 @@ it('accepts byte-split headers and bodies followed by multiple frames in one pac
 it('rejects pending calls on disconnect without replaying them after reconnect', async () => {
   const path = await directory()
   const table = methods()
-  const server = listenRpc<Methods, Events>(path, 'secret', table)
+  const onSocketClose = vi.fn()
+  const server = listenRpc<Methods, Events>(path, 'secret', table, { observeCloseAfter: 'increment', onSocketClose })
   cleanup.push(server.close)
   await server.ready
   const client = await connectRpc<Methods, Events>(path, 'secret')
@@ -155,14 +156,16 @@ it('rejects pending calls on disconnect without replaying them after reconnect',
   const pending = expect(client.call('wait')).rejects.toThrow('disconnected')
   client.close()
   await pending
-  await client.closed
+  await expect(client.closed).resolves.toEqual({ reason: 'local-close' })
+  await vi.waitFor(() => expect(onSocketClose).toHaveBeenCalledWith({ reason: 'peer-closed' }))
   await expect(client.call('increment')).rejects.toThrow('disconnected')
   const next = await connectRpc<Methods, Events>(path, 'secret')
   expect(await next.call('increment')).toBe(2)
   const disconnected = expect(next.call('wait')).rejects.toThrow('disconnected')
   await server.close()
   await disconnected
-  await next.closed
+  await expect(next.closed).resolves.toEqual({ reason: 'peer-closed' })
+  expect(onSocketClose).toHaveBeenCalledWith({ reason: 'service-shutdown' })
 })
 
 it('rejects an oversized reply without disconnecting other calls', async () => {
@@ -182,13 +185,16 @@ it('rejects an oversized reply without disconnecting other calls', async () => {
 
 it('rejects malformed and oversized frames and accepts split frames on another connection', async () => {
   const path = await directory()
-  const server = listenRpc<Methods, Events>(path, 'secret', methods())
+  const onSocketClose = vi.fn()
+  const server = listenRpc<Methods, Events>(path, 'secret', methods(), { onSocketClose })
   cleanup.push(server.close)
   await server.ready
   for (const bytes of [Buffer.from([0, 0, 0, 1, 0]), Buffer.from([4, 0, 0, 1])]) {
     const socket = connect(rpcEndpoint(path))
     socket.on('error', () => undefined)
     await once(socket, 'connect')
+    send(socket, { kind: 'hello', version: 1, token: 'secret' })
+    await once(socket, 'data')
     socket.write(bytes)
     await once(socket, 'close')
   }
@@ -208,6 +214,7 @@ it('rejects malformed and oversized frames and accepts split frames on another c
   expect(await client.call('increment')).toBe(1)
   client.close()
   await client.closed
+  expect(onSocketClose.mock.calls).toEqual([[{ reason: 'invalid-frame' }], [{ reason: 'invalid-frame' }]])
 })
 
 it('delivers the final large streamed message without disconnecting a slow reader', async () => {

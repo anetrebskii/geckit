@@ -24,6 +24,7 @@ import type { RpcServer } from '../core/rpc'
 import { nativeIdle, nativeRequests, nativeScaler, serviceApplication, serviceSecurity } from './application'
 import { serveSecrets } from './secrets'
 import type { ServiceEvents, ServiceMethods } from './application'
+import { version } from '../shared/version'
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2)
@@ -54,6 +55,7 @@ async function main(): Promise<void> {
   if (appHome !== undefined) process.env['GECKIT_APP_HOME'] = appHome
   log.transports.file.level = false
   const release = await ownDataDirectory(directory)
+  log.info('GeckIt service starting', { pid: process.pid, version })
   const tokenPath = join(directory, 'operator-token')
   const token = randomBytes(32).toString('hex')
   let runtime: Awaited<ReturnType<typeof createRuntime>> | undefined
@@ -136,8 +138,12 @@ async function main(): Promise<void> {
       log: (line) => { console.log(line) },
     })
     listener = serveLocal(directory, serviceHandler(runtime, token, shutdown))
-    rpc = listenRpc<ServiceMethods, ServiceEvents>(directory, token, serviceApplication(runtime, directory, security, native, remote, computers, scaler, idler), undefined, (method) => {
-      if ((method === 'service:shutdownForUpdate' || method === 'service:importConfiguration') && runtime?.sessions.working().length === 0) shutdown()
+    rpc = listenRpc<ServiceMethods, ServiceEvents>(directory, token, serviceApplication(runtime, directory, security, native, remote, computers, scaler, idler), {
+      observeCloseAfter: 'service:bootstrap',
+      onSocketClose: (details) => log.info('GeckIt service RPC socket closed', { pid: process.pid, ...details }),
+      onAnswered: (method) => {
+        if ((method === 'service:shutdownForUpdate' || method === 'service:importConfiguration') && runtime?.sessions.working().length === 0) shutdown()
+      },
     })
     rooms = shareRooms(runtime.shares)
     rooms.keep(runtime.shares.rooms())

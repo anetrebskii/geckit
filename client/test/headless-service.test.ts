@@ -425,6 +425,8 @@ it('rejects import during work, then imports through a real service shutdown and
   const token = (await readFile(join(directory, 'operator-token'), 'utf8')).trim()
   const rpc = await connectRpc<ServiceMethods, ServiceEvents>(directory, token, () => undefined)
   try {
+    const { version } = await rpc.call('service:bootstrap')
+    expect(output).toContain(`GeckIt service starting { pid: ${running?.pid}, version: '${version}' }`)
     const text = await rpc.call('configuration:export')
     const original = parseConfiguration(text)
     const next = JSON.stringify({ ...original, general: { ...original.general, theme: 'dark' }, manager: { ...original.manager, instructions: 'Imported instructions' } })
@@ -440,6 +442,7 @@ it('rejects import during work, then imports through a real service shutdown and
     expect(await rpc.call('service:importConfiguration', next)).toEqual({ ready: true })
     await exited
     expect(running?.exitCode).toBe(0)
+    expect(output).toContain(`GeckIt service RPC socket closed { pid: ${running?.pid}, reason: 'service-shutdown' }`)
     expect(await readFile(join(directory, 'settings.json'), 'utf8')).toBe(before)
     await start()
     expect(await read('settings', 'get')).toMatchObject({ theme: 'dark' })

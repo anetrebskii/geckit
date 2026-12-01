@@ -10,6 +10,10 @@ interface Pending {
   readonly flushed: (() => void) | undefined
 }
 
+export class RpcOutputLimitError extends Error {
+  constructor() { super('GeckIt service output queue is full.') }
+}
+
 /** A key is only for replaceable display snapshots, never requests or replies. */
 export class RpcOutput {
   readonly #socket: OutputSocket
@@ -55,7 +59,7 @@ export class RpcOutput {
     }
     const previous = key === undefined || flushed !== undefined ? undefined : this.#updates.get(key)
     const size = this.#bytes - (previous?.bytes.length ?? 0) + bytes.length
-    if (size + this.#socket.writableLength > this.#limit) throw new Error('GeckIt service output queue is full.')
+    if (size + this.#socket.writableLength > this.#limit) throw new RpcOutputLimitError()
     this.#bytes = size
     if (previous !== undefined) {
       previous.bytes = bytes

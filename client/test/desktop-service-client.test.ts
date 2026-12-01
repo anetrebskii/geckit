@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import log from 'electron-log'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { version } from '../src/shared/version'
@@ -19,7 +20,12 @@ import type { ChannelId } from '../src/shared/channels'
 type Snapshot = Awaited<ReturnType<ServiceMethods['service:bootstrap']>>
 const cleanup: (() => void | Promise<void>)[] = []
 
-afterEach(async () => { for (const dispose of cleanup.splice(0).reverse()) await dispose() })
+vi.mock('electron-log', () => ({ default: { info: vi.fn(), warn: vi.fn() } }))
+
+afterEach(async () => {
+  for (const dispose of cleanup.splice(0).reverse()) await dispose()
+  vi.clearAllMocks()
+})
 
 function directory(): string {
   const path = mkdtempSync(join(tmpdir(), 'geckit-desktop-client-'))
@@ -94,12 +100,18 @@ it('rejects disconnected and uncertain writes, reconnects to fresh credentials, 
   cleanup.push(first.close)
   await first.ready
   const client = await attach(path, undefined, () => { connections++ }, () => { disconnections++ })
+  expect(log.info).toHaveBeenCalledWith('GeckIt desktop connecting to service', { pid: process.pid, version })
   const pending = client.call('settings:set', { nativeLanguage: 'French' }).then(() => 'unexpected success', (error: Error) => error.message)
   await vi.waitFor(() => expect(mutations).toBe(1))
   await first.close()
   await vi.waitFor(() => expect(disconnections).toBe(1))
   expect(await pending).toMatch(/disconnect|closed/i)
   await expect(client.call('settings:set', { nativeLanguage: 'Spanish' })).rejects.toThrow('disconnected')
+  expect(log.warn).toHaveBeenCalledWith('GeckIt desktop RPC disconnected', { pid: process.pid, reason: 'peer-closed' })
+  rmSync(token)
+  await vi.waitFor(() => expect(log.warn).toHaveBeenCalledWith('GeckIt desktop RPC reconnect failed', {
+    pid: process.pid, stage: 'credentials', code: 'ENOENT', attempts: 1, elapsedMs: expect.any(Number),
+  }), { timeout: 4_000 })
   writeFileSync(token, 'second', { mode: 0o600 })
   const next = { ...initial, name: 'Restarted fixture host' }
   const secondMethods = {
@@ -111,6 +123,7 @@ it('rejects disconnected and uncertain writes, reconnects to fresh credentials, 
   cleanup.push(second.close)
   await second.ready
   await vi.waitFor(() => expect(connections).toBe(2), { timeout: 4_000 })
+  expect(log.info).toHaveBeenCalledWith('GeckIt desktop RPC reconnected', { pid: process.pid, attempts: 2, elapsedMs: expect.any(Number) })
   expect(client.snapshot.name).toBe('Restarted fixture host')
   expect(client.connected).toBe(true)
   expect(replayed).toBe(0)
@@ -168,15 +181,17 @@ it.each(['update', 'import'] as const)('waits for owner, credentials, and contro
     'service:shutdownForUpdate': () => { acknowledged = true; return { ready: true } },
     'service:importConfiguration': (text: string) => { expect(text).toBe('{"version":1}'); acknowledged = true; return { ready: true } },
   }
-  const server = listenRpc<typeof methods, ServiceEvents>(path, 'secret', methods, undefined, (method) => {
-    if (method !== 'service:shutdownForUpdate' && method !== 'service:importConfiguration') return
-    setTimeout(() => {
-      void server.close().then(() => {
-        rmSync(ownerFile)
-        rmSync(tokenFile)
-        released = true
-      })
-    }, 100)
+  const server = listenRpc<typeof methods, ServiceEvents>(path, 'secret', methods, {
+    onAnswered: (method) => {
+      if (method !== 'service:shutdownForUpdate' && method !== 'service:importConfiguration') return
+      setTimeout(() => {
+        void server.close().then(() => {
+          rmSync(ownerFile)
+          rmSync(tokenFile)
+          released = true
+        })
+      }, 100)
+    },
   })
   cleanup.push(server.close)
   await server.ready
