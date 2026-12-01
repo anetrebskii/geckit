@@ -63,6 +63,7 @@ const independentProvider = (provider: LlmProvider, info: LlmProviderInfo): LlmP
     const thread = id.slice(info.family.length + 1)
     return provider.family === 'codex' ? `codex:${thread}` : thread
   }
+  const recent = provider.recent?.bind(provider)
   return {
     ...driver,
     ...info,
@@ -77,6 +78,7 @@ const independentProvider = (provider: LlmProvider, info: LlmProviderInfo): LlmP
     },
     has: (root, id) => provider.has(root, native(id)),
     read: (root, id) => provider.read(root, native(id)),
+    ...(recent === undefined ? {} : { recent: (root, id, count) => recent(root, native(id), count) }),
     links: (root, id) => provider.links(root, native(id)),
     goal: (root, id) => provider.goal(root, native(id)),
     setGoal: (id, objective) => provider.setGoal(native(id), objective),

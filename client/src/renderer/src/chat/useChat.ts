@@ -39,6 +39,7 @@ import { matchesTags, tagLookup } from '../../../shared/tags'
 import { hostName } from './project'
 import { useHosts } from './useHosts'
 import { updatedItems } from '../../../shared/transcript-items'
+import { isPending } from '../../../shared/steps'
 import type { SessionListStatus } from '../../../shared/session-list'
 
 /** What the window is showing: a conversation, or one that has not been sent yet. */
@@ -52,7 +53,7 @@ const NEW = 'new'
 interface OpenTranscript {
   readonly id: string
   readonly items: readonly SessionItem[]
-  readonly status: 'loading' | 'loaded' | 'failed'
+  readonly status: 'loading' | 'refreshing' | 'loaded' | 'failed'
 }
 
 const NO_ITEMS: readonly SessionItem[] = []
@@ -118,6 +119,7 @@ export interface Chat {
   readonly items: readonly SessionItem[]
   /** The conversation the items are, which is the one shown once they have arrived. */
   readonly itemsFor: string
+  readonly loadingTranscript: boolean
   /** How much of the conversation is before its items and still on the Mac: the phone is sent a conversation's end first. */
   readonly earlier: number
   readonly showEarlier: () => Promise<void>
@@ -541,7 +543,10 @@ export function useChat(): Chat {
     setShown(next)
     setFocusSeed((seed) => seed + 1)
     if (next.kind === 'new') {
-      setTranscript((held) => held.status === 'loaded' ? held : NO_TRANSCRIPT)
+      setTranscript((held) => {
+        if (held.status === 'refreshing') return { ...held, status: 'loaded' }
+        return held.status === 'loaded' ? held : NO_TRANSCRIPT
+      })
       window.geckit.chat.watching(undefined)
       return
     }
@@ -549,12 +554,28 @@ export function useChat(): Chat {
     setEarlier((held) => held.id === next.id ? held : { id: next.id, left: 0 })
     setTranscript((held) => {
       if (held.id !== next.id) return { id: next.id, items: NO_ITEMS, status: 'loading' }
-      return held.status === 'failed' ? { ...held, status: 'loading' } : held
+      const status = held.status === 'loaded' || held.status === 'refreshing' ? 'refreshing' : 'loading'
+      return held.status === status ? held : { ...held, status }
     })
     const updates: SessionItems[] = []
     const loading = { shown: next, updates }
+    let recentShown = false
     loadingItems.current = loading
     window.geckit.chat.watching(next.id)
+    void window.geckit.chat.cachedItems?.(next.id).then((cached) => {
+      if (cached === undefined || shownRef.current !== next || loadingItems.current !== loading) return
+      setTranscript((held) => recentShown ? held : { id: next.id, items: updatedItems(cached.items, updates), status: 'refreshing' })
+      setEarlier({ id: next.id, left: cached.left })
+    }).catch(() => undefined)
+    void window.geckit.chat.recentItems?.(next.id).then((recent) => {
+      if (recent === undefined || recent.length === 0 || shownRef.current !== next || loadingItems.current !== loading) return
+      recentShown = true
+      setTranscript((held) => {
+        const pending = held.id === next.id ? held.items.filter(isPending) : []
+        const items = updatedItems(recent, [{ id: next.id, items: pending }, ...updates])
+        return { id: next.id, items, status: 'refreshing' }
+      })
+    }).catch(() => undefined)
     persistedDrafts.current.delete(next.id)
     const revision = draftEdits.current.get(next.id)
     void window.geckit.chat.preparedDraft(next.id).then((text) => {
@@ -567,13 +588,17 @@ export function useChat(): Chat {
     void window.geckit.chat.items(next.id).then((read) => {
       if (shownRef.current !== next) return
       // Live changes received after this snapshot was requested take precedence.
-      setTranscript({ id: next.id, items: updatedItems(read, loading.updates), status: 'loaded' })
+      setTranscript((held) => ({
+        id: next.id,
+        items: read.length === 0 && recentShown ? held.items : updatedItems(read, updates),
+        status: 'loaded',
+      }))
       loadingItems.current = undefined
     }).catch((error: Error) => {
       if (!error.message.endsWith(MANAGER_CHAT_GUIDANCE)) {
         if (shownRef.current !== next) return
         loadingItems.current = undefined
-        setTranscript((held) => held.status === 'loaded' ? held : { ...held, status: 'failed' })
+        setTranscript((held) => ({ ...held, status: held.status === 'refreshing' ? 'loaded' : 'failed' }))
         setTrouble(error.message)
         return
       }
@@ -1140,6 +1165,7 @@ export function useChat(): Chat {
     session,
     items,
     itemsFor,
+    loadingTranscript: showingTranscript && (transcript.status === 'loading' || transcript.status === 'refreshing'),
     draft,
     pictures: pictures[keyOf(shown)] ?? NONE,
     trouble,

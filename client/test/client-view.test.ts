@@ -62,6 +62,27 @@ describe('what a client is sent', () => {
     expect(await one.view.call('chat:turnsBefore', ['s1', 'unknown', 4])).toEqual({ items: [], left: 0 })
   })
 
+  it('returns the latest cached transcript after opening another chat without rereading or changing the subscription', async () => {
+    const all = Array.from({ length: 61 }, (_one, index) => theirs(`t${String(index)}`, 'Original message'))
+    const read = vi.fn((id: string) => Promise.resolve(id === 's1' ? all : []))
+    const one = harness(read)
+    await one.view.call('link:can', [['steps']])
+    expect(one.view.cachedTurns('s1')).toBeUndefined()
+    await one.view.call('chat:turns', ['s1', 60])
+    await one.view.call('chat:watch', [['s2']])
+    await one.view.call('chat:turns', ['s2', 60])
+
+    const reply = theirs('new', 'New reply while the chat was closed')
+    one.tell('chat:items', { id: 's1', items: [reply] })
+    expect(one.view.cachedTurns('s1')).toEqual({ items: [...all.slice(2), reply], left: 2 })
+    expect(read).toHaveBeenCalledTimes(2)
+
+    const onScreen = theirs('visible', 'Reply in the open chat')
+    one.tell('chat:items', { id: 's2', items: [onScreen] })
+    vi.advanceTimersByTime(100)
+    expect(one.told('chat:items')).toEqual([{ id: 's2', items: [onScreen] }])
+  })
+
   it('keeps every waiting card in the end however many there are', async () => {
     const cards: SessionItem[] = Array.from({ length: 4 }, (_one, index) => ({ kind: 'card', id: `q${String(index)}`, card: { kind: 'question', title: 'Which?' } }))
     const all: SessionItem[] = [...cards, theirs('a', 'one'), theirs('b', 'two')]

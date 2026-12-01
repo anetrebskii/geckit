@@ -265,6 +265,13 @@ return {
     onListStatus: (said: (status: readonly SessionListStatus[]) => void): (() => void) => rendererTransport.listen('chat:listStatus', said),
     /** The end of a conversation, each run of steps one line; the rest comes with before and steps. */
     items: (id: string): Promise<SessionItem[]> => data.items(id),
+    ...(made === undefined ? {
+      /** A recent page held in the local desktop process. */
+      cachedItems: async (id: string): Promise<Piece | undefined> => (await rendererTransport.invoke<Piece | null | undefined>('chat:cachedTurns', id)) ?? undefined,
+      /** The latest messages while the provider reads the rest of the history. */
+      recentItems: async (id: string): Promise<readonly SessionItem[] | undefined> =>
+        (await rendererTransport.invoke<readonly SessionItem[] | null | undefined>('chat:recentTurns', id)) ?? undefined,
+    } : {}),
     /** The first message of a conversation, however much of it is loaded. */
     firstAsked: (id: string): Promise<string> => rendererTransport.invoke('chat:firstAsked', id),
     exportConversation: (id: string): Promise<ConversationExport> => rendererTransport.invoke('chat:exportConversation', id),

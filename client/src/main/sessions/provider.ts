@@ -12,7 +12,7 @@ import { holdClaude } from './claude'
 import type { ClaudeOptions } from './claude'
 import { browsersOf, readBrowsers } from './chrome'
 import type { CodexGoal } from './codex-protocol'
-import { claudeFile, deleteClaude, everyClaude, forkPoint, listClaude, readClaudeSession, readGoal, readLinks } from './disk'
+import { claudeFile, deleteClaude, everyClaude, forkPoint, listClaude, readClaudeSession, readGoal, readLinks, readRecentClaudeSession } from './disk'
 import type { Conversation, Found } from './disk'
 import type { GoalRead } from './claude-read'
 import type { Driver, Heard } from './heard'
@@ -59,6 +59,8 @@ export interface LlmProvider extends LlmProviderInfo {
   fork(root: string, id: string, at: number, mode: SessionMode, model?: string): Promise<ProviderFork>
   has(root: string, id: string): Promise<boolean>
   read(root: string, id: string): Promise<Conversation | undefined>
+  /** Recent history in display order while the full read is pending. */
+  recent?(root: string, id: string, count: number): Promise<SessionItem[] | undefined>
   links(root: string, id: string): Promise<Link[]>
   goal(root: string, id: string): Promise<ProviderGoal | undefined>
   setGoal(id: string, objective: string): Promise<ProviderGoal | undefined>
@@ -122,6 +124,7 @@ export function llmProvider(deps: ProviderDeps, family: 'claude' | 'codex'): Llm
     },
     has: async () => false,
     read: (root, id) => deps.codex?.read(root, id) ?? Promise.resolve(undefined),
+    recent: (root, id, count) => deps.codex?.recent?.(root, id, count) ?? Promise.resolve(undefined),
     links: async (root, id) => linksIn((await deps.codex?.read(root, id))?.items ?? []),
     goal: async (_root, id) => deps.codex === undefined ? undefined : shownGoal(await deps.codex.goal(id)),
     setGoal: async (id, objective) => deps.codex === undefined ? undefined : shownGoal(await deps.codex.setGoal(id, objective)),
@@ -181,6 +184,9 @@ export function llmProvider(deps: ProviderDeps, family: 'claude' | 'codex'): Llm
     },
     has: (root, id) => deps.disk?.has(root, id) ?? claudeFile(root, id).then((path) => path !== undefined),
     read: (root, id) => (deps.disk?.read ?? readClaudeSession)(root, id),
+    recent: (root, id, count) => deps.disk === undefined
+      ? readRecentClaudeSession(root, id, count)
+      : deps.disk.recent?.(root, id, count) ?? Promise.resolve(undefined),
     links: (root, id) => (deps.disk?.links ?? readLinks)(root, id),
     goal: (root, id) => (deps.disk?.goal ?? readGoal)(root, id),
     setGoal: async () => undefined,

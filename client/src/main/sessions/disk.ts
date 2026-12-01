@@ -6,6 +6,7 @@ import type { BackgroundTask, SessionGoal, SessionItem, SessionSpend, WorkItem }
 import type { Link } from '../../shared/links'
 import { linksInText, workItemsInText } from '../../shared/links'
 import { visibleWork } from '../../shared/work-items'
+import { collapse } from '../../shared/steps'
 import { costOf, goalOf, lastContext, lastSaid, replayClaude, saidIn, STILL_GOING, tasksOf, typed } from './claude-read'
 import type { GoalRead } from './claude-read'
 import { firstLine } from './wording'
@@ -330,6 +331,36 @@ export interface Conversation extends Pick<SessionSpend, 'window' | 'currency' |
 /** The last conversations read, by file, reused while the file is as it was; a hundred megabytes takes a quarter of a second to read again. */
 const kept = new Map<string, { readonly size: number; readonly written: number; readonly conversation: Conversation }>()
 const KEEP = 8
+
+const RECENT_SCAN_LIMIT = 4 * 1024 * 1024
+
+/** Read a bounded suffix while the canonical transcript is loaded separately. */
+export async function readRecentClaudeSession(root: string, id: string, count: number): Promise<SessionItem[] | undefined> {
+  const path = await claudeFile(root, id)
+  if (path === undefined) return undefined
+  const file = await open(path, 'r')
+  try {
+    const { size, mtimeMs } = await file.stat()
+    const was = kept.get(path)
+    if (size <= EDGE || (was?.size === size && was.written === mtimeMs)) return undefined
+    const quietFor = Date.now() - mtimeMs
+    const limit = Math.min(size, RECENT_SCAN_LIMIT)
+    for (let length = EDGE; length < size; length = Math.min(length * 2, limit)) {
+      const from = size - length
+      const { buffer, bytesRead } = await file.read(Buffer.alloc(length), 0, length, from)
+      if (bytesRead !== length) return undefined
+      const entries = linesIn(buffer, from, size, () => undefined)
+      // Start at a prompt so a tool result cannot be replayed without its call.
+      const start = entries.findIndex((entry) => typed(entry) !== '')
+      const items = start === -1 ? [] : replayClaude(root, entries.slice(start), quietFor)
+      if (collapse(items).length > count) return items
+      if (length === limit) break
+    }
+    return undefined
+  } finally {
+    await file.close()
+  }
+}
 
 export async function readClaudeSession(root: string, id: string): Promise<Conversation | undefined> {
   const path = await claudeFile(root, id)

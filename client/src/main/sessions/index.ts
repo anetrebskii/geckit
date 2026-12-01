@@ -256,7 +256,7 @@ export interface SessionsDeps {
   readonly validateEmployee?: (id: Employee['id']) => void
   readonly beforeSend?: () => Promise<void> | void
   readonly vpnMonitor?: () => string | undefined
-  readonly codex?: Pick<CodexSessions, 'account' | 'models' | 'create' | 'list' | 'read' | 'turns' | 'search' | 'delete' | 'rename' | 'hold' | 'dispose' | 'goal' | 'setGoal' | 'clearGoal' | 'correct'> & Partial<Pick<CodexSessions, 'pauseGoal' | 'resumeGoal'>>
+  readonly codex?: Pick<CodexSessions, 'account' | 'models' | 'create' | 'list' | 'read' | 'turns' | 'search' | 'delete' | 'rename' | 'hold' | 'dispose' | 'goal' | 'setGoal' | 'clearGoal' | 'correct'> & Partial<Pick<CodexSessions, 'pauseGoal' | 'resumeGoal' | 'recent'>>
   readonly notes: NotesStore
   readonly changed: (sessions: readonly ChatSession[]) => void
   readonly listStatus?: (status: readonly SessionListStatus[]) => void
@@ -286,6 +286,7 @@ export interface SessionsDeps {
   readonly disk?: {
     list(root: string): Promise<readonly (Omit<Row, 'root' | 'project'> & { readonly below?: string })[]>
     read(root: string, id: string): Promise<Conversation | undefined>
+    recent?(root: string, id: string, count: number): Promise<SessionItem[] | undefined>
     has(root: string, id: string): Promise<boolean>
     delete?(root: string, id: string): Promise<boolean>
     goal?(root: string, id: string): Promise<GoalRead>
@@ -1845,6 +1846,19 @@ export class Sessions {
   async items(id: string): Promise<SessionItem[]> {
     this.#ordinary(id)
     return this.#readItems(id)
+  }
+
+  /** The recent provider history while an idle conversation is opening. */
+  async recentItems(id: string, count: number): Promise<SessionItem[] | undefined> {
+    if (this.isManager(id)) return undefined
+    const note = this.#deps.notes.all()[id]
+    const live = this.#live.get(id)
+    if (note?.prepared !== undefined || live?.driver !== undefined || (live?.guardError ?? note?.guardError) !== undefined) return undefined
+    const root = live?.root ?? this.#rows.get(id)?.root
+    if (root === undefined || isRemote(root)) return undefined
+    const items = await (live?.backend ?? this.#provider(providerOf(id), note?.transport)).recent?.(root, id, count)
+    if (items === undefined || this.#live.get(id)?.driver !== undefined) return undefined
+    return items
   }
 
   prepare(message: SessionMessage): string {

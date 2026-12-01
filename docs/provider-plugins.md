@@ -131,11 +131,13 @@ Use event names and diagnostic counts/status/timing. Do not log prompts, answers
 | Identity | `LlmProviderInfo`, manifest fields above |
 | Capabilities | `available`, `localOnly`, `subscriptionOnly`, `images`, `remoteControl`, `nativeGoals`, `idleMs`, `waitForExit`, optional `compacts` |
 | Account/catalog | `account`, `program`, `models`, `limits` |
-| History | `list`, `search`, `hidden`, `has`, `read`, `links`, `delete` |
+| History | `list`, `search`, `hidden`, `has`, `read`, optional `recent`, `links`, `delete` |
 | Conversations | `create`, `fork`, `hold`, `rename`, `remote` |
 | Goals | `goal`, `setGoal`, `clearGoal` |
 | Tools | `mcp`, `browsers`, `correct` |
 | Instructions/lifecycle | `setInstructions`, `dispose` |
+
+A library may offer `recent(root, id, count)` so desktop Chat can display recent items while `read` loads the full transcript. Return items in transcript order for GeckIt to fold and limit to `count` display rows. Return `undefined` when there is no separate recent page.
 
 Implement every method. Unsupported optional features return `undefined`, empty lists or the contract's empty result; advertise only supported capabilities. `subscriptionOnly` controls GeckIt's API-key guard. `hold` returns a `Driver` with `send`, `answer`, `stop`, `end` and optional live permission/control/detach operations.
 

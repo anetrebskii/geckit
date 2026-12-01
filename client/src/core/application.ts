@@ -55,6 +55,9 @@ import { dataDirectory } from './platform'
 import { runningSecrets } from './secrets'
 import type { SecretEntry, SecretLifetime } from '../shared/secrets'
 import type { SealedValue } from '../shared/secret-seal'
+import { TURNS, foldFor, turnsOf } from './client-view'
+
+const LOCAL_CHAT_VIEW = new Set(['steps'])
 
 export function uninstallProvider(runtime: Pick<CoreRuntime, 'managerView'> & { readonly sessions: Pick<Sessions, 'providerInUse' | 'setInstructions' | 'refresh'> }, id: string, safe = false): Promise<void> {
   const { sessions } = runtime
@@ -329,6 +332,10 @@ export function application(runtime: CoreRuntime) {
     'chat:items': (...args: Parameters<Sessions['items']>) => sessions.items(...args),
     /** What a client view reads of a conversation, the Manager's included. */
     'chat:viewItems': (id: string) => sessions.isManager(id) ? sessions.inspectManager(id) : sessions.items(id),
+    'chat:viewRecentItems': async (id: string) => {
+      const items = await sessions.recentItems(id, TURNS)
+      return items === undefined ? undefined : turnsOf(foldFor(LOCAL_CHAT_VIEW, id, items), TURNS).items
+    },
     'chat:schedule': (...args: Parameters<Sessions['schedule']>) => sessions.schedule(...args),
     'chat:preparedDraft': (...args: Parameters<Sessions['preparedDraft']>) => sessions.preparedDraft(...args),
     'chat:savePreparedDraft': (...args: Parameters<Sessions['savePreparedDraft']>) => sessions.savePreparedDraft(...args),

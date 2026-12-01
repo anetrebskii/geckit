@@ -9,13 +9,14 @@ import { WebSocketServer } from 'ws'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { clientView, TURNS } from '../src/core/client-view'
 import { Manager } from '../src/main/manager'
 import { memoryNotes, Sessions } from '../src/main/sessions'
 import { managerContext, MANAGER_INSTRUCTIONS } from '../src/main/manager-protocol'
 import type { Held } from '../src/main/sessions/claude'
 import { CodexSessions } from '../src/main/sessions/codex'
 import { codexOptions } from '../src/main/sessions/codex-protocol'
-import type { CodexEvent, CodexGoal, CodexInput, CodexTurn, Json, RpcId, ThreadOptions } from '../src/main/sessions/codex-protocol'
+import type { CodexEvent, CodexGoal, CodexInput, CodexTurn, Json, RpcId, RpcParams, ThreadOptions } from '../src/main/sessions/codex-protocol'
 import { codexEnvironment } from '../src/main/sessions/codex-rpc'
 import type { Heard } from '../src/main/sessions/heard'
 import type { runShell } from '../src/main/sessions/shell'
@@ -25,7 +26,7 @@ import type { ChatSession, ReasoningEffort, SessionItems } from '../src/shared/a
 interface Request {
   id?: RpcId
   method?: string
-  params?: Partial<ThreadOptions> & { threadId?: string; turnId?: string; expectedTurnId?: CodexTurn['id']; input?: CodexInput[]; cursor?: string | null; cwd?: string | string[]; effort?: ReasoningEffort | null; objective?: string; status?: CodexGoal['status'] }
+  params?: Partial<ThreadOptions> & Partial<Pick<RpcParams['thread/turns/list'], 'sortDirection' | 'limit'>> & { threadId?: string; turnId?: string; expectedTurnId?: CodexTurn['id']; input?: CodexInput[]; cursor?: string | null; cwd?: string | string[]; effort?: ReasoningEffort | null; objective?: string; status?: CodexGoal['status'] }
   result?: Json
   error?: { code: number; message: string }
 }
@@ -165,6 +166,75 @@ it('lists and finds nothing, without failing, where Codex is not installed', asy
   await expect(codex.list(['/tmp/project'])).resolves.toEqual([])
   await expect(codex.search(['/tmp/project'], 'login')).resolves.toEqual([])
   codex.dispose()
+})
+
+it('opens the latest 60 Codex messages before the older page arrives and reuses those pages for history', async () => {
+  const { codex, server } = setup()
+  const id = 'codex:terminal'
+  const notes = memoryNotes()
+  notes.set(id, { here: true })
+  const sessions = new Sessions({ codex, notes, changed: () => undefined, items: () => undefined, notify: () => undefined, account: () => undefined, enabled: () => ['codex'] })
+  const view = clientView({ items: (session) => sessions.items(session), queuedPicture: async () => undefined }, ['steps'], () => undefined)
+  const turns = Array.from({ length: 70 }, (_value, index): CodexTurn => ({
+    id: `turn-${String(index)}`,
+    startedAt: null,
+    status: 'completed',
+    error: null,
+    items: [{ type: 'agentMessage', id: `message-${String(index)}`, text: `Message ${String(index)}` }],
+  }))
+  const respond = server.respond.bind(server)
+  let sendOlder: (() => void) | undefined
+  vi.spyOn(server, 'respond').mockImplementation((request) => {
+    if (request.method !== 'thread/turns/list') { respond(request); return }
+    if (request.id === undefined) return
+    const reply = (data: CodexTurn[], nextCursor: string | null): void => server.reply(request.id ?? 0, { data: data.reverse(), nextCursor })
+    switch (request.params?.cursor) {
+      case null: reply(turns.slice(40), 'next'); return
+      case 'next': reply(turns.slice(10, 40), 'older'); return
+      case 'older': sendOlder = () => reply(turns.slice(0, 10), null); return
+    }
+  })
+  try {
+    await sessions.list([ROOT])
+    view.methods['link:can'](['steps'])
+    const recent = sessions.recentItems(id, TURNS)
+    let wholeFinished = false
+    const whole = view.methods['chat:turns'](id).then((piece) => { wholeFinished = true; return piece })
+    const items = await recent
+    expect(items?.map((item) => item.id)).toEqual(turns.slice(10).flatMap((turn) => turn.items.map((item) => `codex:${item.id}`)))
+    expect(wholeFinished).toBe(false)
+    await vi.waitFor(() => expect(sendOlder).toBeTypeOf('function'))
+    sendOlder?.()
+    await expect(whole).resolves.toEqual({ items, left: 10 })
+    await expect(view.methods['chat:turnsBefore'](id, 'codex:message-10')).resolves.toMatchObject({
+      items: turns.slice(0, 10).map((turn) => expect.objectContaining({ id: `codex:${turn.items[0]?.id ?? ''}` })), left: 0,
+    })
+    expect(server.requests.filter((request) => request.method === 'thread/turns/list').map((request) => request.params)).toMatchObject([
+      { cursor: null, sortDirection: 'desc', limit: 30 },
+      { cursor: 'next', sortDirection: 'desc', limit: 30 },
+      { cursor: 'older', sortDirection: 'desc', limit: 100 },
+    ])
+  } finally {
+    view.dispose()
+    sessions.dispose()
+  }
+})
+
+it('falls back to the ordinary transcript read if Codex rejects newest-first history', async () => {
+  const { codex, server } = setup()
+  server.history = [{ id: 'turn', startedAt: null, status: 'completed', error: null, items: [{ type: 'agentMessage', id: 'answer', text: 'Answer' }] }]
+  const respond = server.respond.bind(server)
+  vi.spyOn(server, 'respond').mockImplementation((request) => {
+    if (request.params?.sortDirection === 'desc') {
+      server.stdout.write(`${JSON.stringify({ id: request.id, error: { code: -32602, message: 'Unsupported direction' } })}\n`)
+    } else respond(request)
+  })
+  const recent = codex.recent(ROOT, 'codex:terminal', TURNS)
+  const whole = codex.read(ROOT, 'codex:terminal')
+
+  await expect(recent).resolves.toBeUndefined()
+  await expect(whole).resolves.toMatchObject({ items: [{ id: 'codex:answer', text: 'Answer' }] })
+  expect(server.requests.filter((request) => request.method === 'thread/turns/list').map((request) => request.params?.sortDirection)).toEqual(['desc', 'asc'])
 })
 
 describe('conversation Computer Use access', () => {

@@ -19,7 +19,7 @@ Applies to local desktop, remote desktop and phone.
 
 | Moment | What is shown | Why |
 |---|---|---|
-| Conversation opened, its end not yet here | The existing grey placeholder lines shown while a conversation is first read (`skeleton-bubble`, `skeleton-line` in `chat/Chat.tsx`), in the transcript area. Composer usable. | Same look on every client; nothing new to learn. |
+| Conversation history loading | “Loading messages…” above the transcript. Messages already available stay visible while the current history loads. The composer remains usable. | The status is visible without replacing messages on screen. |
 | Scrolled to the top, earlier part asked for | The existing Load earlier row stays in place and reads "Loading earlier" while the part is on its way. No spinner. | The row the person is looking at says what is happening. The row is the existing one at the top of the transcript that draws more of what is loaded; it now also asks the computer when nothing more is loaded. |
 | A run of steps opened, its steps not yet here | The chevron points down and a grey placeholder appears beneath the row. When the steps arrive, they replace the placeholder. | The press visibly took effect. |
 | A picture scrolled into view, not yet here | A grey box at the picture's drawn size (the existing `picture-waiting` box in `chat/Transcript.tsx`). | The layout does not jump when it arrives. |

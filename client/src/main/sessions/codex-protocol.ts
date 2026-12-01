@@ -101,7 +101,7 @@ export interface RpcParams {
   'thread/fork': ThreadOptions & { threadId: string; lastTurnId?: string; excludeTurns: boolean }
   'thread/list': { cwd: string[]; cursor?: string | null; limit: number; sortKey: 'updated_at'; sourceKinds: string[] }
   'thread/read': { threadId: string; includeTurns: boolean }
-  'thread/turns/list': { threadId: string; cursor?: string | null; limit: number; sortDirection: 'asc'; itemsView: 'full' }
+  'thread/turns/list': { threadId: string; cursor?: string | null; limit: number; sortDirection: 'asc' | 'desc'; itemsView: 'full' }
   'thread/name/set': { threadId: string; name: string }
   'thread/goal/set': { threadId: string; objective?: string; status?: CodexGoal['status'] }
   'thread/goal/get': { threadId: string }

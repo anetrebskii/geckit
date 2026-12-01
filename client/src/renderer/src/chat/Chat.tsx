@@ -947,6 +947,9 @@ export function Chat(): React.JSX.Element {
 
         <div className={`talk-main${panelSizing === undefined ? '' : ' sizing'}`} style={{ '--panel': `${String(panelSizing ?? panelWidth)}px` } as React.CSSProperties}>
           <div className="talk-column">
+          {chat.loadingTranscript ? (
+            <div className="history-loading" role="status">Loading messages…</div>
+          ) : null}
           {chat.shown.kind === 'new' && chat.items.length === 0 ? (
             <div className="transcript">
               <div className="turn" role={chat.checkingIp ? 'status' : undefined} style={{ paddingTop: 40, color: 'var(--text-dim)' }}>
@@ -973,17 +976,6 @@ export function Chat(): React.JSX.Element {
                         : chat.account.key === true && providerInfo.planName !== ''
                           ? `${assistant} is signed in with an API key. Sign in with your ${providerInfo.planName} plan.`
                           : `Ask anything about ${projectLabel(chat.root)}. What it may do without asking is under the field.`}
-              </div>
-            </div>
-          ) : chat.shown.kind === 'session' && chat.itemsFor !== chat.shown.id && chat.items.length === 0 ? (
-            <div className="transcript" aria-busy="true" aria-label="Reading the conversation">
-              <div className="turn">
-                <div className="skeleton-bubble" />
-              </div>
-              <div className="turn">
-                <div className="skeleton-line" />
-                <div className="skeleton-line" />
-                <div className="skeleton-line short" />
               </div>
             </div>
           ) : (

@@ -634,6 +634,16 @@ function wire(): void {
     return invoke('manager:inspect', id)
   })
 
+  ipcMain.handle('chat:cachedTurns', (event, id: string) => {
+    if (!isChatPage(event.sender)) return undefined
+    return ownViews.get(event.sender)?.cachedTurns(id) ?? chatView.cachedTurns(id)
+  })
+
+  ipcMain.handle('chat:recentTurns', (event, id: string) => {
+    if (!isChatPage(event.sender)) return undefined
+    return invoke('chat:viewRecentItems', id)
+  })
+
   ipcMain.handle('manager:voice-memos', async (event, action?: 'privacy') => {
     if (event.sender !== shownChat()?.webContents) throw new Error('Check Voice Memos from the Desktop chat window.')
     if (action !== undefined && action !== 'privacy') throw new Error('Unsupported Voice Memos connection action.')
