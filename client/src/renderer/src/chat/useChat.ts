@@ -49,6 +49,15 @@ export type Shown = { readonly kind: 'new' } | { readonly kind: 'session'; reado
 
 const NEW = 'new'
 
+interface OpenTranscript {
+  readonly id: string
+  readonly items: readonly SessionItem[]
+  readonly status: 'loading' | 'loaded' | 'failed'
+}
+
+const NO_ITEMS: readonly SessionItem[] = []
+const NO_TRANSCRIPT: OpenTranscript = { id: NEW, items: NO_ITEMS, status: 'loading' }
+
 /** Chosen where the list is every project's conversations at once. A root is a path, so nothing collides with this. */
 export const ALL = 'all'
 
@@ -285,8 +294,11 @@ export function useChat(): Chat {
     else sessionStorage.removeItem('open-conversation')
   }, [shown])
   const [nextChoices, setNextChoices] = useState<ReadonlyMap<string, Pick<SessionMessage, 'model' | 'reasoning'>>>(() => new Map())
-  const [items, setItems] = useState<readonly SessionItem[]>([])
-  const [itemsFor, setItemsFor] = useState('new')
+  // Keep the last loaded transcript while its card is closed so it can reopen during the next read.
+  const [transcript, setTranscript] = useState(NO_TRANSCRIPT)
+  const showingTranscript = shown.kind === 'session' && transcript.id === shown.id
+  const items = showingTranscript ? transcript.items : NO_ITEMS
+  const itemsFor = showingTranscript && transcript.status !== 'loading' ? transcript.id : NEW
   const [earlier, setEarlier] = useState({ id: '', left: 0 })
   const [drafts, setDrafts] = useState<Record<string, string>>(keptDrafts)
   // Only what this window changed is written, so a conversation's own window and Chat keep each other's drafts.
@@ -469,8 +481,7 @@ export function useChat(): Chat {
       if (shownNow.kind === 'session' && asked.has(shownNow.id) && !now.some((one) => one.id === shownNow.id)) {
         shownRef.current = { kind: 'new' }
         setShown({ kind: 'new' })
-        setItems([])
-        setItemsFor('new')
+        setTranscript(NO_TRANSCRIPT)
         window.geckit.chat.watching(undefined)
       }
       asked = new Set(now.map((one) => one.id))
@@ -505,7 +516,7 @@ export function useChat(): Chat {
       window.geckit.chat.onItems((arrived) => {
         if (shownRef.current.kind !== 'session' || shownRef.current.id !== arrived.id) return
         if (loadingItems.current?.shown === shownRef.current) loadingItems.current.updates.push(arrived)
-        setItems((held) => updatedItems(held, [arrived]))
+        setTranscript((held) => held.id === arrived.id ? { ...held, items: updatedItems(held.items, [arrived]) } : held)
       }),
     [],
   )
@@ -524,22 +535,22 @@ export function useChat(): Chat {
     restoring.current = undefined
     if (next.kind === 'session' && managerIds.current.has(next.id)) return
     if (next.kind === 'session' && ownWindows.current.has(next.id)) { window.geckit.chat.popOut(next.id); return }
-    const before = shownRef.current
     shownRef.current = next
     loadingItems.current = undefined
     setTrouble('')
     setShown(next)
     setFocusSeed((seed) => seed + 1)
     if (next.kind === 'new') {
-      setItems([])
-      setItemsFor('new')
+      setTranscript((held) => held.status === 'loaded' ? held : NO_TRANSCRIPT)
       window.geckit.chat.watching(undefined)
       return
     }
     setNotices((held) => held.filter((one) => one.session !== next.id))
-    setEarlier({ id: next.id, left: 0 })
-    // Another conversation's lines are not left up while this one is read.
-    if (before.kind !== 'session' || before.id !== next.id) setItems([])
+    setEarlier((held) => held.id === next.id ? held : { id: next.id, left: 0 })
+    setTranscript((held) => {
+      if (held.id !== next.id) return { id: next.id, items: NO_ITEMS, status: 'loading' }
+      return held.status === 'failed' ? { ...held, status: 'loading' } : held
+    })
     const updates: SessionItems[] = []
     const loading = { shown: next, updates }
     loadingItems.current = loading
@@ -556,14 +567,13 @@ export function useChat(): Chat {
     void window.geckit.chat.items(next.id).then((read) => {
       if (shownRef.current !== next) return
       // Live changes received after this snapshot was requested take precedence.
-      setItems(updatedItems(read, loading.updates))
+      setTranscript({ id: next.id, items: updatedItems(read, loading.updates), status: 'loaded' })
       loadingItems.current = undefined
-      setItemsFor(next.id)
     }).catch((error: Error) => {
       if (!error.message.endsWith(MANAGER_CHAT_GUIDANCE)) {
         if (shownRef.current !== next) return
         loadingItems.current = undefined
-        setItemsFor(next.id)
+        setTranscript((held) => held.status === 'loaded' ? held : { ...held, status: 'failed' })
         setTrouble(error.message)
         return
       }
@@ -572,8 +582,7 @@ export function useChat(): Chat {
       shownRef.current = { kind: 'new' }
       loadingItems.current = undefined
       setShown({ kind: 'new' })
-      setItems([])
-      setItemsFor('new')
+      setTranscript(NO_TRANSCRIPT)
       window.geckit.chat.watching(undefined)
     })
   }, [])
@@ -600,8 +609,7 @@ export function useChat(): Chat {
 
   if (shown.kind === 'session' && !enabled.includes(providerOf(shown.id))) {
     setShown({ kind: 'new' })
-    setItems([])
-    setItemsFor('new')
+    setTranscript(NO_TRANSCRIPT)
   }
   useEffect(() => {
     const current = shownRef.current
@@ -786,8 +794,7 @@ export function useChat(): Chat {
       change({ chatAll: next.length === 0, chatProjects: next })
       shownRef.current = { kind: 'new' }
       setShown({ kind: 'new' })
-      setItems([])
-      setItemsFor('new')
+      setTranscript(NO_TRANSCRIPT)
       window.geckit.chat.watching(undefined)
     },
     [change],
@@ -960,10 +967,11 @@ export function useChat(): Chat {
     const first = itemsRef.current[0]
     if (first === undefined) return
     await window.geckit.chat.before(now.id, first.id).then((piece) => {
-      if (shownRef.current.kind !== 'session' || shownRef.current.id !== now.id) return
-      setItems((held) => {
-        const have = new Set(held.map((one) => one.id))
-        return [...piece.items.filter((one) => !have.has(one.id)), ...held]
+      if (shownRef.current !== now) return
+      setTranscript((held) => {
+        if (held.id !== now.id) return held
+        const have = new Set(held.items.map((one) => one.id))
+        return { ...held, items: [...piece.items.filter((one) => !have.has(one.id)), ...held.items] }
       })
       setEarlier({ id: now.id, left: piece.left })
     })
@@ -973,8 +981,8 @@ export function useChat(): Chat {
     const now = shownRef.current
     if (now.kind !== 'session') return
     void window.geckit.chat.steps(now.id, run.ids).then((found) => {
-      if (shownRef.current.kind !== 'session' || shownRef.current.id !== now.id) return
-      setItems((held) => held.flatMap((one) => (one.id === run.id ? found : [one])))
+      if (shownRef.current !== now) return
+      setTranscript((held) => held.id === now.id ? { ...held, items: held.items.flatMap((one) => (one.id === run.id ? found : [one])) } : held)
     })
   }, [])
 
