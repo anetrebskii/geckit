@@ -455,10 +455,11 @@ export class Manager {
     const message = this.#record.inbox.find((one) => one.id === id)
     return message === undefined ? undefined : message.completed === true ? 'answered' : message.state === 'queued' ? 'queued' : 'accepted'
   }
+  /** The snapshot's off, paused and blocked states without building it: shortcut runs ask this on every conversation change. */
   working(thread: string = MAIN): boolean {
-    const view = this.#snapshot()
+    if (this.#stopped || !this.#record.config.enabled || this.#record.paused) return false
     const session = this.#sessions.find((one) => one.id === this.#state(thread).sessionId)
-    return !this.#stopped && session?.state !== 'asks' && view.state !== 'off' && view.state !== 'paused' && (thread === MAIN ? view.state !== 'blocked' : this.#state(thread).error === undefined)
+    return session?.state !== 'asks' && (thread === MAIN ? (this.#providerOff(MAIN) ?? this.#record.error) === undefined : this.#state(thread).error === undefined)
   }
   #requests(message: Message): readonly Message['id'][] { return message.source === 'channel' ? [message.id] : message.requests ?? [] }
   shared(thread: string): boolean { return this.#threadRecord(thread)?.shared === true }
