@@ -309,6 +309,41 @@ it('delivers the final large streamed message without disconnecting a slow reade
   expect(messages.at(-1)).toMatchObject({ kind: 'result', value: 1 })
 })
 
+it('keeps a slow reader connected through a burst of whole Manager views, sending it the last', async () => {
+  const path = await directory()
+  interface ViewEvents { 'manager:view'(value: { text: string }): void }
+  const server = listenRpc<Methods, ViewEvents>(path, 'secret', methods())
+  cleanup.push(server.close)
+  await server.ready
+  const socket = connect(rpcEndpoint(path))
+  socket.on('error', () => undefined)
+  cleanup.push(async () => { socket.destroy() })
+  await once(socket, 'connect')
+  send(socket, { kind: 'hello', version: 1, token: 'secret' })
+  await once(socket, 'data')
+  socket.pause()
+  const messages: { kind: string; args?: { text: string }[]; value?: number }[] = []
+  let rest: Buffer = Buffer.alloc(0)
+  socket.on('data', (part: Buffer) => {
+    rest = Buffer.concat([rest, part])
+    while (rest.length >= 4 && rest.length >= rest.readUInt32BE() + 4) {
+      const length = rest.readUInt32BE()
+      messages.push(deserialize(rest.subarray(4, length + 4)) as typeof messages[number])
+      rest = rest.subarray(length + 4)
+    }
+  })
+  // 100 MB of views, past the 64 MB queue that closed the desktop's socket.
+  const text = 'x'.repeat(1_000_000)
+  for (let i = 0; i < 100; i++) server.broadcast('manager:view', { text: `${text}${i}` })
+  send(socket, { kind: 'request', id: 1, name: 'increment', args: [] })
+  socket.resume()
+  await expect.poll(() => messages.some((message) => message.kind === 'result' && message.value === 1)).toBe(true)
+  expect(socket.destroyed).toBe(false)
+  const events = messages.filter((message) => message.kind === 'event')
+  expect(events.length).toBeLessThan(10)
+  expect(events.at(-1)?.args?.[0]?.text).toBe(`${text}99`)
+})
+
 it('preserves deletions, permission cards, independent sessions and payload snapshots while coalescing', async () => {
   const path = await directory()
   interface Updates {

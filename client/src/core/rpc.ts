@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { deserialize, serialize } from 'node:v8'
 
 import { askedEndpoint } from '../cli/endpoint'
+import { LATEST } from '../shared/remote/coalesce'
 import { RpcOutput, RpcOutputLimitError } from './rpc-output'
 import type { RpcOutputPressure } from './rpc-output'
 
@@ -97,6 +98,9 @@ function frame(bytes: Buffer): Frame {
 }
 
 function updateKey(value: Frame): string | undefined {
+  // A slow reader gets only the newest whole-state event, not every copy queued behind it.
+  // chat:accountChanged is per provider, so a later one does not replace an earlier one.
+  if (value.kind === 'event' && value.name !== 'chat:accountChanged' && (LATEST as ReadonlySet<string>).has(value.name)) return value.name
   if (value.kind !== 'event' || (value.name !== 'chat:items' && value.name !== 'manager:items') || value.args.length !== 1) return undefined
   const update = value.args[0]
   if (update === null || typeof update !== 'object' || !('id' in update) || typeof update.id !== 'string' || !('items' in update) || !Array.isArray(update.items) || update.items.length !== 1) return undefined

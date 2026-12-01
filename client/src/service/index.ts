@@ -1,4 +1,4 @@
-import { remoteAccess } from './remote/access'
+import { forRemote, remoteAccess } from './remote/access'
 import { remoteComputers } from './remote/computers'
 import type { RemoteComputers } from './remote/computers'
 import { setLiveServer, setTabHandoff } from '../cli/live-view'
@@ -169,6 +169,8 @@ async function main(): Promise<void> {
         console.warn('Open GeckIt desktop to use a terminal.')
         return
       }
+      // Desktop draws Manager as remote clients do; the full view is megabytes and changes on every note.
+      if (event.name === 'manager:view') { rpc?.broadcast(event.name, forRemote(event.args[0])); return }
       rpc?.broadcast(event.name, ...event.args)
     })
     await Promise.all([listener.ready, rpc.ready])
