@@ -26,7 +26,7 @@ import type { ChatSession, ReasoningEffort, SessionItems } from '../src/shared/a
 interface Request {
   id?: RpcId
   method?: string
-  params?: Partial<ThreadOptions> & Partial<Pick<RpcParams['thread/turns/list'], 'sortDirection' | 'limit'>> & { threadId?: string; turnId?: string; expectedTurnId?: CodexTurn['id']; input?: CodexInput[]; cursor?: string | null; cwd?: string | string[]; effort?: ReasoningEffort | null; objective?: string; status?: CodexGoal['status'] }
+  params?: Partial<ThreadOptions> & Pick<RpcParams['thread/list'], 'useStateDbOnly'> & Partial<Pick<RpcParams['thread/turns/list'], 'sortDirection' | 'limit'>> & { threadId?: string; turnId?: string; expectedTurnId?: CodexTurn['id']; input?: CodexInput[]; cursor?: string | null; cwd?: string | string[]; effort?: ReasoningEffort | null; objective?: string; status?: CodexGoal['status'] }
   result?: Json
   error?: { code: number; message: string }
 }
@@ -56,6 +56,8 @@ class Server extends EventEmitter implements Held {
   developerInstructions: string | null = null
   preview = 'From the terminal'
   name: string | null = null
+  legacyList = false
+  unindexedThread = false
   resolvedModel: string | undefined
   correctionEfforts: readonly ReasoningEffort[] = ['medium', 'low', 'high']
   next = 0
@@ -83,7 +85,15 @@ class Server extends EventEmitter implements Held {
         if (error !== undefined) { this.stdout.write(`${JSON.stringify({ id, error: { code: -32600, message: error } })}\n`); return }
       }
       if (!this.pauseResume) { this.model = this.resolvedModel ?? request.params?.model ?? this.model; this.reply(id, { thread: { id: request.params?.threadId }, model: this.model, reasoningEffort: this.effort }) } return
-      case 'thread/list': this.reply(id, { data: [{ id: 'terminal', cwd: ROOT, preview: this.preview, name: this.name, model: 'first', reasoningEffort: this.effort, updatedAt: 100 }], nextCursor: null }); return
+      case 'thread/list': {
+        if (this.legacyList && request.params?.useStateDbOnly === true) {
+          this.stdout.write(`${JSON.stringify({ id, error: { code: -32602, message: 'Unsupported listing parameter' } })}\n`)
+          return
+        }
+        if (request.params?.useStateDbOnly !== true) this.unindexedThread = false
+        this.reply(id, { data: this.unindexedThread ? [] : [{ id: 'terminal', cwd: ROOT, preview: this.preview, name: this.name, model: 'first', reasoningEffort: this.effort, updatedAt: 100 }], nextCursor: null })
+        return
+      }
       case 'thread/read': this.reply(id, { thread: { id: request.params?.threadId, model: this.model, reasoningEffort: this.effort } }); return
       case 'thread/goal/get': this.reply(id, { goal: this.goals.get(request.params?.threadId ?? '') ?? null }); return
       case 'thread/goal/set': {
@@ -235,6 +245,49 @@ it('falls back to the ordinary transcript read if Codex rejects newest-first his
   await expect(recent).resolves.toBeUndefined()
   await expect(whole).resolves.toMatchObject({ items: [{ id: 'codex:answer', text: 'Answer' }] })
   expect(server.requests.filter((request) => request.method === 'thread/turns/list').map((request) => request.params?.sortDirection)).toEqual(['desc', 'asc'])
+})
+
+it('discovers unindexed Codex sessions in a background repair and throttles repeated repair', async () => {
+  const { codex, server } = setup()
+  server.unindexedThread = true
+  const notes = memoryNotes()
+  notes.set('codex:terminal', { here: true })
+  const changed = vi.fn<(rows: readonly ChatSession[]) => void>()
+  const sessions = new Sessions({ codex, notes, changed, items: () => undefined, notify: () => undefined, account: () => undefined, enabled: () => ['codex'] })
+  try {
+    expect(await sessions.list([ROOT])).toEqual([])
+    await vi.waitFor(() => expect(changed).toHaveBeenCalledWith([expect.objectContaining({ id: 'codex:terminal' })]))
+    await sessions.list([ROOT])
+    await tick()
+    expect(server.requests.filter((request) => request.method === 'thread/list').map((request) => request.params?.useStateDbOnly)).toEqual([true, undefined, true, true])
+  } finally {
+    sessions.dispose()
+  }
+})
+
+it('keeps using the full list on a Codex server that rejects indexed listing', async () => {
+  const { codex, server } = setup()
+  server.legacyList = true
+  const indexed = await codex.list([ROOT], true)
+  expect(indexed).toMatchObject([{ id: 'codex:terminal' }])
+  expect(await codex.repairList([ROOT], indexed)).toBe(false)
+  expect(await codex.list([ROOT], true)).toMatchObject([{ id: 'codex:terminal' }])
+  expect(server.requests.filter((request) => request.method === 'thread/list').map((request) => request.params?.useStateDbOnly)).toEqual([true, undefined, undefined])
+})
+
+it('keeps an unchanged Codex repair from triggering another board refresh', async () => {
+  const { codex, server } = setup()
+  const repair = vi.spyOn(codex, 'repairList')
+  const sessions = new Sessions({ codex, notes: memoryNotes(), changed: () => undefined, items: () => undefined, notify: () => undefined, account: () => undefined, enabled: () => ['codex'] })
+  try {
+    await sessions.list([ROOT])
+    await vi.waitFor(() => expect(server.requests.filter((request) => request.method === 'thread/list')).toHaveLength(2))
+    expect(await repair.mock.results[0]?.value).toBe(false)
+    await tick()
+    expect(server.requests.filter((request) => request.method === 'thread/list')).toHaveLength(2)
+  } finally {
+    sessions.dispose()
+  }
 })
 
 describe('conversation Computer Use access', () => {

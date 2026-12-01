@@ -8,6 +8,8 @@ import { MANAGER_CHAT_GUIDANCE } from '../../shared/manager'
 import { stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename } from 'node:path'
+import { setImmediate as nextTurn } from 'node:timers/promises'
+import { isDeepStrictEqual } from 'node:util'
 
 import { letGo, taken } from '../lineup'
 import type { ChecklistEdit, ChecklistItem, TaskChecklist } from '../../shared/checklists'
@@ -84,7 +86,7 @@ import type { McpChange } from './mcp'
 import { llmProvider } from './provider'
 import { nativeSessionGoal, stoppedCodexGoal } from './codex-protocol'
 import { ProviderMeasurements } from './provider-usage'
-import type { LlmProvider } from './provider'
+import type { LlmProvider, ProviderRow } from './provider'
 import type { SessionListStatus } from '../../shared/session-list'
 import { elicitationAnswer } from '../../shared/elicitation'
 import type { Wanted } from './rule'
@@ -256,7 +258,7 @@ export interface SessionsDeps {
   readonly validateEmployee?: (id: Employee['id']) => void
   readonly beforeSend?: () => Promise<void> | void
   readonly vpnMonitor?: () => string | undefined
-  readonly codex?: Pick<CodexSessions, 'account' | 'models' | 'create' | 'list' | 'read' | 'turns' | 'search' | 'delete' | 'rename' | 'hold' | 'dispose' | 'goal' | 'setGoal' | 'clearGoal' | 'correct'> & Partial<Pick<CodexSessions, 'pauseGoal' | 'resumeGoal' | 'recent'>>
+  readonly codex?: Pick<CodexSessions, 'account' | 'models' | 'create' | 'list' | 'read' | 'turns' | 'search' | 'delete' | 'rename' | 'hold' | 'dispose' | 'goal' | 'setGoal' | 'clearGoal' | 'correct'> & Partial<Pick<CodexSessions, 'pauseGoal' | 'resumeGoal' | 'repairList' | 'recent'>>
   readonly notes: NotesStore
   readonly changed: (sessions: readonly ChatSession[]) => void
   readonly listStatus?: (status: readonly SessionListStatus[]) => void
@@ -446,6 +448,7 @@ function goalSent(text: string): string | undefined {
 /** How long an idle session keeps its process. */
 const QUIET = 10 * 60_000
 const KEPT_LIST_FOR = 30_000
+const BACKGROUND_LIST_BATCH = 8
 
 /** How long a general question is kept once it has gone quiet. */
 const QUESTION_KEPT = 24 * 60 * 60_000
@@ -594,6 +597,8 @@ export class Sessions {
   readonly #readAt = new Map<string, number>()
   readonly #providerLists = new Map<string, Promise<Awaited<ReturnType<LlmProvider['list']>> | undefined>>()
   readonly #listStatus = new Map<string, SessionListStatus>()
+  readonly #backgroundPending = new Map<string, ProviderRow>()
+  #disposed = false
   readonly #clearedTasks = new Map<string, Map<string, number>>()
   #watching: string | undefined
   #goalWatch: ReturnType<typeof setInterval> | undefined
@@ -1230,7 +1235,9 @@ export class Sessions {
     this.#listStatus.set(key, { provider: provider.family, roots, state: 'loading' })
     this.#deps.listStatus?.(this.listStatus())
     try {
-      const result = await provider.list(roots)
+      const result = provider.family === 'plugin:claude-tmux' && provider.listBackgroundTasks !== undefined
+        ? await provider.list(roots, (id) => this.#keptHistory(id))
+        : await provider.list(roots)
       this.#clearListFailures(provider, roots)
       this.#listStatus.delete(key)
       return result
@@ -1250,6 +1257,58 @@ export class Sessions {
     const reading = this.#readForManager(roots).then((found) => { for (const root of roots) this.#readAt.set(root, started); return found }).finally(() => this.#lists.delete(key))
     this.#lists.set(key, reading)
     return reading
+  }
+
+  async #repairCodexList(roots: readonly string[], codex: NonNullable<SessionsDeps['codex']>, indexed: readonly ProviderRow[]): Promise<void> {
+    await nextTurn()
+    if (this.#disposed || !(this.#deps.enabled?.().includes('codex') ?? true)) return
+    const repaired = await codex.repairList?.(roots.filter((root) => !isRemote(root)), indexed)
+    if (repaired !== true || this.#disposed || !(this.#deps.enabled?.().includes('codex') ?? true)) return
+    await this.#lists.get(JSON.stringify([...roots].sort()))
+    if (!this.#disposed) await this.refresh(roots)
+  }
+
+  backgroundTasksPending(id: string): boolean {
+    const row = this.#backgroundPending.get(id)
+    return row !== undefined && this.#rows.get(id) === row
+  }
+
+  async checkedBackgroundTasks(id: string): Promise<ChatSession['tasks']> {
+    const row = this.#backgroundPending.get(id)
+    const provider = this.#providers.plugins.get(providerOf(id))
+    if (row !== undefined && provider !== undefined && this.backgroundTasksPending(id)) await this.#loadBackgroundTasks(provider, [row])
+    if (this.backgroundTasksPending(id)) throw new Error('Background task status is still being checked. Try again shortly.')
+    const worker = this.#listed().find((one) => one.id === id)
+    if (worker === undefined) throw new Error('The conversation is no longer available.')
+    return worker.tasks
+  }
+
+  async #loadBackgroundTasks(provider: LlmProvider, rows: readonly ProviderRow[]): Promise<void> {
+    const read = provider.listBackgroundTasks?.bind(provider)
+    if (read === undefined || rows.length === 0) return
+    await nextTurn()
+    const priority = ({ id }: ProviderRow): number => Number(this.#watching === id || this.#live.get(id)?.driver !== undefined)
+    const ordered = [...rows].sort((first, second) => priority(second) - priority(first) || second.at - first.at)
+    const current = (row: ProviderRow): boolean => this.#backgroundPending.get(row.id) === row && this.#rows.get(row.id) === row && this.#keptHistory(row.id)
+    for (let start = 0; start < ordered.length; start += BACKGROUND_LIST_BATCH) {
+      if (this.#disposed || this.#providers.plugins.get(provider.family) !== provider) return
+      const batch = ordered.slice(start, start + BACKGROUND_LIST_BATCH).filter(current)
+      if (batch.length === 0) continue
+      const tasks = await read(batch).catch(() => [])
+      if (this.#disposed || this.#providers.plugins.get(provider.family) !== provider) return
+      const byId = new Map(tasks.map((row) => [row.id, row.tasks]))
+      let changed = false
+      for (const row of batch) {
+        const discovered = byId.get(row.id)
+        if (!current(row) || discovered === undefined) continue
+        this.#backgroundPending.delete(row.id)
+        if (!isDeepStrictEqual(discovered, row.tasks ?? [])) {
+          this.#rows.set(row.id, { ...row, tasks: discovered })
+          changed = true
+        } else if (this.#deps.notes.all()[row.id]?.managerOwner !== undefined) changed = true
+      }
+      if (changed) this.#changed()
+    }
   }
 
   #enabled(provider: LlmProvider, roots: readonly string[]): boolean {
@@ -1289,8 +1348,19 @@ export class Sessions {
     for (const provider of this.#providers.plugins.values()) {
       const found = await this.#readList(provider, roots)
       if (found === undefined) continue
-      for (const [id, row] of this.#rows) if (providerOf(id) === provider.family && roots.includes(row.project ?? row.root)) this.#rows.delete(id)
-      for (const row of found) if (providerOf(row.id) === provider.family && this.#keptHistory(row.id)) this.#rows.set(row.id, row)
+      const rows = found.filter((row) => providerOf(row.id) === provider.family && this.#keptHistory(row.id)).map((row) => {
+        const tasks = provider.listBackgroundTasks === undefined ? undefined : this.#rows.get(row.id)?.tasks
+        return row.tasks === undefined && tasks !== undefined ? { ...row, tasks } : row
+      })
+      for (const [id, row] of this.#rows) if (providerOf(id) === provider.family && roots.includes(row.project ?? row.root)) {
+        this.#rows.delete(id)
+        this.#backgroundPending.delete(id)
+      }
+      for (const row of rows) {
+        this.#rows.set(row.id, row)
+        if (provider.listBackgroundTasks !== undefined) this.#backgroundPending.set(row.id, row)
+      }
+      void this.#loadBackgroundTasks(provider, rows)
     }
     const goalRows = [...this.#rows.values()].filter((row) => this.#provider(providerOf(row.id)).nativeGoals && this.#live.get(row.id)?.driver === undefined && (this.#deps.notes.all()[row.id]?.goal !== undefined || row.id === this.#watching))
     const messages = goalRows.map((row) => this.#live.get(row.id)?.messages)
@@ -1309,6 +1379,8 @@ export class Sessions {
     }
     // A model not seen before is measured, so its rows can say how much context it holds.
     for (const provider of new Set([...this.#rows.values()].filter((row) => row.model !== undefined && !isRemote(row.root) && !this.#measurements.has(providerOf(row.id), row.model)).map((row) => providerOf(row.id)))) void this.measure(provider).catch(() => undefined)
+    const codex = this.#deps.codex
+    if (codexRows !== undefined && codex?.repairList !== undefined) void this.#repairCodexList(roots, codex, codexRows).catch(() => undefined)
     return this.#listed(roots)
   }
 
@@ -3899,6 +3971,8 @@ export class Sessions {
 
   /** Everything is going. Every process goes with it, and the conversations stay where the tool keeps them. */
   dispose(): void {
+    this.#disposed = true
+    this.#backgroundPending.clear()
     this.#glancing?.()
     this.#glancing = undefined
     this.#vpnMonitor?.dispose()

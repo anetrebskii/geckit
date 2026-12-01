@@ -27,6 +27,10 @@ export function launchCodex(): Held {
   return spawn('codex', args, { cwd: homedir(), env, windowsHide: true, stdio: 'pipe' })
 }
 
+export class CodexRpcError extends Error {
+  constructor(message: string, readonly code?: number) { super(message) }
+}
+
 export class CodexRpc {
   readonly #child: Held | undefined
   readonly #socket: WebSocket | undefined
@@ -120,8 +124,8 @@ export class CodexRpc {
       this.#waiting.set(id, {
         done: (line) => {
           clearTimeout(timer)
-          const response = JSON.parse(line) as { result: RpcResults[M]; error?: { message: string } }
-          if (response.error !== undefined) reject(new Error(response.error.message))
+          const response = JSON.parse(line) as { result: RpcResults[M]; error?: { message: string; code?: number } }
+          if (response.error !== undefined) reject(new CodexRpcError(response.error.message, response.error.code))
           else resolve(response.result)
         },
         fail: (error) => { clearTimeout(timer); reject(error) },

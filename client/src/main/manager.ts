@@ -1168,6 +1168,7 @@ export class Manager {
     const events = new Map<string, { readonly thread: string; readonly request?: ManagerRequestSource; readonly lines: string[]; readonly workers: string[] }>()
     const positions = [...this.#record.workerEvents]
     for (const worker of sessions.filter((one) => this.manages(one.id))) {
+      if (this.#deps.sessions.backgroundTasksPending(worker.id)) continue
       const tasks = (worker.tasks ?? []).map((task): [string, string] => [task.id, task.status])
       const signature = JSON.stringify(['v2', worker.state, worker.status, worker.goalMet ?? null, worker.queued?.length ?? 0, worker.delivery ?? null, tasks, carriesOn(worker)])
       const old = positions.find((one) => one.id === worker.id)

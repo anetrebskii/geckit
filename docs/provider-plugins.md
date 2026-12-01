@@ -90,6 +90,8 @@ LICENSE
 
 Every installed library is exposed as its own assistant identity and enabled independently alongside builtin assistants. The existing `claude-tmux` manifest keeps `family: claude` and `transport: tmux` for compatibility with its provider implementation; GeckIt exposes it as `plugin:claude-tmux`, with its own assistant and session IDs, and implements Claude account, model and native-history operations from its own copy of GeckIt's Claude code, and plan limits from `/usage` in its own tmux session. It does not replace builtin Claude.
 
+Claude Code (tmux) supports an optional second `list(roots, include)` argument. Apply `include(nativeId)` before reading summaries. When the host supplies it, return the eligible summaries promptly and implement `listBackgroundTasks(rows)` so the host can request background-task status in batches after listing. That method returns native IDs with task arrays. An empty array confirms there are no tasks and an omitted ID keeps the previous observation. Calls without `include` retain the original inline behavior for older hosts.
+
 Legacy manifests with `family: codex` and `replaces: codex` are also normalized to their own `plugin:<slug>` assistant identity. The field no longer replaces builtin Codex. New libraries should use a matching `plugin:<slug>` id and family.
 
 ## Public contract

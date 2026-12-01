@@ -30,6 +30,7 @@ type ProviderDeps = Pick<SessionsDeps, 'codex' | 'disk' | 'claude' | 'claudeAcco
 }
 
 export type ProviderRow = Found & Pick<ChatSession, 'tasks'> & { readonly root: string; readonly project?: string; readonly created?: number; readonly importedFrom?: string; readonly actualReasoning?: ReasoningEffort }
+export type ProviderTaskRow = Pick<ProviderRow, 'id'> & Required<Pick<ProviderRow, 'tasks'>>
 export type ProviderGoal = GoalRead & { readonly status?: CodexGoal['status'] }
 export type ProviderFork = Pick<ClaudeOptions, 'id' | 'fork'> & { readonly begun: boolean; readonly items: readonly SessionItem[] }
 export type ProviderLimits = Usage & Pick<ClaudeAccount, 'limits'> & Pick<ProviderUsage, 'quotas' | 'unavailableReason'>
@@ -52,7 +53,8 @@ export interface LlmProvider extends LlmProviderInfo {
   program(): Promise<ClaudeProgram | undefined>
   models(root?: string): Promise<ClaudeModel[] | undefined>
   limits(models: readonly string[]): Promise<ProviderLimits>
-  list(roots: readonly string[]): Promise<ProviderRow[]>
+  list(roots: readonly string[], include?: (id: string) => boolean): Promise<ProviderRow[]>
+  listBackgroundTasks?(rows: readonly ProviderRow[]): Promise<readonly ProviderTaskRow[]>
   search(roots: readonly string[], asked: string): Promise<ChatFound[]>
   hidden(from: number, to: number, include: (id: string) => boolean): Promise<Found[]>
   create(options: Pick<ClaudeOptions, 'root' | 'mode' | 'model'>): Promise<string>
@@ -109,7 +111,7 @@ export function llmProvider(deps: ProviderDeps, family: 'claude' | 'codex'): Llm
       const limits = (await deps.codex?.account())?.limits
       return { windows: new Map<string, number | undefined>(), ...(limits === undefined ? {} : { limits }) }
     },
-    list: (roots) => deps.codex?.list(roots.filter((root) => !isRemote(root))) ?? Promise.resolve([]),
+    list: (roots) => deps.codex?.list(roots.filter((root) => !isRemote(root)), true) ?? Promise.resolve([]),
     search: (roots, asked) => deps.codex?.search(roots.filter((root) => !isRemote(root)), asked) ?? Promise.resolve([]),
     hidden: async () => [],
     create: ({ root, mode, model }) => {

@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -73,6 +73,22 @@ describe('the conversations about a folder', () => {
     await expect(readRecentClaudeSession(ROOT, 'short', 60)).resolves.toBeUndefined()
     await expect(readRecentClaudeSession(ROOT, 'sparse', 60)).resolves.toBeUndefined()
     await expect(readClaudeSession(ROOT, 'sparse')).resolves.toMatchObject({ items: [{ id: 'original' }] })
+  })
+
+  it('reuses unchanged summaries and notices appends, replacements, and deletions', async () => {
+    const path = join(config, 'projects', SLUG, 'cached.jsonl')
+    conversation('cached', [said('u1', 'First title')])
+    const [first] = await listClaude(ROOT)
+    expect((await listClaude(ROOT))[0]).toBe(first)
+
+    appendFileSync(path, `${answered('a1', 'Recently updated')}\n`)
+    expect((await listClaude(ROOT))[0]?.stands).toBe('Recently updated')
+
+    conversation('replacement', [said('u1', 'Replacement title')])
+    renameSync(join(config, 'projects', SLUG, 'replacement.jsonl'), path)
+    expect((await listClaude(ROOT))[0]?.title).toBe('Replacement title')
+    rmSync(path)
+    expect(await listClaude(ROOT)).toEqual([])
   })
 
   it('names one after the first thing that was asked', async () => {

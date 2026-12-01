@@ -694,7 +694,9 @@ export class ManagerOperations {
         if (status !== 'progress' && status !== 'todo' && status !== 'blocked' && status !== 'done' && status !== 'archived') throw new Error('Status must be todo, progress, blocked, done or archived.')
         if (this.#deps.authorized?.() === false) throw new Error('The originating Manager session is no longer authorized.')
         if (status === 'done') {
-          if (worker.tasks?.some((task) => !taskTerminal(task))) throw new Error('Background work has not finished. Check the worker before marking it Done.')
+          const tasks = this.#deps.sessions.backgroundTasksPending(id) ? await this.#deps.sessions.checkedBackgroundTasks(id) : worker.tasks
+          if (managerSession !== this.#deps.managerSession() || this.#deps.authorized?.() === false) throw new Error('The originating Manager session is no longer authorized.')
+          if (tasks?.some((task) => !taskTerminal(task))) throw new Error('Background work has not finished. Check the worker before marking it Done.')
           if ((worker.goal !== undefined && !goalMet(worker)) || (worker.checklist !== undefined && !checklistDone(worker.checklist))) throw new Error("The worker's goal or checklist is incomplete. Check its progress before marking it Done.")
         }
         const attribution = this.#deps.statusAttribution?.() ?? { executor: 'manager', origin: 'unknown', session: this.#deps.managerSession(), operation }

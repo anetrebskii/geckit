@@ -4532,6 +4532,35 @@ it('reports direct native steering failure without retaining or replaying the co
 describe('discovered helper activity', () => {
   const id = 'plugin:claude-tmux:parent'
   const first: BackgroundTask = { id: 'child-a', kind: 'local_agent', what: 'Browser checks', started: 500, observedAt: 900, status: 'running', activity: 'browser', activityTool: 'mcp__claude-in-chrome__navigate' }
+  it('lists owned summaries before background discovery and keeps the previous tasks while refreshing', async () => {
+    const owned = { id, root: ROOT, title: 'Parent', stands: 'Answer ended', driven: false, at: 900 }
+    const external = { ...owned, id: 'plugin:claude-tmux:external' }
+    const notes = memoryNotes()
+    notes.set(id, { here: true })
+    const listBackgroundTasks = vi.fn<NonNullable<LlmProvider['listBackgroundTasks']>>()
+    let release = (): void => undefined
+    listBackgroundTasks.mockReturnValueOnce(new Promise((resolve) => { release = () => resolve([{ id, tasks: [first] }]) })).mockResolvedValue([{ id, tasks: [] }])
+    const provider: LlmProvider = {
+      ...llmProvider({}, 'claude'), id: 'plugin:claude-tmux', family: 'plugin:claude-tmux',
+      list: async (_roots, include) => [owned, external].filter((row) => include?.(row.id) ?? true),
+      listBackgroundTasks,
+    }
+    const built = build({ notes, plugins: [provider] })
+    try {
+      expect(await built.sessions.list([ROOT])).toMatchObject([{ id, state: 'idle' }])
+      expect(built.sessions.backgroundTasksPending(id)).toBe(true)
+      await vi.waitFor(() => expect(listBackgroundTasks).toHaveBeenCalledWith([owned]))
+      release()
+      await vi.waitFor(() => expect(of(built.rows, id)).toMatchObject({ state: 'working', tasks: [first] }))
+      expect((await built.sessions.list([ROOT]))[0]).toMatchObject({ state: 'working', tasks: [first] })
+      await expect(built.sessions.checkedBackgroundTasks(id)).resolves.toBeUndefined()
+      expect(built.sessions.backgroundTasksPending(id)).toBe(false)
+      expect(of(built.rows, id)?.state).toBe('idle')
+    } finally {
+      built.sessions.dispose()
+    }
+  })
+
   function discovered(tasks: readonly BackgroundTask[], now = 1000): Built {
     const provider: LlmProvider = { ...llmProvider({}, 'claude'), id: 'plugin:claude-tmux', family: 'plugin:claude-tmux', list: async () => [{ id, root: ROOT, title: 'Parent', stands: 'Answer ended', driven: false, at: 900, tasks }] }
     const notes = memoryNotes()
