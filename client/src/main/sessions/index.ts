@@ -2086,13 +2086,20 @@ export class Sessions {
   }
 
   /** The links written in a session, from what is held where it is running here and from its file where it is not. */
-  async links(id: string): Promise<Link[]> {
+  async links(id: string, purpose?: 'card'): Promise<Link[] | null> {
     this.#ordinary(id)
     if (this.#deps.notes.all()[id]?.prepared !== undefined) return []
     const live = this.#live.get(id)
     if (live?.driver !== undefined) return linksIn([...live.items.values()])
     const root = live?.root ?? this.#rows.get(id)?.root
-    return root === undefined ? [] : this.#provider(providerOf(id), live?.transport ?? this.#deps.notes.all()[id]?.transport).links(root, id)
+    if (root === undefined) return []
+    try {
+      return await this.#provider(providerOf(id), live?.transport ?? this.#deps.notes.all()[id]?.transport).links(root, id)
+    } catch (error) {
+      // A card can keep the links it already has while its provider is unavailable.
+      if (purpose === 'card') return null
+      throw error
+    }
   }
 
   /** Start holding in memory a session the tool listed. */

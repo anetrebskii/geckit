@@ -292,7 +292,7 @@ return {
     find: (id: string, words: string): Promise<Found | undefined> => data.find(id, words),
     /** How much of the open conversation is not loaded yet. */
     onEarlier: (said: (earlier: { readonly id: string; readonly left: number }) => void): (() => void) => rendererTransport.listen('chat:earlier', said),
-    links: (id: string): Promise<Link[]> => rendererTransport.invoke('chat:links', id),
+    links: (id: string): Promise<Link[] | null> => rendererTransport.invoke('chat:links', id, 'card'),
     /** What closing GeckIt cut off, the first time a window asks after a start, and nothing after that. */
     cutOff: (): Promise<CutOff[]> => rendererTransport.invoke('chat:cutOff'),
     /** Sends "continue" to each of them. */

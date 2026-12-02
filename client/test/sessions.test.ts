@@ -716,6 +716,28 @@ describe('holding a conversation', () => {
     built.sessions.dispose()
   })
 
+  it('keeps card links unavailable during a provider outage and reads them again after recovery', async () => {
+    const row = { id: 'plugin:other:saved', root: ROOT, title: 'Saved task', stands: '', at: 1_000, driven: false }
+    const found = [{ url: 'https://example.com/report', text: 'Report' }]
+    const failure = new Error('MCode control process exited.')
+    const links = vi.fn<LlmProvider['links']>()
+      .mockResolvedValueOnce(found)
+      .mockRejectedValueOnce(failure)
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValueOnce(found)
+      .mockResolvedValueOnce([])
+    const provider: LlmProvider = { ...llmProvider({}, 'claude'), id: 'plugin:other', family: 'plugin:other', name: 'Other AI', list: async () => [row], links }
+    const built = build({ plugins: [provider] })
+    await built.sessions.list([ROOT])
+
+    await expect(built.sessions.links(row.id, 'card')).resolves.toEqual(found)
+    await expect(built.sessions.links(row.id, 'card')).resolves.toBeNull()
+    await expect(built.sessions.links(row.id)).rejects.toBe(failure)
+    await expect(built.sessions.links(row.id, 'card')).resolves.toEqual(found)
+    await expect(built.sessions.links(row.id, 'card')).resolves.toEqual([])
+    built.sessions.dispose()
+  })
+
   it('retains Codex history on errors and removes it only after a successful empty list', async () => {
     const row = { id: 'codex:saved', root: ROOT, title: 'Saved task', stands: '', at: 1_000, driven: false }
     const list = vi.fn<NonNullable<SessionsDeps['codex']>['list']>().mockResolvedValueOnce([row]).mockRejectedValueOnce(new Error('Codex unavailable')).mockResolvedValue([])

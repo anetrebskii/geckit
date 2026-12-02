@@ -639,8 +639,8 @@ function Card({
   useEffect(() => {
     let gone = false
     void window.geckit.chat.links(session.id).then((found) => {
-      if (!gone) setLinks(found)
-    })
+      if (!gone && found !== null) setLinks(found)
+    }, () => undefined)
     return () => {
       gone = true
     }
