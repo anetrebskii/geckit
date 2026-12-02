@@ -53,7 +53,7 @@ let chromeConnected = chrome === 'connected'
 let chromeReceived = ['ready', 'kept', 'connected'].includes(chrome) ? 2_497_281_120 : 1_210_000_000
 let chromeModel = chrome === 'absent' ? false : true
 const previewLocation = { defaults: { timezone: 'America/New_York' }, overrides: {} }
-let previewProxyDefault: BrowserProxy | undefined = query.has('proxy') ? { server: 'http://gate.example-proxy.com:7000', secret: 'resi-proxy' } : undefined
+let previewProxyDefault: BrowserProxy | undefined = query.has('proxy') ? { server: 'http://gate.example-proxy.com:7000', secret: 'proxy-defaults' } : undefined
 let testProfiles: { name: string; open: boolean; locationSettings?: typeof previewLocation; proxySettings?: BrowserProxySettings }[] = [{ name: 'store', open: true }, { name: 'staging', open: false }]
 const withProxy = (): typeof testProfiles => testProfiles.map((one) => ({ ...one, locationSettings: previewLocation, proxySettings: { ...(one.proxySettings?.own === undefined ? {} : { own: one.proxySettings.own }), ...(previewProxyDefault === undefined ? {} : { inherited: previewProxyDefault }) } }))
 // Settings, Phone: a fixed code and a drawn stand-in for its QR.
@@ -174,7 +174,7 @@ Object.assign(window.geckit, { channels: {
 
 const { receiver } = await import('../../shared/secret-seal')
 let previewSecrets: SecretMetadata[] = query.has('noSecrets') ? [] : [
-  { name: 'resi-proxy', kind: 'website', places: ['http://gate.example-proxy.com:7000'], user: 'user-alex-session-42', lifetime: 'keep', cleaned: true, createdAt: Date.now() - 86_400_000 },
+  { name: 'proxy-defaults', kind: 'website', places: ['http://gate.example-proxy.com:7000'], user: 'user-alex-session-42', lifetime: 'keep', cleaned: true, createdAt: Date.now() - 86_400_000 },
   { name: 'timeweb-cloud-key', kind: 'http', places: ['timeweb.cloud', '*.timeweb.cloud'], lifetime: 'keep', cleaned: true, createdAt: Date.now() - 86_400_000 },
   { name: 'github-password', kind: 'website', places: ['https://github.com'], user: 'alex@example.com', lifetime: '1d', expiresAt: Date.now() + 5 * 3_600_000, cleaned: true, createdAt: Date.now() - 3_600_000, lastUsedAt: Date.now() - 120_000 },
 ]

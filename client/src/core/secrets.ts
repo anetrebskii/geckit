@@ -66,7 +66,7 @@ export const setRunningSecrets = (secrets: Secrets | undefined): void => { runni
 export async function proxyLogin(secret: string, server: string): Promise<{ readonly username?: string; readonly password: string }> {
   if (running === undefined) throw new Error('secrets are not started yet')
   const found = (await running.list()).secrets.find((one) => one.name === secret)
-  if (found === undefined) throw new Error(`there is no secret ${secret}; add it in Settings > Secrets`)
+  if (found === undefined) throw new Error(`its sign-in is gone; save the proxy again with its password in Settings > Browsers or with geckit browser profiles proxy`)
   const key = await receiver()
   const { sealed } = await running.fill({ name: secret, taskId: '', origin: server, field: 'password', endpointKey: key.publicKey })
   return { ...(found.user === undefined || found.user === '' ? {} : { username: found.user }), password: await key.open(sealed as SealedValue, 'geckit-fill-v1') }

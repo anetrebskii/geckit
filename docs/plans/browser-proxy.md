@@ -6,7 +6,7 @@
 
 ## Acceptance conditions
 
-- Desktop Settings > Web Browser > profile > Location, language and proxy > Proxy with an address and a Website secret, Save -> `geckit-proxy.json` in the profile holds `{ server, secret }`; next start, pages see the proxy's exit IP.
+- Desktop Settings > Browsers > profile > Location, language and proxy > Proxy with an address, username and password, Save (the sign-in becomes the Website secret `proxy-<profile>`), or `geckit browser profiles proxy <name> <address> --user <u>` in the person's terminal -> `geckit-proxy.json` in the profile holds `{ server, secret }`; next start, pages see the proxy's exit IP.
 - Camoufox defaults with a proxy -> every profile without its own proxy setting uses it; a profile set to Direct does not.
 - Proxy secret missing or refused -> the profile does not start, and the start error names the problem; it never connects directly.
 - The password never appears in a file, argv or environment of the driver, nor in any agent-visible output.
@@ -30,7 +30,7 @@
 ### 3. Write the feature code
 
 - [x] Done
-- Evidence: cli/browser-proxy.ts, cli/testing.ts (driver proxy, PROXY_PREFS, stdin login, serveTestLaunches), core/secrets.ts proxyLogin, main/guide.ts, browser:proxySettings IPC, BrowserLocationEditor/BrowserProfiles. `npm run typecheck`, eslint clean.
+- Evidence: cli/browser-proxy.ts, cli/testing.ts (driver proxy, PROXY_PREFS, stdin login, serveTestLaunches), core/secrets.ts proxyLogin, main/guide.ts, browser:proxySettings IPC, shared/proxy-setup.ts saveProxy, cli/proxy-command.ts, BrowserLocationEditor/BrowserProfiles. `npm run typecheck`, eslint clean.
 
 ### 4. Update the related distributed skills
 

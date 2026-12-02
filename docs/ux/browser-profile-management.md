@@ -428,7 +428,7 @@ A profile can override each field separately. Editing a profile shows inherited 
 
 ### 1. Journey
 
-A site refuses a server's data-center IP, so the person routes a Camoufox profile through a proxy. First, in **Settings > Secrets**, they add the proxy's username and password as a **Website** secret whose place is the proxy's address, such as `http://proxy.example.com:8000`. Then, in **Settings > Web Browser**, they open a profile's **Location, language and proxy** (or **Camoufox defaults**), choose **Proxy**, enter the address and pick that secret. At the profile's next start every tab goes through the proxy, and the agent never sees the password.
+A site refuses a server's data-center IP, so the person routes a Camoufox profile through a proxy in one place. In **Settings > Browsers** they open a profile's **Location, language and proxy** (or **Camoufox defaults**), choose **Proxy**, and enter the address, username and password. Or, in their own terminal, one command: `geckit browser profiles proxy <name>|--default <address> [--user <username>]`, which asks for the password without echo. GeckIt keeps the sign-in as a Website secret named `proxy-<profile>` (`proxy-defaults`), created, replaced and removed with the proxy. At the profile's next start every tab goes through the proxy, and the agent never sees the password.
 
 ### 2. Surfaces
 
@@ -440,9 +440,10 @@ A **Proxy** group at the bottom of the existing location editor, desktop only. T
 |---|---|---|
 | Inherited (profile) | Connection “Default”, with “Default: direct” or “Default: <address>” | Keep, or choose Proxy or Direct |
 | Direct | Connection “Direct” | Save |
-| Proxy, no sign-in | Address field and Password secret “None” | Save |
-| Proxy with secret | Address and the chosen secret, with its username | Save |
-| No matching secret | “Add a Website secret for <address> in Settings > Secrets.” | Add it, then reopen the editor |
+| Proxy, no sign-in | Address, empty Username and Password (placeholder “None”) | Save |
+| Proxy with sign-in | Address and Username; Password placeholder “Saved” | Save; a blank password keeps the saved one |
+| Username without password | “Enter the proxy password.” | Enter it |
+| SOCKS5 with password | “A SOCKS5 proxy works here without a password. Use its HTTP address for a proxy that signs in.” | Use the HTTP address |
 | Invalid address | “Enter the proxy as http://host:port, https://host:port or socks5://host:port.” | Correct it |
 | Save failed | Local error, draft kept | Retry |
 | Profile start failed | The start error names the proxy problem, such as a missing secret | Fix the secret or proxy, start again |
@@ -451,9 +452,10 @@ A **Proxy** group at the bottom of the existing location editor, desktop only. T
 
 | From | Event | To | What appears |
 |---|---|---|---|
-| Editor | Choose Proxy | Proxy fields | Address and Password secret |
-| Proxy fields | Enter an address | Secret list filtered | Only Website secrets for exactly that address |
-| Editor | Save | Profile row | Saved; applies at the next start |
+| Editor | Choose Proxy | Proxy fields | Address, Username, Password |
+| Editor | Save with a password | Secret saved, then the proxy | Saved; applies at the next start |
+| Editor | Save Direct, Default or no username | Proxy saved, its secret removed | Saved |
+| Terminal | `geckit browser profiles proxy …` | Same save as the editor | One line saying what the profile now does; refused inside a conversation |
 | Browser start | Proxy has a secret | Service asks the broker, hands the sign-in to the browser privately | Tabs open through the proxy |
 | Browser start | Secret missing, refused or broker down | Browser does not start | Error; never falls back to a direct connection |
 
@@ -467,11 +469,11 @@ HTTP, HTTPS and SOCKS5 proxies. A password works only with HTTP and HTTPS proxie
 
 ### 7. Wording
 
-“Location, language and proxy”, “Proxy”, “Connection”, “Default”, “Direct”, “Proxy address”, “Password secret”, “None”, “Sites see the proxy's IP.”, “Add a Website secret for <address> in Settings > Secrets.”
+“Location, language and proxy”, “Proxy”, “Connection”, “Default”, “Direct”, “Proxy address”, “Username”, “Password”, “Saved”, “None”, “Sites see the proxy's IP.”, “Enter the proxy password.”
 
 ### 8. Edge cases
 
-A profile's proxy replaces the default's address and secret together; choosing Direct turns a default proxy off for that profile. Removing the secret stops the profile from starting until the proxy or secret is fixed. The secret's lifetime must outlast a task: Keep or a duration.
+A profile's proxy replaces the default's address and sign-in together; choosing Direct turns a default proxy off for that profile. The secret is kept (lifetime Keep) and is listed in Settings > Secrets; removing it there stops the profile from starting until the proxy is saved again with a password. Only the person sets a proxy: the command refuses agents and needs the service's operator token.
 
 ### 9. What is deliberately absent
 
@@ -479,4 +481,4 @@ No proxy on the phone, no automatic location from the proxy's IP, no proxy test 
 
 ### 10. Decision
 
-Reuse the Website secret kind with the proxy's address as its place, so no broker change is needed and Settings > Secrets keeps one list. The service, not the browser driver, collects the password, because only the service is trusted with the broker; it passes it to the driver on standard input, never in a file or the environment.
+Reuse the Website secret kind with the proxy's address as its place, so no broker change is needed and Settings > Secrets keeps one list; the editor and the command create it themselves (2026-12-02, after “one window and one command”), so the person never makes it by hand. The service, not the browser driver, collects the password, because only the service is trusted with the broker; it passes it to the driver on standard input, never in a file or the environment.

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
 import type { BrowserCoordinates, BrowserLocationOverrides, BrowserLocationSettings, BrowserProxy, BrowserProxySettings } from '../../../shared/api'
 import type { SecretMetadata } from '../../../shared/secrets'
+import { PROXY_ADDRESS, PROXY_ADDRESS_SAID, saveProxy } from '../../../shared/proxy-setup'
 
 const WorldMap = lazy(() => import('./BrowserLocationMap'))
 const languageNames = new Intl.DisplayNames('en', { type: 'language' })
@@ -26,7 +27,6 @@ const coordinates = (latitude: string, longitude: string): BrowserCoordinates | 
   return Number.isFinite(lat) && Math.abs(lat) <= 90 && Number.isFinite(lon) && Math.abs(lon) <= 180 ? { latitude: lat, longitude: lon } : undefined
 }
 
-const PROXY_ADDRESS = /^(https?|socks5):\/\/[^/\s:]+:\d{1,5}$/i
 type Connection = 'inherit' | 'direct' | 'proxy'
 const connectionOf = (proxy: BrowserProxy | undefined, shared: boolean): Connection => proxy === undefined ? (shared ? 'direct' : 'inherit') : proxy.server === 'direct' ? 'direct' : 'proxy'
 
@@ -47,20 +47,27 @@ export function BrowserLocationEditor({ name, open, settings, proxy, onClose, on
   const savedConnection = connectionOf(proxy?.own, shared)
   const [connection, setConnection] = useState<Connection>(savedConnection)
   const [server, setServer] = useState(proxy?.own?.server === 'direct' ? '' : proxy?.own?.server ?? '')
-  const [secret, setSecret] = useState(proxy?.own?.secret ?? '')
+  const [user, setUser] = useState('')
+  const [password, setPassword] = useState('')
   const [secrets, setSecrets] = useState<readonly SecretMetadata[]>([])
   useEffect(() => {
     if (proxy === undefined) return
     let live = true
-    window.geckit.secrets.list().then((list) => { if (live) setSecrets(list.filter((one) => one.kind === 'website')) }, () => undefined)
+    window.geckit.secrets.list().then((list) => {
+      if (!live) return
+      setSecrets(list)
+      setUser(list.find((one) => one.name === proxy.own?.secret)?.user ?? '')
+    }, () => undefined)
     return () => { live = false }
   }, [proxy])
   const nextServer = server.trim().toLowerCase()
   const serverInvalid = connection === 'proxy' && nextServer !== '' && !PROXY_ADDRESS.test(nextServer)
-  const matching = secrets.filter((one) => one.places.some((place) => place.toLowerCase() === nextServer))
-  const nextProxy: BrowserProxy | null = connection === 'inherit' ? null : connection === 'direct' ? (shared ? null : { server: 'direct' }) : { server: nextServer, ...(secret === '' ? {} : { secret }) }
-  const proxyChanged = proxy !== undefined && JSON.stringify(nextProxy) !== JSON.stringify(proxy.own ?? null)
-  const proxyReady = connection !== 'proxy' || (nextServer !== '' && !serverInvalid)
+  const savedUser = secrets.find((one) => one.name === proxy?.own?.secret)?.user ?? ''
+  const nextAddress = connection === 'inherit' ? null : connection === 'direct' ? (shared ? null : 'direct') : nextServer
+  const savedAddress = proxy?.own === undefined ? null : proxy.own.server
+  const proxyChanged = proxy !== undefined && (nextAddress !== savedAddress || (connection === 'proxy' && (user.trim() !== savedUser || password !== '')))
+  const needsPassword = connection === 'proxy' && user.trim() !== '' && password === '' && proxy?.own?.secret === undefined
+  const proxyReady = connection !== 'proxy' || (nextServer !== '' && !serverInvalid && !needsPassword)
   const throughProxy = connection === 'proxy' || (connection === 'inherit' && proxy?.inherited !== undefined && proxy.inherited.server !== 'direct')
   const [latitude, setLatitude] = useState(overrides.geolocation?.latitude.toString() ?? '')
   const [longitude, setLongitude] = useState(overrides.geolocation?.longitude.toString() ?? '')
@@ -95,7 +102,7 @@ export function BrowserLocationEditor({ name, open, settings, proxy, onClose, on
     }
     try {
       if (changed) await window.geckit.browser.locationSettings(name, location)
-      if (proxyChanged) await window.geckit.browser.proxySettings(name, nextProxy)
+      if (proxyChanged) await saveProxy({ ...window.geckit.secrets, proxy: window.geckit.browser.proxySettings }, name, nextAddress, user.trim(), password)
       await onSaved()
     } catch (error) {
       setProblem(error instanceof Error ? error.message : String(error))
@@ -157,13 +164,12 @@ export function BrowserLocationEditor({ name, open, settings, proxy, onClose, on
       </select></label>
       {connection !== 'proxy' ? null : <>
         <label>Proxy address<input value={server} placeholder="http://proxy.example.com:8000" inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false} aria-invalid={serverInvalid || undefined} onChange={(event) => update(setServer, event.target.value)} /></label>
-        {serverInvalid ? <p className="browser-profile-error" role="alert">Enter the proxy as http://host:port, https://host:port or socks5://host:port.</p> : null}
-        <label>Password secret<select value={secret} onChange={(event) => update(setSecret, event.target.value)}>
-          <option value="">None</option>
-          {secret !== '' && !matching.some((one) => one.name === secret) ? <option value={secret}>{secret}</option> : null}
-          {matching.map((one) => <option key={one.name} value={one.name}>{one.user === undefined || one.user === '' ? one.name : `${one.name} · ${one.user}`}</option>)}
-        </select></label>
-        {nextServer !== '' && !serverInvalid && matching.length === 0 ? <p className="browser-profiles-hint">{`Add a Website secret for ${nextServer} in Settings > Secrets.`}</p> : null}
+        {serverInvalid ? <p className="browser-profile-error" role="alert">{PROXY_ADDRESS_SAID}</p> : null}
+        <div className="browser-location-pair">
+          <label>Username<input value={user} placeholder="None" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} onChange={(event) => update(setUser, event.target.value)} /></label>
+          <label>Password<input type="password" value={password} placeholder={proxy.own?.secret === undefined ? 'None' : 'Saved'} autoComplete="new-password" onChange={(event) => update(setPassword, event.target.value)} /></label>
+        </div>
+        <p className="browser-profiles-hint">{needsPassword ? 'Enter the password for this username.' : 'The password is kept by GeckIt\'s secrets and never shown to assistants.'}</p>
       </>}
     </fieldset>}
     {shared || open ? <p className="browser-profiles-hint">{shared ? 'Changes apply the next time each profile starts.' : 'Changes apply the next time this profile starts.'}</p> : null}

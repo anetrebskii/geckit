@@ -5,6 +5,7 @@ import { requestingSession } from './start'
 import { askSecrets } from './secrets'
 import { conversationTestName, TEST_BROWSER_CLOSING } from './browser-lifecycle'
 import { profileArchiveCommand } from './profile-archive'
+import { proxyCommand } from './proxy-command'
 import { findModelServer, findModelState, findModelUsable, pickRefs } from './find-model'
 import { currentProfile, downloading, profilesFolder, TEST_BROWSER, TEST_PREFIX, testBrowsersState, testingFolder, testLog, testName, validTestName } from './testing'
 import type { TestBrowserRequest } from './testing'
@@ -549,6 +550,10 @@ export const BROWSER_HELP = `geckit browser: the person's own Chrome, through th
   profiles note <name> "<description>"  change or clear its description
   profiles device <name> --desktop
                                 on a Linux server, move a profile made before the desktop identity to it; sites see a new device
+  profiles proxy <name>|--default <address>|direct|default [--user <username>]
+                                the person routes a profile, or all of them, through an http, https or socks5 proxy;
+                                with --user it asks for the password without echo and keeps it in GeckIt's secrets;
+                                not for conversations
   profiles export <name> --output <file>
                                 back up a closed test profile to a private .geckit-profile.gz archive
   profiles import <file> --name <new-name>
@@ -727,6 +732,7 @@ export async function browser(args: readonly string[]): Promise<{ readonly ok: b
   if (what === 'profiles' && (rest[0] === 'create' || rest[0] === 'note')) return accountCommand(rest)
   if (what === 'profiles' && (rest[0] === 'export' || rest[0] === 'import')) return profileArchiveCommand(rest)
   if (what === 'profiles' && rest[0] === 'device') return deviceCommand(rest)
+  if (what === 'profiles' && rest[0] === 'proxy') return proxyCommand(rest)
   if (what === 'profiles' && rest.length > 0) return { ok: false, said: `Unknown profiles command ${rest[0]}.\n\n${BROWSER_HELP}` }
   if (what === 'profiles') return { ok: true, said: listProfiles() }
   if (what === 'signin') return rest.includes('--done') && !rest.includes('--tab') ? signInDone(rest.find((one) => !one.startsWith('--'))) : signInCommand(rest)

@@ -2,23 +2,22 @@ import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { BrowserProxy } from '../shared/api'
 import { SECRET_NAME } from '../shared/secrets'
+import { PROXY_ADDRESS, PROXY_ADDRESS_SAID, SOCKS_SIGN_IN_SAID } from '../shared/proxy-setup'
 
 /** The server a profile sets to turn the default proxy off. */
 export const DIRECT = 'direct'
 
-const ADDRESS = /^(https?|socks5):\/\/(\[[0-9a-f:.]+\]|[a-z0-9.-]+):(\d{1,5})$/i
-
 export function normalizeBrowserProxy(input: BrowserProxy): BrowserProxy {
-  if (input === null || typeof input !== 'object' || typeof input.server !== 'string') throw new Error('Enter the proxy as http://host:port, https://host:port or socks5://host:port.')
+  if (input === null || typeof input !== 'object' || typeof input.server !== 'string') throw new Error(PROXY_ADDRESS_SAID)
   const server = input.server.trim()
   if (server.toLowerCase() === DIRECT) return { server: DIRECT }
-  const parts = ADDRESS.exec(server)
+  const parts = PROXY_ADDRESS.exec(server)
   const port = Number(parts?.[3])
-  if (parts === null || port < 1 || port > 65535) throw new Error('Enter the proxy as http://host:port, https://host:port or socks5://host:port.')
+  if (parts === null || port < 1 || port > 65535) throw new Error(PROXY_ADDRESS_SAID)
   const normalized = `${parts[1]?.toLowerCase()}://${parts[2]?.toLowerCase()}:${port}`
   if (input.secret === undefined || input.secret === '') return { server: normalized }
   if (typeof input.secret !== 'string' || !SECRET_NAME.test(input.secret)) throw new Error('Choose a saved secret for the proxy password.')
-  if (normalized.startsWith('socks5:')) throw new Error('A SOCKS5 proxy works here without a password. Use its HTTP address for a proxy that signs in.')
+  if (normalized.startsWith('socks5:')) throw new Error(SOCKS_SIGN_IN_SAID)
   return { server: normalized, secret: input.secret }
 }
 
