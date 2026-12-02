@@ -54,6 +54,7 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
   const events = coreEvents()
   let all: readonly ChatSession[] = []
   let sessionRevision = 0
+  const browserRegistered = new Map<ChatSession['id'], string>()
   const sessionList = () => ({ sessions: all, sessionRevision })
   let lineup: Lineup = { working: 0, limit: 0 }
   let plans: Plans | undefined
@@ -183,7 +184,15 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
       changed: (changed) => {
         all = changed
         sessionRevision++
-        for (const conversation of changed) registerProjectBrowserConversation(conversation, getSettings().projects)
+        const projects = getSettings().projects
+        const projectsKey = projects.join('\n')
+        for (const conversation of changed) {
+          // Each registration reads files; only the service writes them, so skip what it already wrote.
+          const key = `${conversation.root}\n${conversation.status}\n${projectsKey}`
+          if (browserRegistered.get(conversation.id) === key) continue
+          registerProjectBrowserConversation(conversation, projects)
+          browserRegistered.set(conversation.id, key)
+        }
         manager?.observeSessions(changed)
         shortcutRuns?.changed()
         events.emit('chat:sessions', changed)

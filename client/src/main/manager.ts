@@ -320,7 +320,7 @@ export class Manager {
     return this.#deps.settings().chatProviders.includes(provider) ? undefined : `${llmProviderInfo(provider).name} is turned off in Assistants. Turn it on there, or start a new conversation.`
   }
 
-  #threadOfSession(session: string): string | undefined { return this.#threadIds().find((thread) => this.#state(thread).sessionId === session) }
+  #threadOfSession(session: string): string | undefined { return this.#record.sessionId === session ? MAIN : this.#record.threads.find((thread) => thread.sessionId === session)?.id }
 
   #l(thread: string): Live {
     let live = this.#live.get(thread)
@@ -467,8 +467,10 @@ export class Manager {
   enabled(): boolean { return this.#record.config.enabled }
   owns(id: string): boolean { return this.#threadIds().some((thread) => { const state = this.#state(thread); return id === state.sessionId || state.previousSessions.includes(id) }) }
   manages(id: string): boolean {
+    // The note first: this runs for every conversation on every change, and the lookup is linear.
+    if (this.#deps.notes.all()[id]?.managerOwner !== 'manager') return false
     const worker = this.#sessions.find((one) => one.id === id)
-    return this.#deps.notes.all()[id]?.managerOwner === 'manager' && worker !== undefined && managerProjects(this.#deps.settings()).includes(worker.project ?? worker.root)
+    return worker !== undefined && managerProjects(this.#deps.settings()).includes(worker.project ?? worker.root)
   }
 
   /** The thread for a place a channel names, made the first time it is asked for. */

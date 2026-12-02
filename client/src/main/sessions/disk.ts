@@ -351,7 +351,6 @@ export interface Conversation extends Pick<SessionSpend, 'window' | 'currency' |
 /** The last conversations read, by file, reused while the file is as it was; a hundred megabytes takes a quarter of a second to read again. */
 const kept = new Map<string, { readonly size: number; readonly written: number; readonly conversation: Conversation }>()
 const KEEP = 8
-
 const RECENT_SCAN_LIMIT = 4 * 1024 * 1024
 
 /** Read a bounded suffix while the canonical transcript is loaded separately. */
