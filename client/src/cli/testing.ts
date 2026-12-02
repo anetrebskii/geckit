@@ -241,7 +241,8 @@ export async function testBrowser(name: string, folder: string = browserFolder()
   process.once('exit', () => launch.virtual?.stop())
   let savedMedia: string | undefined
   try { savedMedia = readFileSync(join(dir, MEDIA_FILE), 'utf8') } catch { savedMedia = undefined }
-  const prefs = { 'gfx.bundled-fonts.activate': 0, 'browser.link.open_newwindow': 3, 'browser.link.open_newwindow.disabled_in_fullscreen': false, ...mediaPrefs(savedMedia) }
+  // COOP off, as Camoufox's disable_coop: otherwise a click never reaches a cross-origin frame such as Cloudflare's checkbox.
+  const prefs = { 'browser.tabs.remote.useCrossOriginOpenerPolicy': false, 'gfx.bundled-fonts.activate': 0,'browser.link.open_newwindow': 3, 'browser.link.open_newwindow.disabled_in_fullscreen': false, ...mediaPrefs(savedMedia) }
   const customLocale = location.language !== undefined || location.region !== undefined
   const startupPrefs = customLocale ? { ...prefs, 'intl.regional_prefs.use_os_locales': true } : prefs
   const appliedLanguage = launch.config['locale:all'] ?? launch.config['navigator.language'] ?? launch.config['locale:region']
