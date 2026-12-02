@@ -1,6 +1,6 @@
 ---
 name: configure-browser-proxy
-description: Route a GeckIt Camoufox profile through a proxy when a site blocks its computer's IP. Choose the person's home internet over an SSH tunnel or a bought proxy, hand the person the setup step and verify the exit IP. Choosing or creating the profile is a separate skill.
+description: Route a GeckIt Camoufox profile through a proxy when a site blocks its computer's IP. Choose an SSH tunnel, a proxy on the person's computer or a bought proxy, hand the person the setup step and verify the exit IP. Profile selection is a separate skill.
 ---
 
 # Route a browser profile through a proxy
@@ -18,6 +18,7 @@ Establish the profile name, the computer GeckIt runs on, the blocked site and th
 1. Confirm the block is about the IP: the site keeps showing bot checks, 403 or "access denied" in the managed browser, and works from the person's own browser on another network. One challenge, an account ban or a rate limit is not evidence; a proxy does not fix those.
 2. Offer the two sources and let the person choose:
    - **Home internet**, for GeckIt on a server reached by SSH: free and uses the person's own IP; their computer must stay on with the tunnel running. Sites may then challenge their home IP too.
+   - **Proxy on the person's computer**, when SSH to the server is not possible: that computer runs `geckit proxy serve`, which prints the address, username and password; the person forwards its port on that network's router. It opens a port to the internet, so prefer the tunnel.
    - **Proxy service**: a residential or ISP proxy with an HTTP address, username and password. Data-center proxies meet the same blocks. The person buys it; never sign up or pay.
 3. Only the person saves a proxy. Give them one of:
    - Settings > Browsers > the profile's menu > Location, language and proxy > Connection: Proxy. Its How to get a proxy guide shows the tunnel commands and fills the tunnel address.

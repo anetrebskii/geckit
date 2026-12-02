@@ -25,3 +25,7 @@ Options for every system: `-o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o
 - `remote port forwarding failed for listen port 18080`: the port is taken (an old tunnel still holds it, wait or pick another port and use it in the address too) or the server's sshd has `AllowTcpForwarding no`.
 - The connection drops when the computer sleeps or changes networks; `autossh` or the PowerShell loop reconnects.
 - A tunnel from a computer behind the same blocked network gains nothing: the exit IP must differ from the server's.
+
+## Proxy on the person's computer instead
+
+When the computer cannot SSH to the server, the person runs `geckit proxy serve` there (`& "$HOME\.geckit\bin\geckit.cmd" proxy serve` on Windows). It prints `http://<public IP>:8899`, the username and the password to enter on the server's GeckIt, and the LAN address to forward TCP port 8899 to on the router. The proxy refuses loopback and private addresses. A home IP that changes breaks the address; the person then enters the new one.

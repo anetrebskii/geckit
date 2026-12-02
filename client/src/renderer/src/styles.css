@@ -16824,7 +16824,7 @@ html.phone .live-view-picture {
 .proxy-guide[open] summary { margin-bottom: 8px; }
 .proxy-guide-body { display: grid; gap: 10px; padding: 12px; background: var(--bg-raised); border: 1px solid var(--border); border-radius: var(--radius); font-size: 12px; line-height: 1.5; animation: pop var(--settle) var(--ease) both; }
 .proxy-guide-body .views { justify-self: start; max-width: 100%; flex-wrap: wrap; }
-.proxy-guide-command { display: flex; align-items: flex-start; gap: 8px; padding: 8px 8px 8px 10px; background: var(--code-bg); border: 1px solid var(--border); border-radius: var(--radius); }
+.proxy-guide-command { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 10px; background: var(--code-bg); border: 1px solid var(--border); border-radius: var(--radius); }
 .proxy-guide-command code { flex: 1; min-width: 0; font-family: var(--font-code); font-size: 11px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
 .proxy-guide-command button { flex: none; }
 .proxy-guide-use { justify-self: start; }

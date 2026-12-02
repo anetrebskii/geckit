@@ -1,3 +1,4 @@
+import { proxyServe } from './proxy-serve'
 import { product } from './product'
 import { productCommand, PRODUCT_COMMANDS } from '../shared/product-cli'
 import { formatStatusMove } from '../shared/status-history'
@@ -179,6 +180,8 @@ const HELP = `geckit service - control a running headless service (run service h
   geckit browser <command>
       The person's own Chrome through the GeckIt Browser extension: tabs, page text, clicks, typing, screenshots. geckit browser help lists the commands.
 
+  geckit proxy serve [--port <port>] [--new-password]
+      Run a signed-in HTTP proxy on this computer, so a GeckIt on another computer browses from this network's IP. The person's step, not for conversations.
   geckit secrets <command>
       Keys and passwords a conversation asks the person for through a link and uses without seeing them. geckit secrets help lists the commands.
 
@@ -444,6 +447,10 @@ if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync
     await testBrowser(rest[0] ?? '').catch((error: unknown) => { const message = error instanceof Error ? error.message : String(error); process.stdout.write(`${message}\n${launchFailure(message)}\n`); process.exit(1) })
   } else if (what === 'browser-prepare') {
     await prepareCamoufox().catch((error) => { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1 })
+  } else if (what === 'proxy') {
+    const answer = await proxyServe(rest)
+    process.stdout.write(`${answer.said}\n`)
+    process.exitCode = answer.ok ? 0 : 1
   } else if (what === 'browser') {
     const answer = await browser(rest)
     process.stdout.write(`${answer.said}\n`)
