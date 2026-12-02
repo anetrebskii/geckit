@@ -36,7 +36,7 @@ const placesOf = (kind: SecretKind, text: string): string[] => text.split(',').m
   return one
 })
 
-function Segments<T extends string>({ label, choices, chosen, disabled, onPick }: { readonly label: string; readonly choices: readonly { readonly value: T; readonly label: string }[]; readonly chosen: T; readonly disabled: boolean; readonly onPick: (value: T) => void }): React.JSX.Element {
+export function Segments<T extends string>({ label, choices, chosen, disabled, onPick }: { readonly label: string; readonly choices: readonly { readonly value: T; readonly label: string }[]; readonly chosen: T; readonly disabled: boolean; readonly onPick: (value: T) => void }): React.JSX.Element {
   const move = (event: React.KeyboardEvent<HTMLDivElement>): void => {
     const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0
     if (step === 0) return

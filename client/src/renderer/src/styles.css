@@ -16819,6 +16819,20 @@ html.phone .live-view-picture {
 .browser-location-fields input, .browser-location-fields select { box-sizing: border-box; width: 100%; min-width: 0; min-height: 28px; padding: 5px 8px; color: var(--text); background: var(--field); border: 1px solid var(--border-strong); border-radius: var(--radius); font: inherit; font-size: 12px; }
 .browser-location-fields input::placeholder { color: var(--text-dim); }
 .browser-location-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.proxy-guide summary { width: fit-content; color: var(--text-faint); font-size: 12px; cursor: pointer; }
+.proxy-guide summary:hover { color: var(--text); }
+.proxy-guide[open] summary { margin-bottom: 8px; }
+.proxy-guide-body { display: grid; gap: 10px; padding: 12px; background: var(--bg-raised); border: 1px solid var(--border); border-radius: var(--radius); font-size: 12px; line-height: 1.5; animation: pop var(--settle) var(--ease) both; }
+.proxy-guide-body .views { justify-self: start; max-width: 100%; flex-wrap: wrap; }
+.proxy-guide-command { display: flex; align-items: flex-start; gap: 8px; padding: 8px 8px 8px 10px; background: var(--code-bg); border: 1px solid var(--border); border-radius: var(--radius); }
+.proxy-guide-command code { flex: 1; min-width: 0; font-family: var(--font-code); font-size: 11px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+.proxy-guide-command button { flex: none; }
+.proxy-guide-use { justify-self: start; }
+.proxy-guide-steps { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; counter-reset: proxy-step; }
+.proxy-guide-steps > li { position: relative; display: grid; gap: 6px; padding-inline-start: 28px; counter-increment: proxy-step; }
+.proxy-guide-steps > li::before { content: counter(proxy-step); position: absolute; inset-inline-start: 0; top: 0; display: grid; place-items: center; width: 18px; height: 18px; color: var(--accent); background: var(--accent-soft); border-radius: 50%; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.proxy-guide-step, .proxy-guide-steps label { font-weight: 500; }
+.proxy-guide-steps label input { font-weight: 400; }
 .browser-location-clear { justify-self: start; }
 .browser-location-map-group { display: grid; gap: 8px; }
 .browser-location-city { display: grid; gap: 4px; }

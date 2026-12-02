@@ -475,6 +475,15 @@ HTTP, HTTPS and SOCKS5 proxies. A password works only with HTTP and HTTPS proxie
 
 A profile's proxy replaces the default's address and sign-in together; choosing Direct turns a default proxy off for that profile. The secret is kept (lifetime Keep) and is listed in Settings > Secrets; removing it there stops the profile from starting until the proxy is saved again with a password. Only the person sets a proxy: the command refuses agents and needs the service's operator token.
 
+### 8a. How to get a proxy (guide)
+
+Under the proxy fields, while Connection is Proxy, a collapsed **How to get a proxy** disclosure. Inside, two choices:
+
+- **Your home internet**: “For GeckIt on a server. An SSH tunnel from your computer opens a proxy on the server, so sites see your home IP. Nothing opens on your network.” Three numbered steps: a field **SSH login for this computer** (placeholder `you@server`), under “Run this on your computer” a computer choice **macOS / Linux / Windows** (preselected from the computer the window runs on), the command for that system with **Copy** (“Copied” for 1.5 s), one line on keeping it running, and, under “Fill in the proxy address, then Save” (“While the tunnel runs, the server reaches your home internet at socks5://127.0.0.1:18080. No username or password.”), **Fill in socks5://127.0.0.1:18080**, which fills the address and clears username and password.
+- **Proxy service**: “Buy a residential or ISP proxy. Enter its HTTP address, username and password above. Country and session options usually go in the username.”
+
+The guide changes nothing until Use or Save; it is not shown on the phone.
+
 ### 9. What is deliberately absent
 
 No proxy on the phone, no automatic location from the proxy's IP, no proxy test button, no rotating-session settings: a provider's sticky session goes in the username.

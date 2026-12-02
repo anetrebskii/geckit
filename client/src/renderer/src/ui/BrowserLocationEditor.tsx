@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
 import type { BrowserCoordinates, BrowserLocationOverrides, BrowserLocationSettings, BrowserProxy, BrowserProxySettings } from '../../../shared/api'
 import type { SecretMetadata } from '../../../shared/secrets'
 import { PROXY_ADDRESS, PROXY_ADDRESS_SAID, saveProxy } from '../../../shared/proxy-setup'
+import { ProxyGuide } from './ProxyGuide'
 
 const WorldMap = lazy(() => import('./BrowserLocationMap'))
 const languageNames = new Intl.DisplayNames('en', { type: 'language' })
@@ -170,6 +171,7 @@ export function BrowserLocationEditor({ name, open, settings, proxy, onClose, on
           <label>Password<input type="password" value={password} placeholder={proxy.own?.secret === undefined ? 'None' : 'Saved'} autoComplete="new-password" onChange={(event) => update(setPassword, event.target.value)} /></label>
         </div>
         <p className="browser-profiles-hint">{needsPassword ? 'Enter the password for this username.' : 'The password is kept by GeckIt\'s secrets and never shown to assistants.'}</p>
+        <ProxyGuide disabled={busy} onUse={(address) => { setServer(address); setUser(''); setPassword(''); setProblem('') }} />
       </>}
     </fieldset>}
     {shared || open ? <p className="browser-profiles-hint">{shared ? 'Changes apply the next time each profile starts.' : 'Changes apply the next time this profile starts.'}</p> : null}
