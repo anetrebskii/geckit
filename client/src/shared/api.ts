@@ -913,6 +913,10 @@ export interface BrowserLocationOverrides {
   readonly region?: string
   readonly timezone?: string
 }
+/** A Camoufox profile's way out: a proxy's address with the Website secret that signs in to it, or `direct` to turn a default proxy off. */
+export interface BrowserProxy { readonly server: string; readonly secret?: string }
+/** own: what the profile or the defaults set; inherited: what a profile gets without its own. */
+export interface BrowserProxySettings { readonly own?: BrowserProxy; readonly inherited?: BrowserProxy }
 export interface BrowserLocationSettings {
   readonly overrides: BrowserLocationOverrides
   readonly defaults: BrowserLocationOverrides
@@ -925,9 +929,10 @@ export interface TestBrowsersState {
   readonly version?: string
   readonly migrated?: boolean
   readonly locationDefaults?: BrowserLocationSettings
+  readonly proxyDefaults?: BrowserProxySettings
   readonly download?: { readonly received: number; readonly total: number; readonly phase?: 'downloading' | 'installing'; readonly error?: string }
   /** note: which account a profile made for one account is signed in to. */
-  readonly profiles: readonly { readonly name: string; readonly open: boolean; readonly note?: string; readonly locationSettings?: BrowserLocationSettings }[]
+  readonly profiles: readonly { readonly name: string; readonly open: boolean; readonly note?: string; readonly locationSettings?: BrowserLocationSettings; readonly proxySettings?: BrowserProxySettings }[]
 }
 
 /** The model dictation hears with on this computer, and how far its one download has come. */

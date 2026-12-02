@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, extname, join } from 'node:path'
-import type { BrowserLocationOverrides, BrowserLocationSettings, TestBrowsersState, ViewFrame, ViewInput } from '../shared/api'
+import type { BrowserLocationOverrides, BrowserLocationSettings, BrowserProxy, TestBrowsersState, ViewFrame, ViewInput } from '../shared/api'
 import background from '../../extension/background.js?raw'
 import { browserFolder, findIn, profiles, serveAsks, type Reply } from './browser'
 import { signInLink, tabHandoffLink } from './live-view'
@@ -20,6 +20,7 @@ import { MEDIA_FILE, mediaPrefs } from './launch-settings'
 import { HIDDEN_SCRIPT, PAINT_SCRIPT, type PictureJob } from './hidden-page'
 import { identityFile, isServer, languageOf, parseIdentity, presentationNow, presentationOf, setPresentation } from './desktop-identity'
 import { preserveBrowserLanguage, readBrowserLocation, writeBrowserLocation } from './browser-location'
+import { effectiveProxy, PROXY_PREFS, readBrowserProxy, writeBrowserProxy, type ProxyLogin } from './browser-proxy'
 import { acquireTestLock, browserConversation, browserStateFolder, conversationTestName, forgetTestAccount, saveTestAccount, testAccount, TEST_BROWSER_CLOSING, TEST_TAB_READ_ONLY, TestTabOwners } from './browser-lifecycle'
 
 export { profilesFolder, testingFolder, testingCamoufox, camoufoxHeadless, downloading } from './camoufox'
@@ -221,6 +222,17 @@ export function launchFailure(message: string): string {
   return [head, ...said.slice(-3), ...(exit === undefined ? [] : [`exited with ${exit}`])].filter((one) => one !== '').join(' / ')
 }
 
+/** The proxy's sign-in, which the service writes on standard input; never a file, an argument or the environment. */
+const proxyLogin = (): Promise<ProxyLogin> => new Promise((resolve) => {
+  let said = ''
+  const done = (login: ProxyLogin): void => { clearTimeout(timer); process.stdin.removeAllListeners(); process.stdin.destroy(); resolve(login) }
+  const timer = setTimeout(() => done({ error: 'nothing came from GeckIt' }), 15_000)
+  process.stdin.setEncoding('utf8')
+  process.stdin.on('data', (part: string) => { said += part })
+  process.stdin.on('error', () => done({ error: 'nothing came from GeckIt' }))
+  process.stdin.on('end', () => { try { done(JSON.parse(said) as ProxyLogin) } catch { done({ error: 'nothing came from GeckIt' }) } })
+})
+
 export async function testBrowser(name: string, folder: string = browserFolder(), root: string = homedir()): Promise<void> {
   if (!validTestName(name)) throw new Error(`${name} is not a test profile name: lowercase letters, digits and hyphens.`)
   migrateChromeProfiles(root)
@@ -237,12 +249,15 @@ export async function testBrowser(name: string, folder: string = browserFolder()
   const libraries = camoufoxLibraries(binary.path, root)
   const { firefox } = await import('playwright-core')
   const location = { ...readBrowserLocation(testingFolder(root)), ...readBrowserLocation(dir) }
+  const proxy = effectiveProxy(testingFolder(root), dir)
+  const login = proxy?.secret === undefined ? undefined : await proxyLogin()
+  if (login?.error !== undefined || (login !== undefined && login.password === undefined)) throw new Error(`The proxy ${proxy?.server} did not get its password: ${login?.error ?? 'start this profile from GeckIt'}. It was not opened without the proxy.`)
   const launch = await prepareLaunch(binary.path, testingFolder(root), profilesFolder(root), name, (line) => process.stderr.write(`${line}\n`), location)
   process.once('exit', () => launch.virtual?.stop())
   let savedMedia: string | undefined
   try { savedMedia = readFileSync(join(dir, MEDIA_FILE), 'utf8') } catch { savedMedia = undefined }
   // COOP off, as Camoufox's disable_coop: otherwise a click never reaches a cross-origin frame such as Cloudflare's checkbox.
-  const prefs = { 'browser.tabs.remote.useCrossOriginOpenerPolicy': false, 'gfx.bundled-fonts.activate': 0,'browser.link.open_newwindow': 3, 'browser.link.open_newwindow.disabled_in_fullscreen': false, ...mediaPrefs(savedMedia) }
+  const prefs = { ...(proxy === undefined ? {} : PROXY_PREFS), 'browser.tabs.remote.useCrossOriginOpenerPolicy': false, 'gfx.bundled-fonts.activate': 0,'browser.link.open_newwindow': 3, 'browser.link.open_newwindow.disabled_in_fullscreen': false, ...mediaPrefs(savedMedia) }
   const customLocale = location.language !== undefined || location.region !== undefined
   const startupPrefs = customLocale ? { ...prefs, 'intl.regional_prefs.use_os_locales': true } : prefs
   const appliedLanguage = launch.config['locale:all'] ?? launch.config['navigator.language'] ?? launch.config['locale:region']
@@ -252,6 +267,7 @@ export async function testBrowser(name: string, folder: string = browserFolder()
     headless: launch.headless,
     viewport: null,
     ...(location.geolocation === undefined ? {} : { geolocation: location.geolocation }),
+    ...(proxy === undefined ? {} : { proxy: { server: proxy.server, ...(login?.username === undefined ? {} : { username: login.username }), ...(login?.password === undefined ? {} : { password: login.password }) } }),
     env: { ...process.env, ...(libraries.length === 0 ? {} : { LD_LIBRARY_PATH: [...libraries, process.env['LD_LIBRARY_PATH'] ?? ''].filter((one) => one !== '').join(':') }), ...(launch.display === undefined ? {} : { DISPLAY: launch.display }), CAMOU_CONFIG_1: JSON.stringify(launch.config), CAMOU_PREFS_1: JSON.stringify(startupPrefs) },
     firefoxUserPrefs: prefs,
     timeout: 30_000,
@@ -988,7 +1004,10 @@ export async function testBrowser(name: string, folder: string = browserFolder()
 const tell = (source: string, reply: object): void => { writeFileSync(`${source}.told.part`, JSON.stringify(reply)); renameSync(`${source}.told.part`, `${source}.told`) }
 
 /** Has the service start a test browser outside any sandbox: a conversation only leaves a .launch file. */
-export function serveTestLaunches(executable: string, script: string, folder: string = browserFolder(), root: string = homedir()): () => void {
+/** Opens a proxy's Website secret for the driver; only the service may, since it holds the broker. */
+export type ProxyLoginSource = (secret: string, server: string) => Promise<ProxyLogin>
+
+export function serveTestLaunches(executable: string, script: string, folder: string = browserFolder(), root: string = homedir(), loginFor?: ProxyLoginSource): () => void {
   mkdirSync(folder, { recursive: true })
   const pending = new Set<string>()
   const pick = (): void => {
@@ -1043,8 +1062,15 @@ export function serveTestLaunches(executable: string, script: string, folder: st
       pending.add(name)
       mkdirSync(testingFolder(root), { recursive: true })
       const log = openSync(testLog(name, root), 'w')
-      const child = spawn(executable, [script, 'browser-test', name], { detached: true, stdio: ['ignore', log, log], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
+      const proxy = effectiveProxy(testingFolder(root), join(profilesFolder(root), name))
+      const child = spawn(executable, [script, 'browser-test', name], { detached: true, stdio: [proxy?.secret === undefined ? 'ignore' : 'pipe', log, log], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
       closeSync(log)
+      if (proxy?.secret !== undefined && child.stdin !== null) {
+        const stdin = child.stdin
+        stdin.on('error', () => undefined)
+        void (loginFor === undefined ? Promise.resolve<ProxyLogin>({ error: 'secrets are not available here' }) : loginFor(proxy.secret, proxy.server).catch((error: Error) => ({ error: error.message })))
+          .then((login) => stdin.end(JSON.stringify(login)))
+      }
       child.on('error', () => { pending.delete(name) })
       child.on('exit', () => { pending.delete(name) })
       child.unref()
@@ -1083,9 +1109,13 @@ export function testBrowsersState(root?: string): TestBrowsersState {
     const { language, region } = new Intl.Locale(serverLocale)
     desktopDefaults = { timezone: serverTimezone, language, ...(region === undefined ? {} : { region }) }
   }
+  const own = (proxy: BrowserProxy | undefined): { own?: BrowserProxy } => proxy === undefined ? {} : { own: proxy }
+  const shared = readBrowserProxy(testingFolder(root))
+  const inherited = shared === undefined ? {} : { inherited: shared }
   return {
     supported: camoufoxSupported(),
     locationDefaults: { defaults: { timezone }, overrides: sharedOverrides },
+    proxyDefaults: own(readBrowserProxy(testingFolder(root))),
     ...(migrated ? { migrated: true } : {}),
     ...(camoufox === undefined ? {} : { version: camoufox.version }),
     ...(fetching === undefined ? {} : { download: { received: fetching.received, total: fetching.total, phase: fetching.phase, ...(fetching.error === undefined ? {} : { error: fetching.error }) } }),
@@ -1094,7 +1124,7 @@ export function testBrowsersState(root?: string): TestBrowsersState {
       const overrides = readBrowserLocation(join(profilesFolder(root), name))
       const system = server && presentationNow(testingFolder(root), profilesFolder(root), name) === 'desktop' ? desktopDefaults : { timezone }
       const defaults = { ...system, ...sharedOverrides }
-      return { name, open: open.has(name), ...(note === undefined || note === '' ? {} : { note }), locationSettings: { defaults, overrides } }
+      return { name, open: open.has(name), ...(note === undefined || note === '' ? {} : { note }), locationSettings: { defaults, overrides }, proxySettings: { ...own(readBrowserProxy(join(profilesFolder(root), name))), ...inherited } }
     }),
   }
 }
@@ -1110,6 +1140,20 @@ export function updateBrowserLocation(name: string | null, location: BrowserLoca
   const directory = join(profilesFolder(root), name)
   if (!existsSync(directory)) throw new Error(`There is no ${TEST_PREFIX}${name}.`)
   writeBrowserLocation(directory, location)
+}
+
+/** Saves the proxy of a profile, or the defaults with no name; null inherits (a profile) or goes direct (the defaults). */
+export function updateBrowserProxy(name: string | null, proxy: BrowserProxy | null, root?: string): void {
+  if (name === null) {
+    const directory = testingFolder(root)
+    mkdirSync(directory, { recursive: true, mode: 0o700 })
+    writeBrowserProxy(directory, proxy)
+    return
+  }
+  if (!validTestName(name)) throw new Error('Choose a Camoufox profile.')
+  const directory = join(profilesFolder(root), name)
+  if (!existsSync(directory)) throw new Error(`There is no ${TEST_PREFIX}${name}.`)
+  writeBrowserProxy(directory, proxy)
 }
 
 /** On a Linux server, has a profile made before the desktop identity show it from its next start; sites see a new device. */

@@ -435,6 +435,7 @@ export function installGeckit(first: Link | undefined, boot: Boot, mac: string):
       deleteTest: (name) => call('browser.deleteTest', name),
       updateTest: (name, next, note) => call('browser.updateTest', name, next, note),
       locationSettings: (name, location) => call('browser.locationSettings', name, location),
+      proxySettings: () => Promise.reject(new Error('Set a proxy in GeckIt on the computer.')),
       account: (name, note) => call('browser.account', name, note),
       viewStart: (name, url, token) => call('browser.viewStart', name, url, token),
       viewFrame: (name) => call('browser.viewFrame', name),

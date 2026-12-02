@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { pickProfile } from '../src/cli/browser'
 import { HIDDEN_SCRIPT } from '../src/cli/hidden-page'
-import { deleteTestProfile, extensionSource, makeTestAccount, nearScript, pageScript, scrubSecrets, wheelStep, updateBrowserLocation, updateTestProfile, serveTestLaunches, testBrowsersState, validTestName } from '../src/cli/testing'
+import { deleteTestProfile, extensionSource, makeTestAccount, nearScript, pageScript, scrubSecrets, wheelStep, updateBrowserLocation, updateBrowserProxy, updateTestProfile, serveTestLaunches, testBrowsersState, validTestName } from '../src/cli/testing'
+import { effectiveProxy, normalizeBrowserProxy } from '../src/cli/browser-proxy'
 
 describe('test browsers', () => {
   it('replaces filled secret values in what eval returns', () => {
@@ -111,6 +112,48 @@ describe('test browsers', () => {
     expect(testBrowsersState(root).profiles).toMatchObject([{ name: 'staging', open: false }, { name: 'store', open: false }])
     deleteTestProfile('store', root)
     expect(testBrowsersState(root).profiles).toMatchObject([{ name: 'staging', open: false }])
+  })
+
+  it('keeps a proxy apart from location, with a profile replacing or turning off the default', () => {
+    const root = mkdtempSync(join(tmpdir(), 'geckit-testing-'))
+    expect(() => normalizeBrowserProxy({ server: 'proxy.example.com:8000' })).toThrow('http://host:port')
+    expect(() => normalizeBrowserProxy({ server: 'socks5://p.example.com:1080', secret: 'proxy-pass' })).toThrow('without a password')
+    expect(normalizeBrowserProxy({ server: ' HTTP://P.Example.com:8000 ', secret: 'proxy-pass' })).toEqual({ server: 'http://p.example.com:8000', secret: 'proxy-pass' })
+    makeTestAccount('plain', '', root, true)
+    makeTestAccount('own', '', root, true)
+    makeTestAccount('off', '', root, true)
+    updateBrowserProxy(null, { server: 'http://p.example.com:8000', secret: 'proxy-pass' }, root)
+    updateBrowserProxy('own', { server: 'http://other.example.com:9000' }, root)
+    updateBrowserProxy('off', { server: 'direct' }, root)
+    updateBrowserLocation('own', { language: 'fr' }, root)
+    const testing = join(root, '.geckit', 'camoufox')
+    const profile = (name: string): string => join(testing, 'profiles', name)
+    expect(effectiveProxy(testing, profile('plain'))).toEqual({ server: 'http://p.example.com:8000', secret: 'proxy-pass' })
+    expect(effectiveProxy(testing, profile('own'))).toEqual({ server: 'http://other.example.com:9000' })
+    expect(effectiveProxy(testing, profile('off'))).toBeUndefined()
+    const state = testBrowsersState(root)
+    expect(state.proxyDefaults).toEqual({ own: { server: 'http://p.example.com:8000', secret: 'proxy-pass' } })
+    expect(state.profiles.find((one) => one.name === 'own')?.proxySettings?.own).toEqual({ server: 'http://other.example.com:9000' })
+    updateBrowserProxy(null, null, root)
+    expect(effectiveProxy(testing, profile('plain'))).toBeUndefined()
+  })
+
+  it('hands a proxy password to the driver on standard input only', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'geckit-launch-'))
+    const script = join(folder, 'driver.cjs')
+    writeFileSync(script, "let said = ''; process.stdin.on('data', (part) => { said += part }); process.stdin.on('end', () => require('node:fs').writeFileSync(process.argv[1] + '.ran', JSON.stringify({ said, env: JSON.stringify(process.env).includes('hunter2'), argv: process.argv.join(' ') })))")
+    makeTestAccount('store', '', folder, true)
+    updateBrowserProxy('store', { server: 'http://p.example.com:8000', secret: 'proxy-pass' }, folder)
+    writeFileSync(join(folder, 'a.launch'), JSON.stringify({ name: 'store' }))
+    const asked: string[] = []
+    const stop = serveTestLaunches(process.execPath, script, folder, folder, async (secret, server) => { asked.push(`${secret} ${server}`); return { username: 'alex-session-1', password: 'hunter2' } })
+    for (let waited = 0; waited < 5_000 && !existsSync(`${script}.ran`); waited += 100) await new Promise((done) => setTimeout(done, 100))
+    stop()
+    const ran = JSON.parse(readFileSync(`${script}.ran`, 'utf8')) as { said: string; env: boolean; argv: string }
+    expect(asked).toEqual(['proxy-pass http://p.example.com:8000'])
+    expect(JSON.parse(ran.said)).toEqual({ username: 'alex-session-1', password: 'hunter2' })
+    expect(ran.env).toBe(false)
+    expect(ran.argv).not.toContain('hunter2')
   })
 
   it('starts one driver per launch file, outside the conversation that left it', async () => {

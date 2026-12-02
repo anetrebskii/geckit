@@ -423,3 +423,60 @@ Map data: [Natural Earth v5.1.2](https://github.com/nvkelso/natural-earth-vector
 In **Settings > Browsers**, choose **Camoufox defaults** to review or change the starting settings for all Camoufox profiles on that computer. **Use system settings** shows the existing system and browser defaults. **Set custom defaults** opens the same map, coordinate and locale controls used by a single profile. Blank fields use their usual system and browser defaults. Save applies the selection at each profile's next start. Cancel, Back and Escape discard the draft.
 
 A profile can override each field separately. Editing a profile shows inherited values in blank fields and the inherited location on the map. For location, latitude and longitude are inherited or overridden together. On older hosts without shared defaults, the profile editor keeps its existing behavior. Shared defaults can be set before a profile is created, and apply to already-created profiles and future ones. Switching back to **Use system settings** clears shared values when saved. Values stay in the draft if the user switches back to **Set custom defaults** before saving.
+
+## Camoufox proxy (2026-12-02)
+
+### 1. Journey
+
+A site refuses a server's data-center IP, so the person routes a Camoufox profile through a proxy. First, in **Settings > Secrets**, they add the proxy's username and password as a **Website** secret whose place is the proxy's address, such as `http://proxy.example.com:8000`. Then, in **Settings > Web Browser**, they open a profile's **Location, language and proxy** (or **Camoufox defaults**), choose **Proxy**, enter the address and pick that secret. At the profile's next start every tab goes through the proxy, and the agent never sees the password.
+
+### 2. Surfaces
+
+A **Proxy** group at the bottom of the existing location editor, desktop only. The phone sheet keeps location and language; it neither shows nor changes the proxy. The settings live in `geckit-proxy.json` beside `geckit-location.json`, apart from it, so a client that saves only location keeps the proxy.
+
+### 3. States
+
+| State | What appears | Next action |
+|---|---|---|
+| Inherited (profile) | Connection “Default”, with “Default: direct” or “Default: <address>” | Keep, or choose Proxy or Direct |
+| Direct | Connection “Direct” | Save |
+| Proxy, no sign-in | Address field and Password secret “None” | Save |
+| Proxy with secret | Address and the chosen secret, with its username | Save |
+| No matching secret | “Add a Website secret for <address> in Settings > Secrets.” | Add it, then reopen the editor |
+| Invalid address | “Enter the proxy as http://host:port, https://host:port or socks5://host:port.” | Correct it |
+| Save failed | Local error, draft kept | Retry |
+| Profile start failed | The start error names the proxy problem, such as a missing secret | Fix the secret or proxy, start again |
+
+### 4. Transitions
+
+| From | Event | To | What appears |
+|---|---|---|---|
+| Editor | Choose Proxy | Proxy fields | Address and Password secret |
+| Proxy fields | Enter an address | Secret list filtered | Only Website secrets for exactly that address |
+| Editor | Save | Profile row | Saved; applies at the next start |
+| Browser start | Proxy has a secret | Service asks the broker, hands the sign-in to the browser privately | Tabs open through the proxy |
+| Browser start | Secret missing, refused or broker down | Browser does not start | Error; never falls back to a direct connection |
+
+### 5. What stays silent
+
+No notice when a proxy is used. The page's own hint changes from “Your public IP stays the same.” to “Sites see the proxy's IP.”
+
+### 6. Limits
+
+HTTP, HTTPS and SOCKS5 proxies. A password works only with HTTP and HTTPS proxies, since a Website secret's place is an http or https address. WebRTC is kept from revealing the computer's own address while a proxy is set. Location, language and time zone are not matched to the proxy automatically.
+
+### 7. Wording
+
+“Location, language and proxy”, “Proxy”, “Connection”, “Default”, “Direct”, “Proxy address”, “Password secret”, “None”, “Sites see the proxy's IP.”, “Add a Website secret for <address> in Settings > Secrets.”
+
+### 8. Edge cases
+
+A profile's proxy replaces the default's address and secret together; choosing Direct turns a default proxy off for that profile. Removing the secret stops the profile from starting until the proxy or secret is fixed. The secret's lifetime must outlast a task: Keep or a duration.
+
+### 9. What is deliberately absent
+
+No proxy on the phone, no automatic location from the proxy's IP, no proxy test button, no rotating-session settings: a provider's sticky session goes in the username.
+
+### 10. Decision
+
+Reuse the Website secret kind with the proxy's address as its place, so no broker change is needed and Settings > Secrets keeps one list. The service, not the browser driver, collects the password, because only the service is trusted with the broker; it passes it to the driver on standard input, never in a file or the environment.
