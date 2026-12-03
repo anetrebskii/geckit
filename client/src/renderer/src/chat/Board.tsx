@@ -908,7 +908,9 @@ export function NewTask({
   const [root, setRoot] = useState(() => {
     const projects = shownProjects(chat.settings)
     const remembered = chat.settings.newTaskRoot
-    return given ?? kept?.root ?? (projects.includes(remembered) ? remembered : undefined) ?? chat.root ?? projects[0] ?? ''
+    // With folders filtered on the board, a new task goes to one of them: the last used only while it is still among them.
+    const pool = chat.chosen.length > 0 ? projects.filter((one) => chat.chosen.includes(one)) : projects
+    return given ?? kept?.root ?? (pool.includes(remembered) ? remembered : undefined) ?? chat.root ?? pool[0] ?? projects[0] ?? ''
   })
   const folderDefault = (folder: string): TaskChecklist => {
     const found = question ? undefined : defaultChecklist(chat.settings.checklists ?? [], folder)
