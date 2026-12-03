@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { readInvitation } from '../../../shared/remote/protocol'
 import type { RemoteServer, RemoteSnapshot, RemoteTrust } from '../../../shared/remote/protocol'
+import type { CoreMethods } from '../../../core/application'
 import type { SavedServer } from './storage'
 import { Icon } from '../ui/Icon'
 import { connectRemote } from './client'
@@ -28,6 +29,27 @@ interface ServersProps {
 }
 const COMMAND = 'geckit pair'
 const FAILED = ['error', 'expired', 'reused', 'revoked', 'incompatible']
+
+/** What this device is called in the computer's Settings, Devices; the system gives an app no name of its own to read. */
+const deviceName = (phone: boolean): string => {
+  if (phone) return (window as { geckitPhoneOs?: string }).geckitPhoneOs === 'android' ? 'Android phone' : 'iPhone'
+  const agent = navigator.userAgent
+  return /Mac/.test(agent) ? 'Mac' : /Windows/.test(agent) ? 'Windows PC' : /Linux/.test(agent) ? 'Linux computer' : 'Browser'
+}
+
+// Not a core method: the computer's service answers it for the device asking. An older one answers Unknown method, and the device is only forgotten here.
+const askToLeave = (link: ReturnType<typeof connectRemote>): Promise<unknown> => link.call('remote:leave' as keyof CoreMethods, ...([] as unknown as Parameters<CoreMethods[keyof CoreMethods]>))
+
+/** Takes this device off a computer's list when it forgets that computer, if the computer answers within a few seconds. */
+function leaveComputer(trust: RemoteTrust, name: string): void {
+  let done = false
+  const link = connectRemote(trust, name, (view) => {
+    if (done) return
+    if (view.state === 'connected') { done = true; void askToLeave(link).catch(() => undefined).finally(() => link.close()) }
+    else if (FAILED.includes(view.state)) { done = true; link.close() }
+  }, trust)
+  setTimeout(() => { if (!done) { done = true; link.close() } }, 15_000)
+}
 const ON_PHONE = (): boolean => document.documentElement.classList.contains('phone')
 export function Servers({ onClose, onWorkspace, onConnected, onForgotten, scan, invitation = '', initialServer, signIn }: ServersProps): React.JSX.Element {
   const [signing, setSigning] = useState(signIn)
@@ -67,7 +89,7 @@ export function Servers({ onClose, onWorkspace, onConnected, onForgotten, scan, 
     setRound((one) => one + 1)
     const mine = ++attempt.current
     let connected = false
-    connection.current = connectRemote(pairing, 'GeckIt client', (next) => {
+    connection.current = connectRemote(pairing, deviceName(scan !== undefined), (next) => {
       if (mine !== attempt.current) return
       setView(next)
       if (next.state !== 'connected' && next.state !== 'reconnecting') setSnapshot(undefined)
@@ -87,7 +109,7 @@ export function Servers({ onClose, onWorkspace, onConnected, onForgotten, scan, 
       }
     }, trust)
     setWorkspace(connection.current)
-  }, [disconnect, onConnected, refreshSaved])
+  }, [disconnect, onConnected, refreshSaved, scan])
   useEffect(() => {
     void savedServers().then((items) => {
       setSaved(items)
@@ -123,7 +145,7 @@ export function Servers({ onClose, onWorkspace, onConnected, onForgotten, scan, 
   const scanned = async (): Promise<void> => {
     const text = await scan?.()
     if (text === undefined) return
-    if (readInvitation(text) === undefined) { setView({ state: 'error', message: 'That is not a GeckIt code. Scan the code in GeckIt Settings, Phone.' }); return }
+    if (readInvitation(text) === undefined) { setView({ state: 'error', message: 'That is not a GeckIt code. Scan the code in GeckIt Settings, Devices.' }); return }
     setCode(text)
     connect(undefined, text, label)
   }
@@ -131,7 +153,12 @@ export function Servers({ onClose, onWorkspace, onConnected, onForgotten, scan, 
   const rename = (id: string): void => { const value = draft; setEditing(undefined); void nameServer(id, value).then(refreshSaved) }
   const remove = (id: string): void => {
     setRemoving(undefined)
-    if (target === id) disconnect()
+    const trust = saved?.find((one) => one.server.id === id)
+    if (target === id && connection.current !== undefined && view.state === 'connected') void askToLeave(connection.current).catch(() => undefined).finally(disconnect)
+    else {
+      if (target === id) disconnect()
+      if (trust !== undefined) leaveComputer(trust, deviceName(scan !== undefined))
+    }
     void forgetServer(id).then(() => { onForgotten?.(id); refreshSaved() })
   }
   const labelled = (one: RemoteServer): RemoteServer => { const found = saved?.find((item) => item.server.id === one.id); return found === undefined ? one : { ...one, name: shownName(found) } }
@@ -167,13 +194,13 @@ export function Servers({ onClose, onWorkspace, onConnected, onForgotten, scan, 
   const status = (one: SavedServer, going: boolean): React.ReactNode => going ? 'Connecting…' : !one.full ? <span className="host-state trouble">Needs a new code</span> : one.label === undefined ? 'Saved' : computerName(one.server.name)
   const openOne = (one: SavedServer): void => { if (one.full) connect(one); else startAdding(one.label ?? '') }
   const details = (one: SavedServer): void => { setDraft(one.label ?? ''); setEditing(one.server.id) }
-  const forgetSaid = scan === undefined ? 'To use it again, run geckit pair there and paste a new code.' : 'To use it again, scan the code in GeckIt Settings, Phone, there.'
+  const forgetSaid = scan === undefined ? 'To use it again, run geckit pair there and paste a new code.' : 'To use it again, scan the code in GeckIt Settings, Devices, there.'
   const connectReady = !busy && code.trim() !== '' && view.state !== 'pending'
   const submit = (): void => { if (connectReady) connect(undefined, code, label) }
   const commandRow = <div className="remote-command"><code>{COMMAND}</code><button type="button" className="icon-button" aria-label="Copy command" title={copied ? 'Copied' : 'Copy'} onClick={copy}><Icon name={copied ? 'check' : 'copy'} /></button></div>
   const lead = scan === undefined
     ? 'On the other computer, run this command, then paste the code it prints.'
-    : 'On the computer, open GeckIt Settings, Phone, and scan its code. Without the app there, run this command and paste the code it prints.'
+    : 'On the computer, open GeckIt Settings, Devices, press Connect a Device and scan its code. Without the app there, run this command and paste the code it prints.'
 
   if (ON_PHONE()) return <main className="computers-phone">
     <Page title="Computers">

@@ -17296,13 +17296,10 @@ html input.phone-field.computer-code {
   display: none;
 }
 
-/* Settings, Phone: the switch as the assistants' rows are, then the code to scan beside the steps that use it, as macOS pairs a device. */
-.phone-pair-title {
-  margin: 18px 0 8px;
-  font-size: 13px;
-  font-weight: 600;
-}
-
+/* Settings, Devices: Secrets' header and rows; the code to scan opens at the top of the list, beside the steps that use it, as macOS pairs a device. */
+.devices-section .secret-error { margin-inline-start: 0; }
+.device-pair { border-block-end: 1px solid var(--border); background: var(--bg-sunken); animation: pop var(--settle) var(--ease) both; }
+.device-pair:last-child { border-block-end: 0; }
 .phone-pair-body {
   display: flex;
   gap: 18px;
@@ -17343,10 +17340,6 @@ html input.phone-field.computer-code {
 
 .phone-pair-foot > span {
   flex: 1;
-}
-
-.phone-settings .phone-error {
-  margin: 8px 0 0;
 }
 
 /* An item's details as grouped rows: on the phone also where it is moved and deleted, as Reminders does. */

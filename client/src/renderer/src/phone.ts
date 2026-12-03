@@ -658,7 +658,7 @@ export function installGeckit(first: Link | undefined, boot: Boot, mac: string):
     },
     panel: { onText: never },
     gecko: { state: () => Promise.resolve({ pose: 'asleep', count: 0 }), onState: never, onHop: never, onCursor: never, onRing: never, onCamera: never, onListen: never, press: nothing, drop: nothing, menu: nothing, move: nothing, moved: nothing, resize: nothing, onRingShow: never, ringShown: nothing, onRingHide: never, aim: nothing, act: nothing, close: nothing },
-    phone: { state: () => Promise.resolve({ count: 0 }), onState: never, newCode: nothing },
+    phone: { state: () => Promise.resolve({ count: 0 }), onState: never, newCode: nothing, hideCode: nothing, remove: nothing },
     peer: {
       pairing: () => Promise.resolve(undefined),
       call: () => Promise.resolve(undefined),

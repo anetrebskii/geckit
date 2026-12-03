@@ -1187,11 +1187,13 @@ export function updateText(update: UpdateView): string {
   }
 }
 
-/** The phone as Settings shows it: the connection code while the switch is on, as text and as a QR code, and how many phones are joined. */
+/** Devices as Settings shows them: those connected, the connection code while one is being added, as text and as a QR code, and how many phones are joined over the old link. */
 export interface PhoneView {
   readonly qr?: string
   readonly code?: string
   readonly count: number
+  /** Absent where this client cannot list them, as in a workspace on a server. */
+  readonly devices?: readonly { readonly id: string; readonly name: string; readonly created: number; readonly seen?: number; readonly live: boolean }[]
   /** Why phones cannot find this Mac, when they cannot. */
   readonly trouble?: string
 }
@@ -1325,7 +1327,7 @@ export interface Settings {
   readonly columnOrders: Readonly<Record<string, readonly string[]>>
   /** The first-start sheet was finished or skipped. False shows it again. */
   readonly welcomed: boolean
-  /** Phones with GeckIt's app can reach the conversations. */
+  /** No longer read: devices connect whenever one is paired. Kept so older settings files and exports still parse. */
   readonly phone: boolean
   /** What the QR code carries; made on the first start, and again by New code. */
   readonly phoneKey: string

@@ -20,7 +20,8 @@ import { keep, readKept } from '../kept'
 
 // Long enough to read a sentence, short enough not to linger over the work.
 const NOTICE_FOR = 6000
-const CODE_SHOWN = 60_000
+// A code works once and for five minutes; Settings asks for a new one each minute while it is shown.
+const CODE_SHOWN = 5 * 60_000
 
 export async function workspaceApi(connection: WorkspaceConnection, server: RemoteServer, onPhone: boolean, onSignIn?: WorkspaceMount['onSignIn']) {
   // A server older than service:about answers only the whole bootstrap.
@@ -79,7 +80,7 @@ export async function workspaceApi(connection: WorkspaceConnection, server: Remo
   // A code the server makes for another device, shown a minute as on the computer itself.
   let pairing: { view: PhoneView; made: number } | undefined
   const phoneView = async (fresh: boolean): Promise<PhoneView> => {
-    if (!fresh && pairing !== undefined && Date.now() - pairing.made < CODE_SHOWN) return pairing.view
+    if (!fresh) return pairing !== undefined && Date.now() - pairing.made < CODE_SHOWN ? pairing.view : { count: 0 }
     try {
       const { code } = await call<{ code: string }>('remote:pair')
       const { default: QRCode } = await import('qrcode')
@@ -148,6 +149,11 @@ export async function workspaceApi(connection: WorkspaceConnection, server: Remo
       }
       if (channel === 'phone:newCode') {
         void localInvoke('phone:state', true).then((view) => { window.dispatchEvent(new CustomEvent('remote:phone:state', { detail: view })) })
+        return
+      }
+      if (channel === 'phone:hideCode') {
+        pairing = undefined
+        window.dispatchEvent(new CustomEvent('remote:phone:state', { detail: { count: 0 } }))
         return
       }
       if (channel === 'errors:hold') { console.error(...args); return }

@@ -35,7 +35,7 @@ export function forRemote(view: ManagerView): ManagerView {
 }
 import type { ManagerView } from '../../shared/manager'
 import { pushWith, tokenOf } from '../../main/push'
-interface Device { readonly id: string; readonly name: string; readonly publicKey: string; readonly key: string; readonly projects: readonly string[]; readonly manager: boolean; readonly created: number; readonly revoked?: number; readonly full?: true; readonly push?: readonly string[] }
+interface Device { readonly id: string; readonly name: string; readonly publicKey: string; readonly key: string; readonly projects: readonly string[]; readonly manager: boolean; readonly created: number; readonly seen?: number; readonly revoked?: number; readonly full?: true; readonly push?: readonly string[] }
 interface AccessRecord { readonly server: RemoteServer; readonly identity: RemoteIdentity; readonly enabled: boolean; readonly signal: string; readonly devices: readonly Device[] }
 interface Invitation { readonly id: string; readonly key: string; readonly expires: number; readonly projects: readonly string[]; readonly manager: boolean; readonly full?: true; consumed: string | undefined; readonly stop: () => void }
 interface Pending { readonly id: string; readonly name: string; readonly publicKey: string; readonly phrase: string; readonly invitation: Invitation; readonly approve: (device: Device) => Promise<void>; readonly close: () => void }
@@ -61,6 +61,13 @@ export async function remoteAccess(runtime: ObservationRuntime, directory: strin
   }
   // A phone open on this server is told what happens there; one that is not, or is in the background, gets a push when nobody is at this computer.
   const away = new Set<RemoteChannel>()
+  // When a device was last connected, saved at most once a minute so a link that keeps dropping does not keep writing.
+  const touch = (id: string): void => {
+    const now = Date.now()
+    if (record === undefined || !record.devices.some((one) => one.id === id && now - (one.seen ?? 0) > 60_000)) return
+    record = { ...record, devices: record.devices.map((one) => (one.id === id ? { ...one, seen: now } : one)) }
+    try { save() } catch (error) { console.warn(`When a device was seen was not saved: ${String(error)}`) }
+  }
   const present = (id: string): boolean => [...(channels.get(id) ?? [])].some((one) => !away.has(one))
   const pushNotice = async (notice: SessionNotice): Promise<void> => {
     if (notice.session === '' || record?.enabled !== true) return
@@ -116,7 +123,7 @@ export async function remoteAccess(runtime: ObservationRuntime, directory: strin
     // Events go out in batches, so a streaming conversation sends its latest state rather than every step of it.
     const flush = (): void => { flushTimer = undefined; const batch = coalesceEvents(queued); queued = []; if (!ended) for (const event of batch) send(channel, { type: 'core-event', event }) }
     const timeout = setTimeout(() => { if (device === undefined) refuse(channel, 'expired', 'Code expired. Create a new code on the server.') }, invitation === undefined ? 15_000 : Math.max(1, invitation.expires - Date.now()))
-    const end = (): void => { if (ended) return; ended = true; clearTimeout(timeout); if (updateTimer !== undefined) clearTimeout(updateTimer); clearTimeout(flushTimer); clearTimeout(managerTimer); queued = []; stopChanges?.(); stopEvents?.(); view?.dispose(); away.delete(channel); if (requestId !== undefined) pending.delete(requestId); if (device !== undefined) channels.get(device.id)?.delete(channel) }
+    const end = (): void => { if (ended) return; ended = true; clearTimeout(timeout); if (updateTimer !== undefined) clearTimeout(updateTimer); clearTimeout(flushTimer); clearTimeout(managerTimer); queued = []; stopChanges?.(); stopEvents?.(); view?.dispose(); away.delete(channel); if (requestId !== undefined) pending.delete(requestId); if (device !== undefined) { channels.get(device.id)?.delete(channel); touch(device.id) } }
     channel.onClose(end)
     const establish = async (one: Device, text: string): Promise<void> => {
       if (ended) return
@@ -124,6 +131,7 @@ export async function remoteAccess(runtime: ObservationRuntime, directory: strin
       clearTimeout(timeout)
       const held = channels.get(one.id) ?? new Set<RemoteChannel>()
       held.add(channel); channels.set(one.id, held)
+      touch(one.id)
       const trust: RemoteTrust = { server, device: one.id, key: one.key, signal: active().signal, projects: one.projects, manager: one.manager, ...(one.full ? { full: true } : {}) }
       const proof = await sign(active().identity, trustProof(text, trust))
       if (ended || !record?.enabled || record.devices.find((device) => device.id === one.id)?.revoked !== undefined) { channel.close(); return }
@@ -214,6 +222,12 @@ export async function remoteAccess(runtime: ObservationRuntime, directory: strin
                 if (!ended) send(channel, { type: 'core-result', id: request.id, value: null })
                 return
               }
+              // A device that forgets this computer takes itself off its list.
+              if ((method as string) === 'remote:leave') {
+                if (!ended) send(channel, { type: 'core-result', id: request.id, value: null })
+                revoke(current.id)
+                return
+              }
               // A device with full access may invite another one, which gets no more than it has.
               if ((method as string) === 'remote:pair') {
                 const value = await pair()
@@ -289,6 +303,14 @@ export async function remoteAccess(runtime: ObservationRuntime, directory: strin
     invitations.set(id, invitation)
     return { code: current.signal === SIGNAL ? key : invitationLink(key, current.signal), expires }
   }
+  const revoke = (id: string) => {
+    const current = active()
+    if (!current.devices.some((one) => one.id === id)) throw new Error('Device not found.')
+    record = { ...current, devices: current.devices.map((one) => one.id === id ? { ...one, revoked: Date.now() } : one) }; save()
+    for (const channel of channels.get(id) ?? []) refuse(channel, 'revoked', 'Device access revoked. Pair again with a new code.')
+    // Keep a deny-only listener so this device gets an explicit revoked state rather than a timeout.
+    return { revoked: id }
+  }
   return {
     server: (): RemoteServer | undefined => record?.enabled === true && record.devices.some((one) => one.revoked === undefined) ? record.server : undefined,
     enable,
@@ -323,15 +345,8 @@ export async function remoteAccess(runtime: ObservationRuntime, directory: strin
       return { id: device.id, name: device.name }
     },
     cancel: (id: string) => { const invitation = invitations.get(id); invitation?.stop(); invitations.delete(id); for (const request of pending.values()) if (request.invitation.id === id) { request.close(); pending.delete(request.id) }; return { cancelled: invitation !== undefined } },
-    devices: () => (record?.devices ?? []).map(({ key: _key, publicKey: _publicKey, ...device }) => device),
-    revoke: (id: string) => {
-      const current = active()
-      if (!current.devices.some((one) => one.id === id)) throw new Error('Device not found.')
-      record = { ...current, devices: current.devices.map((one) => one.id === id ? { ...one, revoked: Date.now() } : one) }; save()
-      for (const channel of channels.get(id) ?? []) refuse(channel, 'revoked', 'Device access revoked. Pair again with a new code.')
-      // Keep a deny-only listener so this device gets an explicit revoked state rather than a timeout.
-      return { revoked: id }
-    },
+    devices: () => (record?.devices ?? []).map(({ key: _key, publicKey: _publicKey, ...device }) => ({ ...device, live: (channels.get(device.id)?.size ?? 0) > 0 })),
+    revoke,
     dispose: () => { disposed = true; clearInterval(sweep); stopNotices(); stop(); disposeTransport() },
   }
 }

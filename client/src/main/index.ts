@@ -86,8 +86,8 @@ let phoneKey = ''
 let phoneState: { readonly count: number; readonly trouble?: string } = { count: 0 }
 const AWAY_AFTER = 60
 let phoneCode: { readonly code: string; readonly qr: string; readonly made: number } | undefined
-// A code works once and for five minutes; the one shown is replaced after a minute, while Settings asks.
-const CODE_SHOWN = 60_000
+// A code works once and for five minutes; Settings asks for a new one each minute while it is shown.
+const CODE_TTL = 5 * 60_000
 let shownDisplay: string | undefined
 let awake: number | undefined
 let watched: string | undefined
@@ -393,7 +393,7 @@ function openTerminal(root: string, run: string): void {
 }
 
 
-/** The phone's window is there while the switch is on, and starts over with a new code. */
+/** The phone's window is there while a device is connected or a code is shown, and starts over with a new screen key. */
 function keepPhone(on: boolean, key: string): void {
   if (on === phoneOn && key === phoneKey) return
   phoneOn = on
@@ -420,19 +420,22 @@ function keepPeer(): void {
 }
 
 
-/** What Settings shows: the connection code `geckit pair` prints, as text and as a QR code that also carries the old link's key for the screen. */
+/** What Settings shows: the devices connected, and on request the connection code `geckit pair` prints, as text and as a QR code that also carries the old link's key for the screen. */
 async function phoneView(fresh = false): Promise<PhoneView> {
-  if (!phoneOn) return { count: 0 }
-  if (fresh || phoneCode === undefined || Date.now() - phoneCode.made > CODE_SHOWN) {
+  let trouble: string | undefined
+  if (fresh) {
     try {
       const { code } = await invoke('remote:pair')
       const link = `${code.startsWith('geckit://') ? code : invitationLink(code, SIGNAL)}&screen=${getSettings().phoneKey}`
       phoneCode = { code, qr: await QRCode.toDataURL(link, { margin: 1, width: 400 }), made: Date.now() }
     } catch (error) {
-      return { ...phoneState, trouble: error instanceof Error ? error.message : String(error) }
+      trouble = error instanceof Error ? error.message : String(error)
     }
   }
-  return { qr: phoneCode.qr, code: phoneCode.code, ...phoneState }
+  const devices = ((await invoke('remote:devices').catch(() => undefined)) ?? []).filter((one) => one.revoked === undefined).map(({ id, name, created, seen, live }) => ({ id, name, created, live, ...(seen === undefined ? {} : { seen }) }))
+  const shown = phoneCode !== undefined && Date.now() - phoneCode.made < CODE_TTL ? phoneCode : undefined
+  keepPhone(devices.length > 0 || shown !== undefined, getSettings().phoneKey)
+  return { ...phoneState, devices, ...(shown === undefined ? {} : { qr: shown.qr, code: shown.code }), ...(trouble === undefined ? {} : { trouble }) }
 }
 
 function notice(notice: SessionNotice): void {
@@ -810,6 +813,8 @@ function wire(): void {
   ipcMain.handle('phone:state', () => phoneView())
 
   ipcMain.on('phone:newCode', () => void phoneView(true).then((view) => tell('phone:state', view)))
+  ipcMain.on('phone:hideCode', () => { phoneCode = undefined; void phoneView().then((view) => tell('phone:state', view)) })
+  ipcMain.on('phone:remove', (_event, id: string) => void invoke('remote:revoke', id).catch(report).then(() => phoneView()).then((view) => tell('phone:state', view)))
 
   // Only the phone's own window may speak for the phone.
   ipcMain.handle('peer:pairing', (event) =>
@@ -868,7 +873,7 @@ function wire(): void {
   })
   onSettings((settings) => {
     nativeTheme.themeSource = settings.theme
-    keepPhone(settings.phone, settings.phoneKey)
+    keepPhone(phoneOn, settings.phoneKey)
     keepShortcuts(settings.anywhereOff)
     follow(settings.updateChannel)
     for (const window of everyWindow()) window.webContents.send('settings:changed', settings)
@@ -1086,7 +1091,7 @@ else {
     countActive()
     app.on('browser-window-focus', () => countActive())
     nativeTheme.themeSource = getSettings().theme
-    keepPhone(getSettings().phone, getSettings().phoneKey)
+    void phoneView()
     openChat()
     startTray({
       openChat,

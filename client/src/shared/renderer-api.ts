@@ -558,8 +558,11 @@ return {
   phone: {
     state: (): Promise<PhoneView> => rendererTransport.invoke('phone:state'),
     onState: (said: (view: PhoneView) => void): (() => void) => rendererTransport.listen('phone:state', said),
-    /** A new key: every phone on the old one has to scan again. */
+    /** A new connection code, shown until hideCode. */
     newCode: (): void => rendererTransport.send('phone:newCode'),
+    hideCode: (): void => rendererTransport.send('phone:hideCode'),
+    /** Disconnects a device for good; it has to be added again. */
+    remove: (id: string): void => rendererTransport.send('phone:remove', id),
   },
 
   panel: {

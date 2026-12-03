@@ -138,7 +138,7 @@ function Root({ chat, go }: Pick<Parameters<typeof PhoneSettings>[0], 'chat'> & 
           <div className="phone-group">
             <Cell label={shownComputer(source.server.name)} icon="display" says={computerStatus(source.state)} onPress={() => { tap('light'); source.onChoose(':manage') }} />
           </div>
-          <div className="phone-note">To connect another computer, open GeckIt on it, go to Settings, Phone, and scan the code there.</div>
+          <div className="phone-note">To connect another computer, open GeckIt on it, go to Settings, Devices, press Connect a Device and scan the code there.</div>
         </>
       )}
 
