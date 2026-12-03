@@ -34,6 +34,8 @@ export const extensionFolder = (): string => join(home(), 'chrome-extension')
 /** Where a request is left for the extension and its answer is picked up: a folder rather than a socket, so a sandboxed conversation needs only leave to write there. */
 export const browserFolder = (): string => join(home(), 'browser')
 const wrapperPath = (root: string = homedir(), platform: NodeJS.Platform = process.platform): string => join(root, '.geckit', 'bin', platform === 'win32' ? 'geckit-browser-host.bat' : 'geckit-browser-host')
+/** Left while an update replaces the app on Windows, so Chrome cannot start the host from the folder being replaced; the next start takes it away. */
+export const updatingMarker = (root: string = homedir()): string => join(root, '.geckit', 'browser', 'updating')
 const windowsHostKey = `HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${BROWSER_HOST}`
 const windowsRegistry = (): string => join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'reg.exe')
 
@@ -67,6 +69,7 @@ function hostFolders(platform: NodeJS.Platform, root: string): string[] {
 
 /** Puts the extension where the person loads it from, and registers the program Chrome starts for it. */
 export function installBrowserBridge(executable: string, script: string, platform: NodeJS.Platform = process.platform, root: string = homedir(), llama: string | undefined = process.env['GECKIT_LLAMA_SERVER']): void {
+  rmSync(updatingMarker(root), { force: true })
   const folder = join(root, '.geckit', 'chrome-extension')
   mkdirSync(folder, { recursive: true })
   writeFileSync(join(folder, 'manifest.json'), manifest)
@@ -84,6 +87,7 @@ export function installBrowserBridge(executable: string, script: string, platfor
       '@echo off',
       'setlocal DisableDelayedExpansion',
       'chcp 65001 >nul',
+      `if exist "${batchPath(updatingMarker(root))}" exit /b 1`,
       'set "ELECTRON_RUN_AS_NODE=1"',
       ...(llama === undefined ? [] : [`set "GECKIT_LLAMA_SERVER=${batchPath(llama)}"`]),
       `"${batchPath(executable)}" "${batchPath(script)}" browser-host`,
