@@ -82,6 +82,12 @@ function keptDrafts(): Record<string, string> {
 }
 const keyOf = (shown: Shown): string => (shown.kind === 'new' ? NEW : shown.id)
 
+/** What New task adds to a task beyond its words: the name it is given, and the chat it follows up. */
+export interface TaskMade {
+  readonly name?: string
+  readonly follows?: SessionMessage['follows']
+}
+
 export interface Chat {
   readonly employees: readonly Employee[]
   readonly employeesById: ReadonlyMap<Employee['id'], Employee>
@@ -185,9 +191,11 @@ export interface Chat {
   /** A general question, in no project, which the board and the list never show. */
   ask: (text: string, images?: readonly SessionImage[]) => Promise<void>
   /** A new conversation from the board's form: the work goes first, then the goal. */
-  startTask: (root: string, text: string, checklist: TaskChecklist, images?: readonly SessionImage[], employeeId?: Employee['id'], tags?: readonly string[]) => Promise<void>
+  startTask: (root: string, text: string, checklist: TaskChecklist, images?: readonly SessionImage[], employeeId?: Employee['id'], tags?: readonly string[], made?: TaskMade) => Promise<void>
   /** A new task put in To do, nothing sent: the words wait in its composer and the goal goes with its first message. */
-  planTask: (root: string, text: string, checklist: TaskChecklist, employeeId?: Employee['id'], tags?: readonly string[]) => Promise<void>
+  planTask: (root: string, text: string, checklist: TaskChecklist, employeeId?: Employee['id'], tags?: readonly string[], made?: TaskMade) => Promise<void>
+  /** Empties a conversation's composer, words and pictures: what a follow-up task took from it. */
+  clearDraft: (id: string) => void
   /** Words sent to the open conversation as they are, the field left alone: `/compact`, `/goal clear`. */
   say: (text: string) => void
   answer: (card: string, answer: CardAnswer | string) => void
@@ -959,13 +967,14 @@ export function useChat(): Chat {
   )
 
   const startTask = useCallback(
-    (root: string, text: string, checklist: TaskChecklist, images: readonly SessionImage[] = [], employeeId?: Employee['id'], tags: readonly string[] = []) => {
+    (root: string, text: string, checklist: TaskChecklist, images: readonly SessionImage[] = [], employeeId?: Employee['id'], tags: readonly string[] = [], made: TaskMade = {}) => {
       const now = held.current
       const provider = assistantFor(now.settings, root)
       const chosen = providerModel(now.settings, provider)
       const model = chosen === '' ? {} : { model: chosen }
       const carried = images.length === 0 ? {} : { images }
-      return window.geckit.chat.send({ root, provider, ...(employeeId === undefined ? {} : { employeeId }), ...(tags.length === 0 ? {} : { tags }), ...(!isCodexProvider(provider) ? {} : { reasoning: now.settings.codexReasoning }), mode: now.mode, text, ...carried, ...model, ...(hasItems(checklist) ? { checklist: taskChecklist(checklist) } : {}) }).then((id) => {
+      return window.geckit.chat.send({ root, provider, ...(made.follows === undefined ? {} : { follows: made.follows }), ...(employeeId === undefined ? {} : { employeeId }), ...(tags.length === 0 ? {} : { tags }), ...(!isCodexProvider(provider) ? {} : { reasoning: now.settings.codexReasoning }), mode: now.mode, text, ...carried, ...model, ...(hasItems(checklist) ? { checklist: taskChecklist(checklist) } : {}) }).then((id) => {
+        if (made.name !== undefined && made.name !== '') window.geckit.chat.rename(id, made.name)
         if (chosenRef.current.length > 0 && !chosenRef.current.includes(root)) {
           const next = [...chosenRef.current, root]
           chosenRef.current = next
@@ -977,13 +986,21 @@ export function useChat(): Chat {
     [open],
   )
 
-  const planTask = useCallback((root: string, text: string, checklist: TaskChecklist, employeeId?: Employee['id'], tags: readonly string[] = []) => {
+  const planTask = useCallback((root: string, text: string, checklist: TaskChecklist, employeeId?: Employee['id'], tags: readonly string[] = [], made: TaskMade = {}) => {
     const now = held.current
     const provider = assistantFor(now.settings, root)
     const chosen = providerModel(now.settings, provider)
     return window.geckit.chat
-      .schedule({ root, provider, ...(employeeId === undefined ? {} : { employeeId }), ...(tags.length === 0 ? {} : { tags }), ...(!isCodexProvider(provider) ? {} : { reasoning: now.settings.codexReasoning }), mode: now.mode, text, ...(chosen === '' ? {} : { model: chosen }), ...(hasItems(checklist) ? { checklist: taskChecklist(checklist) } : {}) })
-      .then(() => undefined)
+      .schedule({ root, provider, ...(made.follows === undefined ? {} : { follows: made.follows }), ...(employeeId === undefined ? {} : { employeeId }), ...(tags.length === 0 ? {} : { tags }), ...(!isCodexProvider(provider) ? {} : { reasoning: now.settings.codexReasoning }), mode: now.mode, text, ...(chosen === '' ? {} : { model: chosen }), ...(hasItems(checklist) ? { checklist: taskChecklist(checklist) } : {}) })
+      .then((id) => {
+        if (made.name !== undefined && made.name !== '') window.geckit.chat.rename(id, made.name)
+      })
+  }, [])
+
+  const clearDraft = useCallback((id: string) => {
+    draftEdits.current.set(id, (draftEdits.current.get(id) ?? 0) + 1)
+    setDrafts((held) => ({ ...held, [id]: '' }))
+    setPictures((held) => ({ ...held, [id]: [] }))
   }, [])
 
   const showEarlier = useCallback(async () => {
@@ -1254,6 +1271,7 @@ export function useChat(): Chat {
     send,
     ask,
     startTask,
+    clearDraft,
     planTask,
     say: (text: string) => {
       const where = rootRef.current

@@ -122,7 +122,7 @@ function checklistHasFocus(): boolean {
  */
 export function Composer({ chat, onContinue, onChecklist, checklistShown = false }: {
   readonly chat: Chat
-  readonly onContinue?: () => void
+  readonly onContinue?: (queued?: QueuedMessage) => void
   /** On the desktop the checklist opens in the panel beside the conversation, not a dialog. */
   readonly onChecklist?: (() => void) | undefined
   readonly checklistShown?: boolean
@@ -158,7 +158,6 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
     queueNeighbor.current = undefined
   }, [chat.session?.id])
   const [dropping, setDropping] = useState<string | undefined>()
-  const [branching, setBranching] = useState<string | undefined>()
   const [editingGoal, setEditingGoal] = useState<string | undefined>()
   // The phrase a long press or a right click is on, asked about before it goes.
   const [unphrasing, setUnphrasing] = useState<{ readonly phrase: string; readonly at: DOMRect } | undefined>()
@@ -397,7 +396,6 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
   }
   const keepable = draft !== '' && !draft.includes('\n') && !phrases.some((one) => one.trim() === draft)
   const dropped = queued.find((one) => one.id === dropping)
-  const branched = queued.find((one) => one.id === branching)
 
   const pointQueue = (id: string, y: number): void => {
     const list = queueList.current
@@ -481,82 +479,6 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
                 }}
               >
                 Cancel message
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-      {branched === undefined ? null : ON_PHONE ? (
-        <Sheet title="Start a new conversation" onClose={() => setBranching(undefined)}>
-          <p className="branch-quote">{branched.text}</p>
-          <div className="sheet-list">
-            <button
-              type="button"
-              className="sheet-option"
-              onClick={() => {
-                chat.delegate(branched.id, true)
-                setBranching(undefined)
-              }}
-            >
-              <span className="sheet-words">
-                <span className="label">Copy this conversation</span>
-                <span className="says">Everything up to when you queued it</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              className="sheet-option"
-              onClick={() => {
-                chat.delegate(branched.id, false)
-                setBranching(undefined)
-              }}
-            >
-              <span className="sheet-words">
-                <span className="label">Start empty</span>
-                <span className="says">Only this message, in the same folder</span>
-              </span>
-            </button>
-          </div>
-        </Sheet>
-      ) : (
-        <div className="dialog-scrim" onMouseDown={() => setBranching(undefined)}>
-          <div className="dialog" onMouseDown={(event) => event.stopPropagation()}>
-            <h2>Start a new conversation with it?</h2>
-            <p className="branch-quote">{branched.text}</p>
-            <div className="branch-choices">
-              <button
-                type="button"
-                className="branch-choice"
-                autoFocus
-                onClick={() => {
-                  chat.delegate(branched.id, true)
-                  setBranching(undefined)
-                }}
-              >
-                <Icon name="copy" size={16} />
-                <span className="sheet-words">
-                  <span className="label">Copy this conversation</span>
-                  <span className="says">Everything up to when you queued it, then this message</span>
-                </span>
-              </button>
-              <button
-                type="button"
-                className="branch-choice"
-                onClick={() => {
-                  chat.delegate(branched.id, false)
-                  setBranching(undefined)
-                }}
-              >
-                <Icon name="plus" size={16} />
-                <span className="sheet-words">
-                  <span className="label">Start empty</span>
-                  <span className="says">Only this message, in the same folder</span>
-                </span>
-              </button>
-            </div>
-            <div className="dialog-actions">
-              <button type="button" className="quiet" onClick={() => setBranching(undefined)}>
-                Cancel
               </button>
             </div>
           </div>
@@ -687,10 +609,10 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
               <button
                 type="button"
                 className="icon-button"
-                disabled={queueLocked}
-                aria-label="Start a new conversation with it"
-                title="Start a new conversation with it, in this folder, rather than wait here"
-                onClick={() => setBranching(one.id)}
+                disabled={queueLocked || onContinue === undefined}
+                aria-label="Follow-up task with this message"
+                title="Follow-up task with this message"
+                onClick={() => onContinue?.(one)}
               >
                 <Icon name="branch" size={12} />
               </button>
@@ -1041,8 +963,8 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
             <button
               type="button"
               className="icon-button"
-              title="Continue with another model"
-              aria-label="Continue with another model"
+              title="Follow-up task"
+              aria-label="Follow-up task"
               onClick={(event) => {
                 event.currentTarget.focus()
                 onContinue()

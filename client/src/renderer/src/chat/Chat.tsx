@@ -5,7 +5,7 @@ import type { SignInLink } from '../../../shared/live-view'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { DEFAULT_SETTINGS, homeOf, inProgress, providerOf, SESSION_STATUSES, shownProjects } from '../../../shared/api'
-import type { ChatSession, CutOff, SessionImage, SessionStatus, ShortcutDraft } from '../../../shared/api'
+import type { ChatSession, CutOff, QueuedMessage, SessionImage, SessionStatus, ShortcutDraft } from '../../../shared/api'
 import { linksIn, shortUrl } from '../../../shared/links'
 import { llmProviderInfo, registerProviderInfo } from '../../../shared/providers'
 import { Icon } from '../ui/Icon'
@@ -26,7 +26,6 @@ import { EdgeInfo, PhoneNav } from './PhoneNav'
 import { Screen } from './Screen'
 import { FileView } from './FileView'
 import { Composer } from './Composer'
-import { ConversationTransfer } from './ConversationTransfer'
 import { NameField } from './NameField'
 import { projectColor } from '../../../shared/project-color'
 import { hostOf, isRemote } from '../../../shared/hosts'
@@ -198,7 +197,8 @@ export function Chat(): React.JSX.Element {
   const [naming, setNaming] = useState<string | undefined>()
   // Asking whether to leave this conversation for a new one about something else.
   const [clearing, setClearing] = useState(false)
-  const [transferring, setTransferring] = useState<ChatSession>()
+  // The chat a New task form follows up, and the queued message it was opened from.
+  const [follow, setFollow] = useState<{ readonly session: ChatSession; readonly queued?: QueuedMessage }>()
   // The conversation whose terminal command was just copied, for the check that says so.
   const [copied, setCopied] = useState<string | undefined>()
   const [more, setMore] = useState<DOMRect | undefined>()
@@ -228,6 +228,20 @@ export function Chat(): React.JSX.Element {
     setSeedPaths([])
     setSeedText('')
     setClearedIn(undefined)
+    setFollow(undefined)
+  }
+  // A follow-up opens New task with the draft, or a queued message, and their pictures, in the chat's folder.
+  const followUp = (queued?: QueuedMessage): void => {
+    const session = chat.session
+    if (session === undefined) return
+    // Width past any screen: the picture as it was queued, not scaled for a thumbnail.
+    const pictures = queued === undefined ? Promise.resolve(chat.pictures) : Promise.all(Array.from({ length: queued.images }, (_none, index) => window.geckit.chat.queuedPicture(session.id, queued.id, index, 8192))).then((all) => all.filter((one): one is SessionImage => one !== undefined))
+    void pictures.then((seeded) => {
+      setSeed(seeded)
+      setSeedText(queued?.text ?? chat.draft)
+      setFollow({ session, ...(queued === undefined ? {} : { queued }) })
+      setForm('task')
+    })
   }
   const [cut, setCut] = useState<readonly CutOff[] | undefined>()
   useEffect(() => {
@@ -405,7 +419,7 @@ export function Chat(): React.JSX.Element {
 
     const key = (event: KeyboardEvent): void => {
       if (servers) return
-      if (transferring !== undefined || setting) return
+      if (setting) return
       if (clearing || chat.compacting !== undefined) {
         if (event.key === 'Escape') {
           event.preventDefault()
@@ -576,7 +590,7 @@ export function Chat(): React.JSX.Element {
       window.removeEventListener('keyup', up)
       window.removeEventListener('blur', away)
     }
-  }, [chat, servers, switching, setting, keys, managing, clearing, transferring, making, asking, formStarting, cut, team, place, raised, go, toggleNames, openSettings, openShortcuts])
+  }, [chat, servers, switching, setting, keys, managing, clearing, making, asking, formStarting, cut, team, place, raised, go, toggleNames, openSettings, openShortcuts])
 
   const title = chat.session?.title ?? 'New conversation'
 
@@ -665,7 +679,11 @@ export function Chat(): React.JSX.Element {
       {making ? (
         <>
           <div className="talk-scrim form-scrim" onMouseDown={formStarting ? undefined : closeForm} />
-          <NewTask onEmployees={() => openTeam()} onChecklists={() => openSettings('checklists')} chat={chat} record={recordFirst} seed={seed} seedPaths={seedPaths} seedText={seedText} given={clearedIn} onClose={closeForm} onStarting={setFormStarting} />
+          <NewTask onEmployees={() => openTeam()} onChecklists={() => openSettings('checklists')} chat={chat} record={recordFirst} seed={seed} seedPaths={seedPaths} seedText={seedText} given={follow?.session.root ?? clearedIn} onClose={closeForm} onStarting={setFormStarting} follows={follow?.session} onStarted={() => {
+            if (follow === undefined) return
+            if (follow.queued === undefined) chat.clearDraft(follow.session.id)
+            else void window.geckit.chat.unqueue(follow.session.id, follow.queued.id)
+          }} />
         </>
       ) : null}
       {team === undefined || ON_PHONE ? null : <Team chat={chat} first={team.first} onClose={() => setTeam(undefined)} onOpen={(id) => { setTeam(undefined); chat.open({ kind: 'session', id }) }} onShortcut={(edit) => setManaging({ edit, at: Date.now(), only: true })} />}
@@ -740,6 +758,7 @@ export function Chat(): React.JSX.Element {
             pulled={pulled}
             onInfo={setInfoing}
             onFind={find}
+            onFollowUp={() => followUp()}
             onClear={() => {
               const home = chat.session === undefined ? undefined : homeOf(chat.session)
               if (home !== undefined) chat.setRoot(home)
@@ -885,6 +904,7 @@ export function Chat(): React.JSX.Element {
                     autoFocus
                     choices={[
                       { value: 'terminal', label: 'Copy terminal command', icon: 'terminal' },
+                      { value: 'export', label: 'Export Markdown', icon: 'copy' },
                       { value: 'refresh', label: `Refresh (${MOD}+R)`, icon: 'refresh' },
                       ...(overBoard && inProgress(chat.session.status)
                         ? [
@@ -905,7 +925,8 @@ export function Chat(): React.JSX.Element {
                           setCopied(id)
                           setTimeout(() => setCopied((now) => (now === id ? undefined : now)), 1500)
                         })
-                      } else if (value === 'refresh') chat.refresh()
+                      } else if (value === 'export') void window.geckit.chat.exportConversation(id).then((saved) => window.geckit.chat.openFile('', saved.path))
+                      else if (value === 'refresh') chat.refresh()
                       else if (value === 'top' && topOrder !== undefined) chat.change({ progressOrder: topOrder })
                       else if (value === 'bottom' && bottomOrder !== undefined) chat.change({ progressOrder: bottomOrder })
                       else if (value === 'place') chat.change({ conversationPlace: below ? 'over' : 'below' })
@@ -1009,7 +1030,7 @@ export function Chat(): React.JSX.Element {
               </RequestChat>
             </Files>
           )}
-          <Composer chat={chat} onContinue={() => setTransferring(chat.session)} onChecklist={ON_PHONE ? undefined : () => showChecklist(!checklistShown)} checklistShown={checklistShown} />
+          <Composer chat={chat} onContinue={followUp} onChecklist={ON_PHONE ? undefined : () => showChecklist(!checklistShown)} checklistShown={checklistShown} />
           {ON_PHONE ? null : <TalkStatus chat={chat} {...(SOLO === undefined ? { onClear: () => setClearing(true) } : {})} />}
           </div>
           {checklistShown && !ON_PHONE && chat.session !== undefined && chat.root !== undefined ? (
@@ -1131,10 +1152,6 @@ export function Chat(): React.JSX.Element {
           </div>
         </div>
       ) : null}
-      {transferring === undefined ? null : <ConversationTransfer chat={chat} session={transferring} onClose={() => setTransferring(undefined)} onFile={(path) => {
-        if (ON_PHONE) { setTransferring(undefined); setViewing({ root: '', path }) }
-        else window.geckit.chat.openFile('', path)
-      }} />}
       {clearing && chat.session !== undefined ? (
         <div className="dialog-scrim" onMouseDown={() => setClearing(false)}>
           <div className="dialog" onMouseDown={(event) => event.stopPropagation()}>

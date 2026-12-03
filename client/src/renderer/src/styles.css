@@ -2050,97 +2050,6 @@ html.phone .composer-inner:has(.quiet.sending) textarea {
   gap: 8px;
 }
 
-.dialog.conversation-transfer {
-  width: min(480px, 92vw);
-}
-
-.conversation-transfer > .new-task-label,
-.conversation-transfer > .new-task-models {
-  margin-block: 16px;
-}
-
-.conversation-transfer .new-task-where {
-  min-inline-size: 0;
-  inline-size: 100%;
-}
-
-.conversation-transfer .new-task-text {
-  min-block-size: 64px;
-  max-block-size: 200px;
-}
-
-.conversation-transfer :is(.new-task-where, .new-task-text):focus {
-  border-color: var(--border);
-}
-
-.conversation-transfer .transfer-problem {
-  color: var(--danger);
-  overflow-wrap: anywhere;
-}
-
-.transfer-export {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin-block: 12px;
-}
-
-.transfer-export > button {
-  flex-shrink: 0;
-}
-
-.transfer-export > span {
-  min-inline-size: 0;
-  color: var(--text-faint);
-  font-size: 11px;
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-
-.conversation-transfer .transfer-utilities {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 8px 16px;
-}
-
-.conversation-transfer .transfer-utilities > button {
-  padding-block: 6px;
-  color: var(--text-dim);
-  border-radius: var(--radius);
-}
-
-.conversation-transfer .transfer-utilities > button:hover:not(:disabled) {
-  color: var(--text);
-}
-
-.conversation-transfer .dialog-actions {
-  flex-wrap: nowrap;
-  margin-block-start: 12px;
-  padding-block-start: 12px;
-  border-block-start: 1px solid var(--border);
-  white-space: normal;
-}
-
-.conversation-transfer .dialog-actions > .quiet {
-  flex-shrink: 0;
-}
-
-.conversation-transfer .dialog-actions > .primary {
-  min-inline-size: 0;
-}
-
-.conversation-transfer :is(button, select, textarea):focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-@media (max-width: 480px) {
-  .conversation-transfer .new-task-models {
-    flex-direction: column;
-  }
-}
-
 /* Hidden conversations: the folders scroll between the title and Close. */
 .dialog.hidden-dialog {
   display: flex;
@@ -8103,18 +8012,25 @@ html.framed .board-head {
 .new-task-top {
   display: flex;
   gap: 12px;
-  align-items: center;
+  align-items: baseline;
 }
 
 .new-task-head {
+  flex-shrink: 0;
   margin: 0;
   font-size: 14px;
   font-weight: 600;
 }
 
 .new-task-sub {
+  /* A follow-up names its chat, whose title can be a long first message: two lines, then cut. */
+  display: -webkit-box;
+  min-inline-size: 0;
+  overflow: hidden;
   color: var(--text-faint);
   font-size: 12px;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
 }
 
 /* The form's middle scrolls on its own, so a long checklist never takes Start out of view. */
@@ -9555,6 +9471,19 @@ html.keyboard .sheet {
   font-size: 17px;
   background: var(--bg-raised);
   border-radius: 12px;
+}
+
+.phone-task-name {
+  flex: 1;
+  min-inline-size: 0;
+  margin-inline-start: 16px;
+  padding: 0;
+  color: var(--text);
+  font: inherit;
+  text-align: end;
+  background: none;
+  border: 0;
+  outline: none;
 }
 
 .phone-task-cell span {

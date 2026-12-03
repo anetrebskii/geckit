@@ -884,9 +884,15 @@ export function NewTask({
   onStarting,
   onEmployees,
   onChecklists,
+  follows,
+  onStarted,
 }: {
   readonly chat: Chat
   readonly onClose: () => void
+  /** The chat this task follows up: the task gets a link to it, and nothing of the form is kept for the next start. */
+  readonly follows?: Pick<ChatSession, 'id' | 'title' | 'employeeId' | 'tags'> | undefined
+  /** After the task started or was planned, before the form closes. */
+  readonly onStarted?: (() => void) | undefined
   /** Opens Settings at Checklists, from the checklist picker. */
   readonly onChecklists?: (() => void) | undefined
   /** A general question: no project, no goal, and no card. */
@@ -904,7 +910,8 @@ export function NewTask({
   readonly onStarting: (starting: boolean) => void
   readonly onEmployees?: (() => void) | undefined
 }): React.JSX.Element {
-  const [kept] = useState(() => keptTask(question))
+  const [kept] = useState(() => (follows === undefined ? keptTask(question) : undefined))
+  const [name, setName] = useState('')
   const [root, setRoot] = useState(() => {
     const projects = shownProjects(chat.settings)
     const remembered = chat.settings.newTaskRoot
@@ -984,15 +991,20 @@ export function NewTask({
     const said = seedText.trim()
     return said === '' ? was : was.trim() === '' ? said : `${was.trimEnd()}\n${said}`
   })
-  const [employeeId, setEmployeeId] = useState(kept?.employeeId ?? '')
-  const [tagIds, setTagIds] = useState<readonly string[]>(kept?.tags ?? [])
+  // A follow-up starts with its chat's employee, while still active, and its tags; each can be changed.
+  const [employeeId, setEmployeeId] = useState(() => {
+    const theirs = follows?.employeeId === undefined ? undefined : chat.employeesById.get(follows.employeeId)
+    return theirs !== undefined && !theirs.archived ? theirs.id : kept?.employeeId ?? ''
+  })
+  const [tagIds, setTagIds] = useState<readonly string[]>(follows?.tags ?? kept?.tags ?? [])
   const startTags = tagIds.filter((id) => chat.settings.taskTags.some((one) => one.id === id))
   const chosenEmployee = chat.employeesById.get(employeeId)
   const unavailableEmployee = employeeId !== '' && (chosenEmployee === undefined || chosenEmployee.archived)
 
-  useEffect(() => localStorage.setItem(keptKey(question), JSON.stringify({ root, text, checklist, employeeId, tags: tagIds })), [question, root, text, checklist, employeeId, tagIds])
+  // A follow-up is not kept: brought back after a restart it would have lost what it follows up.
+  useEffect(() => { if (follows === undefined) localStorage.setItem(keptKey(question), JSON.stringify({ root, text, checklist, employeeId, tags: tagIds })) }, [follows, question, root, text, checklist, employeeId, tagIds])
   // Closed on purpose, it is let go of; a restart does not unmount it, so what was written stays for the next start.
-  useEffect(() => () => localStorage.removeItem(keptKey(question)), [question])
+  useEffect(() => () => { if (follows === undefined) localStorage.removeItem(keptKey(question)) }, [follows, question])
   const [pictures, setPictures] = useState<readonly SessionImage[]>(seed)
   const [starting, setStarting] = useState(false)
   const employeeChoice = <div className={ON_PHONE ? 'phone-task-group' : 'new-task-label'}><div className={ON_PHONE ? 'phone-task-cell' : 'new-task-label'}><span>Employee</span><EmployeeSelect className={ON_PHONE ? 'picker employee-select' : 'select employee-select'} employees={chat.employees} value={employeeId} onPick={setEmployeeId} disabled={starting} onManage={onEmployees} /></div>{unavailableEmployee ? <p className="employee-alert" role="alert">Choose an active employee or None.</p> : null}</div>
@@ -1101,6 +1113,13 @@ export function NewTask({
     })
   }
 
+  const made = { ...(name.trim() === '' ? {} : { name: name.trim() }), ...(follows === undefined ? {} : { follows: follows.id }) }
+  const namedAfter = text.trim().split('\n')[0]?.trim() || 'Named after the first line'
+  const nameChoice = question ? null : ON_PHONE ? (
+    <div className="phone-task-group"><label className="phone-task-cell">Name<input className="phone-task-name" value={name} disabled={starting} placeholder={namedAfter} onChange={(event) => setName(event.target.value)} /></label></div>
+  ) : (
+    <label className="new-task-label">Name<input className="new-task-where" value={name} disabled={starting} placeholder={namedAfter} onChange={(event) => setName(event.target.value)} /></label>
+  )
   const start = (): void => {
     if ((root === '' && !question) || (!question && unavailableEmployee) || !ready || startingRef.current) return
     if (!question) chat.change({ newTaskRoot: root })
@@ -1112,7 +1131,7 @@ export function NewTask({
     setStarting(true)
     onStarting(true)
     setStartError(undefined)
-    void (question ? chat.ask(said, sent) : chat.startTask(root, said, checklist, sent, employeeId || undefined, startTags)).then(onClose, (error: Error) => {
+    void (question ? chat.ask(said, sent) : chat.startTask(root, said, checklist, sent, employeeId || undefined, startTags, made)).then(() => { onStarted?.(); onClose() }, (error: Error) => {
       startingRef.current = false
       setStarting(false)
       onStarting(false)
@@ -1128,7 +1147,7 @@ export function NewTask({
     setStarting(true)
     onStarting(true)
     setStartError(undefined)
-    void chat.planTask(root, text.trim(), checklist, employeeId || undefined, startTags).then(onClose, (error: Error) => {
+    void chat.planTask(root, text.trim(), checklist, employeeId || undefined, startTags, made).then(() => { onStarted?.(); onClose() }, (error: Error) => {
       startingRef.current = false
       setStarting(false)
       onStarting(false)
@@ -1163,7 +1182,8 @@ export function NewTask({
         recorded={recorded === undefined ? undefined : { seconds: recorded.seconds, video: recorded.videos.length > 0 }}
         onUnrecord={() => setRecorded(undefined)}
         copying={copying}
-        modelChoices={<>{question ? null : employeeChoice}{question ? null : tagsChoice}{modelChoices}</>}
+        follows={follows?.title}
+        modelChoices={<>{nameChoice}{question ? null : employeeChoice}{question ? null : tagsChoice}{modelChoices}</>}
       />
     )
   }
@@ -1204,8 +1224,9 @@ export function NewTask({
     >
       <header className="new-task-top">
         <h2 className="new-task-head">{question ? 'New quick chat' : 'New task'}</h2>
-        <span className="new-task-sub">{question ? 'Not about a folder, and not on the board' : 'A card on the board, worked on in its folder'}</span>
+        <span className="new-task-sub" title={follows?.title}>{question ? 'Not about a folder, and not on the board' : follows === undefined ? 'A card on the board, worked on in its folder' : `Follows up ${follows.title}`}</span>
       </header>
+      {nameChoice}
       <div className="new-task-body">
         <div className="new-task-main">
           <div className={`new-task-compose${over ? ' taking' : ''}`}>
@@ -1335,9 +1356,12 @@ function PhoneNewTask({
   onUnrecord,
   copying,
   modelChoices,
+  follows,
 }: {
   readonly chat: Chat
   readonly question: boolean
+  /** The title of the chat this task follows up. */
+  readonly follows?: string | undefined
   readonly root: string
   readonly text: string
   readonly checklist: TaskChecklist
@@ -1425,6 +1449,7 @@ function PhoneNewTask({
         </div>
         <div className="phone-task-form">
           {starting || startError !== undefined ? <div className={`phone-task-note${startError === undefined ? '' : ' trouble'}`} role={startError === undefined ? 'status' : 'alert'}>{startError ?? `Starting ${providerInfo.name}...`}</div> : null}
+          {follows === undefined ? null : <div className="phone-task-note">Follows up {follows}</div>}
           {chat.showProviders ? <div className="phone-task-group"><button type="button" className="phone-task-cell" onClick={() => setPickingAssistant(true)}>Assistant<span className="phone-task-selected"><b>{providerInfo.name}</b><Icon name="right" size={14} /></span></button></div> : null}
           {pickingAssistant ? <Menu anchor={new DOMRect()} title="Assistant" chosen={provider} choices={selectableProviders(chat.settings).map((one) => ({ value: one.family, label: one.name, icon: one.icon, disabled: !question && isRemote(root) && one.localOnly === true }))} onPick={(value) => chat.change({ chatProvider: value as SessionProvider })} onClose={() => setPickingAssistant(false)} /> : null}
           {modelChoices}

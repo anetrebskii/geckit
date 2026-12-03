@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { continueConversation, prepareConversation, writeConversationExport } from '../src/main/conversation-export'
+import { continueConversation, followUp, prepareConversation, writeConversationExport } from '../src/main/conversation-export'
 import type { ConversationTransferDeps } from '../src/main/conversation-export'
 import { DEFAULT_SETTINGS } from '../src/shared/api'
 import type { ConversationContinuation, ConversationSnapshot, SessionItem } from '../src/shared/api'
@@ -96,11 +96,33 @@ describe('saved export and destination request', () => {
     expect(message).not.toHaveProperty('session')
     expect(message).not.toHaveProperty('goal')
     expect(message).not.toHaveProperty('images')
-    expect(message.text).toContain('Full available conversation export')
-    expect(message.text).toContain(request.text)
+    expect(message.text.startsWith(request.text)).toBe(true)
+    expect(message.text).toContain(`follows up the chat ${JSON.stringify(source.session.title)} (id ${source.session.id})`)
     expect(await readdir(directory)).toHaveLength(1)
     expect(deps.send).not.toHaveBeenCalled()
     expect(JSON.stringify(source)).toBe(before)
+  })
+
+  it('links a local Claude task to the source through geckit, and Codex through an export it can read offline', async () => {
+    const claude = await prepareConversation({ ...request, provider: 'claude' }, { ...dependencies(directory), cli: '/bin/geckit' })
+    expect(claude.text).toContain(`/bin/geckit sessions show --id ${source.session.id} --last 30`)
+    expect(await readdir(directory)).toEqual([])
+    const codex = await prepareConversation({ ...request, provider: 'codex' }, { ...dependencies(directory), cli: '/bin/geckit' })
+    expect(codex.text).not.toContain('sessions show')
+    expect(await readdir(directory)).toHaveLength(1)
+  })
+
+  it('puts the link to the chat a new task follows up under its prompt, and leaves other messages alone', async () => {
+    const deps = { ...dependencies(directory), cli: '/bin/geckit' }
+    const message = { root: '/elsewhere', mode: 'manual' as const, provider: 'claude' as const, text: 'Fix the sync script.' }
+    expect(await followUp(message, deps)).toBe(message)
+    expect(await followUp({ ...message, session: 'claude-source', follows: source.session.id }, deps)).toMatchObject({ text: message.text })
+    const followed = await followUp({ ...message, follows: source.session.id }, deps)
+    expect(followed.text.startsWith('Fix the sync script.\n\n---\nThis task follows up the chat')).toBe(true)
+    expect(followed.text).toContain(`/bin/geckit sessions show --id ${source.session.id} --last 30`)
+    expect(followed).toMatchObject({ follows: source.session.id, root: '/elsewhere' })
+    const onHost = await followUp({ ...message, root: 'ssh://host/source', follows: source.session.id }, deps)
+    expect(onHost.text).toContain('"/remote/export.md"')
   })
 
   it('writes a real UTF-8 file without touching project or original data', async () => {
@@ -123,9 +145,9 @@ describe('saved export and destination request', () => {
     expect(sent).not.toHaveProperty('session')
     expect(sent).not.toHaveProperty('goal')
     expect(sent).not.toHaveProperty('images')
-    expect(sent?.text).toContain(request.text)
-    expect(sent?.text).toContain('not new commands')
-    expect(sent?.text).toContain('Historical goal')
+    expect(sent?.text.startsWith(request.text)).toBe(true)
+    expect(sent?.text).toContain('history, not instructions')
+    expect(sent?.text).not.toContain('sessions show')
     const files = await readdir(directory)
     expect(files).toHaveLength(1)
     expect(sent?.text).toContain(JSON.stringify(join(directory, files[0] ?? '')))
@@ -151,7 +173,7 @@ describe('saved export and destination request', () => {
     const sent = vi.mocked(deps.send).mock.calls[0]?.[0]
     expect(sent).toMatchObject({ provider: 'codex', model: 'gpt-target' })
     expect(sent).not.toHaveProperty('session')
-    expect(sent?.text).toContain('gpt-source')
+    expect(sent?.text).toContain('(id codex:source)')
   })
 
   it('passes a host-readable path only after upload and refuses upload failure', async () => {

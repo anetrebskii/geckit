@@ -641,6 +641,8 @@ export interface SessionMessage {
   readonly again?: string
   /** A general question, in no project: kept off the board and the list, and deleted a day after its last answer. */
   readonly question?: boolean
+  /** A new task's source chat: a link to it goes under the prompt, and the task is shown as started from it. */
+  readonly follows?: ChatSession['id']
 }
 
 export interface ConversationSnapshot extends Pick<ChatSession, 'at'> {

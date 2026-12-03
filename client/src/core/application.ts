@@ -19,8 +19,9 @@ import type { ChannelJson } from '../shared/channels'
 import type { ChannelChange, ChannelId, ChannelInspectRequest } from '../shared/channels'
 import { recordedNote } from '../shared/recording'
 import { commandsFor } from '../main/commands'
-import { continueConversation, prepareConversation, writeConversationExport } from '../main/conversation-export'
+import { continueConversation, followUp, prepareConversation, writeConversationExport } from '../main/conversation-export'
 import { correct } from '../main/correct'
+import { cliPath } from '../main/guide'
 import { fileShown } from '../main/file-shown'
 import { isThere } from '../main/file-at'
 import { projectFiles } from '../main/files'
@@ -122,8 +123,9 @@ export function application(runtime: CoreRuntime) {
     const found = await sessions.search(roots, asked)
     return [...sessions.queuedHolding(roots, asked).filter((hit) => !found.some((one) => one.id === hit.id)), ...found].filter((one) => assistantsIn(getSettings()).includes(providerOf(one.id)))
   }
+  const exportDeps = () => ({ directory: join(dataDirectory(), 'conversation-exports'), settings: getSettings, snapshot: (id: string) => sessions.snapshot(id), send: (message: SessionMessage) => sessions.send(message), upload: (root: string, path: string) => hostUpload(routes, root, path), cli: cliPath() })
   const transfer = (request: ConversationContinuation, copy = false) => {
-    const deps = { directory: join(dataDirectory(), 'conversation-exports'), settings: getSettings, snapshot: (id: string) => sessions.snapshot(id), send: (message: SessionMessage) => sessions.send(message), upload: (root: string, path: string) => hostUpload(routes, root, path) }
+    const deps = exportDeps()
     return copy ? prepareConversation(request, deps).then((message) => sessions.prepare(message)) : continueConversation(request, deps)
   }
   const forwardLink = async (root: string, href: string) => {
@@ -337,13 +339,13 @@ export function application(runtime: CoreRuntime) {
       const items = await sessions.recentItems(id, TURNS)
       return items === undefined ? undefined : turnsOf(foldFor(LOCAL_CHAT_VIEW, id, items), TURNS).items
     },
-    'chat:schedule': (...args: Parameters<Sessions['schedule']>) => sessions.schedule(...args),
+    'chat:schedule': async (message: Parameters<Sessions['schedule']>[0]) => sessions.schedule(await followUp(message, exportDeps())),
     'chat:preparedDraft': (...args: Parameters<Sessions['preparedDraft']>) => sessions.preparedDraft(...args),
     'chat:savePreparedDraft': (...args: Parameters<Sessions['savePreparedDraft']>) => sessions.savePreparedDraft(...args),
     'chat:links': (...args: Parameters<Sessions['links']>) => sessions.links(...args),
     'chat:steer': (...args: Parameters<Sessions['steer']>) => sessions.steer(...args),
     'chat:retry': (...args: Parameters<Sessions['retry']>) => sessions.retry(...args),
-    'chat:send': (message: SessionMessage) => sessions.send(message),
+    'chat:send': async (message: SessionMessage) => sessions.send(await followUp(message, exportDeps())),
     'chat:answer': (...args: Parameters<Sessions['answer']>) => sessions.answer(...args),
     'chat:answerRequest': (...args: Parameters<Sessions['answerRequest']>) => sessions.answerRequest(...args),
     'chat:startAll': (...args: Parameters<Sessions['startAll']>) => sessions.startAll(...args),
