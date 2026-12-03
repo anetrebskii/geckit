@@ -113,7 +113,7 @@ html:not(.framed) .app-nav .nav-items {
 }
 
 /* The rail sits outside the scrim, so it is dimmed with it: otherwise the shade stops at the rail's edge. Presses still reach it and put the conversation away. */
-html:not(.phone) .app:has(.talk-scrim) > .app-nav::after {
+html:not(.phone) .app:has(.talk-scrim) > .app-nav::before {
   position: absolute;
   inset: 0;
   z-index: 50;
