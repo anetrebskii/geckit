@@ -1030,6 +1030,7 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
           ) : null}
           <KeptRecording dictation={dictation} />
           <div className="spacer" />
+          <div className="composer-tail">
           {shownAway === undefined ? null : (
             <span className={`host-waiting ${host?.state ?? ''}`}>
               {host === undefined ? null : <HostDot state={host.state} />}
@@ -1065,6 +1066,7 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
             onStop={chat.stop}
             stopTitle={chat.settings.chatView === 'board' ? `Stop (${MOD}+.)` : `Stop (Esc, ${MOD}+.)`}
           />
+          </div>
         </div>
         <PhoneDictationStatus dictation={dictation} />
         {/* The chip row has no room for the hint, so on the phone it has a line of its own over the field. */}

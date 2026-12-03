@@ -5263,6 +5263,21 @@ html:not(.phone) .composer-bar > * {
   white-space: nowrap;
 }
 
+/* Send and Stop stay in view while the controls before them scroll under. */
+.composer-tail {
+  display: contents;
+}
+
+html:not(.phone) .composer-bar > .composer-tail {
+  position: sticky;
+  right: 0;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding-left: 4px;
+  background: var(--field);
+}
+
 html:not(.phone) .composer-bar > .goal-picker {
   flex-shrink: 1;
   min-width: 96px;

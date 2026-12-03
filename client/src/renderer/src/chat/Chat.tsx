@@ -1010,6 +1010,7 @@ export function Chat(): React.JSX.Element {
             </Files>
           )}
           <Composer chat={chat} onContinue={() => setTransferring(chat.session)} onChecklist={ON_PHONE ? undefined : () => showChecklist(!checklistShown)} checklistShown={checklistShown} />
+          {ON_PHONE ? null : <TalkStatus chat={chat} {...(SOLO === undefined ? { onClear: () => setClearing(true) } : {})} />}
           </div>
           {checklistShown && !ON_PHONE && chat.session !== undefined && chat.root !== undefined ? (
             <div
@@ -1048,7 +1049,6 @@ export function Chat(): React.JSX.Element {
           ) : null}
         </div>
 
-        {ON_PHONE ? null : <TalkStatus chat={chat} {...(SOLO === undefined ? { onClear: () => setClearing(true) } : {})} />}
       </div>
 
       <Status chat={chat} />
