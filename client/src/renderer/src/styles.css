@@ -17353,3 +17353,82 @@ html.phone .tag-swatch { width: 44px; height: 44px; }
 div.phone-task-cell > span:first-child { color: var(--text); margin-inline-start: 0; }
 .phone-task-cell .tags-choice span { margin-inline-start: 0; color: inherit; }
 .phone-task-cell .tags-choice .tag-name { display: block; }
+
+/* Over text selected in a conversation: New task with the words quoted, or Quote in the reply (docs/ux/selection-task.md). */
+.selection-bar {
+  position: fixed;
+  z-index: 70;
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  height: 30px;
+  padding: 3px;
+  pointer-events: none;
+  background: var(--menu);
+  border-radius: 9px;
+  box-shadow: var(--lift);
+  opacity: 0;
+  transform: translateY(4px) scale(0.98);
+  transition: opacity 0.12s var(--ease), transform 0.12s var(--ease);
+  backdrop-filter: blur(18px) saturate(1.6);
+}
+
+.selection-bar.below {
+  transform: translateY(-4px) scale(0.98);
+}
+
+.selection-bar.on {
+  pointer-events: auto;
+  opacity: 0.5;
+  transform: none;
+}
+
+/* Faint over the words until the pointer or keyboard comes to it, so reading the selection is not covered. */
+.selection-bar.on:hover,
+.selection-bar.on:focus-within {
+  opacity: 1;
+}
+
+.selection-bar button {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  border-radius: 6px;
+}
+
+.selection-bar button:hover {
+  background: var(--bg-hover);
+}
+
+.selection-bar button.selection-bar-icon {
+  justify-content: center;
+  width: 26px;
+  padding: 0;
+  color: var(--text-dim);
+}
+
+.selection-bar button.selection-bar-icon:hover {
+  color: var(--text);
+}
+
+.selection-bar button.selection-bar-task,
+.selection-bar button.selection-bar-task:hover {
+  color: var(--accent-text);
+  background: var(--accent);
+}
+
+.selection-bar button.selection-bar-task:hover {
+  filter: brightness(1.08);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .selection-bar {
+    transition: none;
+  }
+}

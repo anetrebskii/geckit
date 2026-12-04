@@ -17,6 +17,7 @@ Object.assign(window, { geckit: { platform: 'darwin', home: '/Users/alex', copy:
 const { cardSays } = await import('./chat/Tasks')
 const { Composer } = await import('./chat/Composer')
 const { Transcript } = await import('./chat/Transcript')
+const { SelectionBar } = await import('./chat/SelectionBar')
 const scenarios = ['ready', 'unsupported', 'idle', 'approval', 'pending', 'failure', 'many', 'helpers'] as const
 type Scenario = typeof scenarios[number]
 const initial: readonly QueuedMessage[] = [
@@ -87,9 +88,10 @@ function Preview(): React.JSX.Element {
       {query.has('stop-fixture') ? <><button type="button" onClick={() => setHelperTasks((tasks) => tasks.map((task, index) => index === 0 ? { ...task, status: 'stopped', ended: Date.now(), observedAt: Date.now() } : task))}>Confirm fixture stop</button><button type="button" onClick={() => setHelperTasks((tasks) => tasks.map((task, index) => { if (index !== 0) return task; const { ended: _ended, ...resumed } = task; return { ...resumed, status: 'running', observedAt: Date.now() } }))}>Resume fixture helper</button></> : null}
       <label>Theme <select aria-label="Theme" value={theme} onChange={(event) => { document.documentElement.dataset.theme = event.target.value; setTheme(event.target.value) }}><option>light</option><option>dark</option></select></label>
     </header>
-    <div className="talk" style={{ flex: 1, minHeight: 0, minWidth: 0, width: '100%' }}>
+    <div className="talk talk-column" style={{ flex: 1, minHeight: 0, minWidth: 0, width: '100%' }}>
       <header className="talk-head" style={{ flexWrap: 'wrap', minWidth: 0, height: 'auto', minHeight: 'var(--topbar)', paddingBlock: 8 }}><strong style={{ minWidth: 0, flexShrink: 1, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{session.title}</strong>{scenario === 'helpers' ? <span className={cardSays(session)?.tone} style={{ minWidth: 0, flexShrink: 1, whiteSpace: 'normal' }}>{cardSays(session)?.words}</span> : null}<span className="place">geckit / client</span></header>
       <Transcript at={session.id} items={items} working={chat.working} onAnswer={noop} onAgain={noop} onFile={noop} onStopShell={noop} onTypeShell={noop} onBackground={noop} onContinue={noop} onRetry={noop} tasks={undefined} onTasks={noop} />
+      <SelectionBar onTask={(quote) => { document.body.dataset.took = `task:${quote}` }} onQuote={(quote) => { document.body.dataset.took = `quote:${quote}` }} />
       <Composer chat={chat} />
     </div>
   </main>

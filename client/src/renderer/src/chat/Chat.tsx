@@ -26,6 +26,7 @@ import { EdgeInfo, PhoneNav } from './PhoneNav'
 import { Screen } from './Screen'
 import { FileView } from './FileView'
 import { Composer } from './Composer'
+import { SelectionBar } from './SelectionBar'
 import { NameField } from './NameField'
 import { projectColor } from '../../../shared/project-color'
 import { hostOf, isRemote } from '../../../shared/hosts'
@@ -198,7 +199,9 @@ export function Chat(): React.JSX.Element {
   // Asking whether to leave this conversation for a new one about something else.
   const [clearing, setClearing] = useState(false)
   // The chat a New task form follows up, and the queued message it was opened from.
-  const [follow, setFollow] = useState<{ readonly session: ChatSession; readonly queued?: QueuedMessage }>()
+  // Text selected in the chat, quoted under the cursor in New task.
+  const [quote, setQuote] = useState<string>()
+  const [follow, setFollow] = useState<{ readonly session: ChatSession; readonly queued?: QueuedMessage; readonly quoted?: true }>()
   // The conversation whose terminal command was just copied, for the check that says so.
   const [copied, setCopied] = useState<string | undefined>()
   const [more, setMore] = useState<DOMRect | undefined>()
@@ -229,17 +232,20 @@ export function Chat(): React.JSX.Element {
     setSeedText('')
     setClearedIn(undefined)
     setFollow(undefined)
+    setQuote(undefined)
   }
   // A follow-up opens New task with the draft, or a queued message, and their pictures, in the chat's folder.
-  const followUp = (queued?: QueuedMessage): void => {
+  // Text selected in the transcript comes as a quote, with no pictures, and leaves the draft alone.
+  const followUp = (queued?: QueuedMessage, quote?: string): void => {
     const session = chat.session
     if (session === undefined) return
     // Width past any screen: the picture as it was queued, not scaled for a thumbnail.
-    const pictures = queued === undefined ? Promise.resolve(chat.pictures) : Promise.all(Array.from({ length: queued.images }, (_none, index) => window.geckit.chat.queuedPicture(session.id, queued.id, index, 8192))).then((all) => all.filter((one): one is SessionImage => one !== undefined))
+    const pictures = quote !== undefined ? Promise.resolve([]) : queued === undefined ? Promise.resolve(chat.pictures) : Promise.all(Array.from({ length: queued.images }, (_none, index) => window.geckit.chat.queuedPicture(session.id, queued.id, index, 8192))).then((all) => all.filter((one): one is SessionImage => one !== undefined))
     void pictures.then((seeded) => {
       setSeed(seeded)
-      setSeedText(queued?.text ?? chat.draft)
-      setFollow({ session, ...(queued === undefined ? {} : { queued }) })
+      setSeedText(quote !== undefined ? '' : queued?.text ?? chat.draft)
+      setQuote(quote)
+      setFollow({ session, ...(queued === undefined ? {} : { queued }), ...(quote === undefined ? {} : { quoted: true as const }) })
       setForm('task')
     })
   }
@@ -679,8 +685,8 @@ export function Chat(): React.JSX.Element {
       {making ? (
         <>
           <div className="talk-scrim form-scrim" onMouseDown={formStarting ? undefined : closeForm} />
-          <NewTask onEmployees={() => openTeam()} onChecklists={() => openSettings('checklists')} chat={chat} record={recordFirst} seed={seed} seedPaths={seedPaths} seedText={seedText} given={follow?.session.root ?? clearedIn} onClose={closeForm} onStarting={setFormStarting} follows={follow?.session} onStarted={() => {
-            if (follow === undefined) return
+          <NewTask onEmployees={() => openTeam()} onChecklists={() => openSettings('checklists')} chat={chat} record={recordFirst} seed={seed} seedPaths={seedPaths} seedText={seedText} quote={quote} given={follow?.session.root ?? clearedIn} onClose={closeForm} onStarting={setFormStarting} follows={follow?.session} onStarted={() => {
+            if (follow === undefined || follow.quoted === true) return
             if (follow.queued === undefined) chat.clearDraft(follow.session.id)
             else void window.geckit.chat.unqueue(follow.session.id, follow.queued.id)
           }} />
@@ -1029,6 +1035,20 @@ export function Chat(): React.JSX.Element {
               />
               </RequestChat>
             </Files>
+          )}
+          {ON_PHONE || chat.session === undefined || making ? null : (
+            <SelectionBar
+              onTask={(quote) => followUp(undefined, quote)}
+              onQuote={(quote) => {
+                chat.setDraft([chat.draft.trimEnd(), `${quote}\n\n`].filter((part) => part !== '').join('\n\n'))
+                // After the draft is drawn, so the cursor lands under the quote.
+                requestAnimationFrame(() => {
+                  const field = document.querySelector<HTMLTextAreaElement>('.composer textarea')
+                  field?.focus()
+                  field?.setSelectionRange(field.value.length, field.value.length)
+                })
+              }}
+            />
           )}
           <Composer chat={chat} onContinue={followUp} onChecklist={ON_PHONE ? undefined : () => showChecklist(!checklistShown)} checklistShown={checklistShown} />
           {ON_PHONE ? null : <TalkStatus chat={chat} {...(SOLO === undefined ? { onClear: () => setClearing(true) } : {})} />}

@@ -880,6 +880,7 @@ export function NewTask({
   seed = [],
   seedPaths = [],
   seedText = '',
+  quote,
   given,
   onStarting,
   onEmployees,
@@ -907,6 +908,8 @@ export function NewTask({
   readonly seedPaths?: readonly string[]
   /** What was said to the gecko for a voice task, for the words. */
   readonly seedText?: string
+  /** Text selected in a chat, quoted under an empty first line where the cursor waits for what to do with it. */
+  readonly quote?: string | undefined
   readonly onStarting: (starting: boolean) => void
   readonly onEmployees?: (() => void) | undefined
 }): React.JSX.Element {
@@ -987,6 +990,7 @@ export function NewTask({
   )
   // What was said to the gecko goes after anything already written.
   const [text, setText] = useState(() => {
+    if (quote !== undefined) return `\n\n${quote}`
     const was = kept?.text ?? ''
     const said = seedText.trim()
     return said === '' ? was : was.trim() === '' ? said : `${was.trimEnd()}\n${said}`
@@ -1017,7 +1021,13 @@ export function NewTask({
   // A file dropped for a project on a host cannot be read there, so it is copied over first; this says so while it goes.
   const [copying, setCopying] = useState<{ readonly text: string; readonly failed: boolean } | undefined>()
   const field = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => field.current?.focus(), [])
+  useEffect(() => {
+    field.current?.focus()
+    // A quote waits below; the cursor is on the line above it.
+    if (quote !== undefined) field.current?.setSelectionRange(0, 0)
+    // Once, as the form opens: the quote is fixed for its life.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   // A screenshot taken while the form is open goes among its pictures.
   useEffect(() => window.geckit.chat.onScreenshot((image) => setPictures((held) => [...held, image].slice(0, 8))), [])
 
@@ -1113,8 +1123,12 @@ export function NewTask({
     })
   }
 
-  const made = { ...(name.trim() === '' ? {} : { name: name.trim() }), ...(follows === undefined ? {} : { follows: follows.id }) }
-  const namedAfter = text.trim().split('\n')[0]?.trim() || 'Named after the first line'
+  // A prompt that opens with a quote (text selected in a chat) is named after the quote's words, not its "> ".
+  const quoted = /^>/.test(text.trim())
+  const firstLine = text.trim().split('\n')[0]?.replace(/^>\s*/, '').trim() ?? ''
+  const namedAfter = firstLine || 'Named after the first line'
+  const named = name.trim() !== '' ? name.trim() : quoted && firstLine !== '' ? firstLine.slice(0, 80) : ''
+  const made = { ...(named === '' ? {} : { name: named }), ...(follows === undefined ? {} : { follows: follows.id }) }
   const nameChoice = question ? null : ON_PHONE ? (
     <div className="phone-task-group"><label className="phone-task-cell">Name<input className="phone-task-name" value={name} disabled={starting} placeholder={namedAfter} onChange={(event) => setName(event.target.value)} /></label></div>
   ) : (
