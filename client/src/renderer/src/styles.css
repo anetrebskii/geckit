@@ -8294,7 +8294,8 @@ html.framed .board-head {
   inset: 62px 40px 38px;
   z-index: 6;
   overflow: hidden;
-  width: min(1200px, calc(100% - 80px));
+  /* The whole window less the margins: a big screen gives the conversation the room. */
+  width: calc(100% - 80px);
   height: auto;
   margin: 0 auto;
   background: var(--bg);
@@ -8303,14 +8304,8 @@ html.framed .board-head {
   box-shadow: 0 18px 50px rgb(0 0 0 / 35%);
 }
 
-/* The checklist beside it widens the window rather than narrowing the conversation. */
-.talk.over.inspecting {
-  width: min(calc(1200px + var(--talk-panel, 380px)), calc(100% - 80px));
-}
-
 @media (width <= 900px) {
-  .talk.over,
-  .talk.over.inspecting {
+  .talk.over {
     inset: 52px 14px 22px;
     width: calc(100% - 28px);
   }
