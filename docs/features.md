@@ -44,6 +44,8 @@ Combined product feature list agreed with Alex on 2026-10-04. Describe what Geck
 
 - **Task tags.** Mark tasks with your own named, coloured tags (8 colours, names up to 32 characters). Add, create, rename, recolour and delete them from one picker on the card menu (one or several cards), the conversation header, the Tags section above the checklist in the details panel, the phone's row menu and conversation info, and the New task form. Cards, list rows and phone rows show up to 3 tags, then +N. Filters narrows the board to any of the chosen tags or to No tags, and Search finds tasks by tag name. Deleting a tag in use asks first and takes it off every task. Manager and workers read and set tags with `geckit sessions tag` and `sessions list --tag`, only when the person asks. In the working tree, not released.
 
+- **Delete a conversation.** Delete it from its card menu or several at once on the board, from the phone's row menu, or from the More menu in an open conversation. It always asks first, because deleting removes Claude Code's own file and nothing keeps a copy. On main, not released.
+
 ## iPhone app
 
 - **Encrypted P2P connection.** Pair by QR code and connect to the computer over WebRTC. Use a direct connection when possible, with an encrypted relay fallback when required.
