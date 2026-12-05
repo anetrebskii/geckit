@@ -45,7 +45,7 @@ export interface SaveAs {
   readonly root: string | undefined
 }
 
-export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onClear, onClose, panel = false, canStart = false, saveAs, above }: {
+export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onClear, onClose, panel = false, canStart = false, saveAs, above, below }: {
   readonly checklist: TaskChecklist
   /** The conversation's goal now, so the item it was set from stands out. */
   readonly goal?: string | undefined
@@ -60,6 +60,8 @@ export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onCle
   readonly saveAs?: SaveAs | undefined
   /** What the panel shows over the checklist: the task's tags. */
   readonly above?: React.ReactNode
+  /** Drawn under the checklist in the panel. */
+  readonly below?: React.ReactNode
 }): React.JSX.Element {
   const [items, setItems] = useState<readonly ChecklistItem[]>(() => (checklist.items.length === 0 ? [newItem()] : checklist.items))
   const [ticked, setTicked] = useState<ReadonlyMap<string, boolean>>(new Map())
@@ -202,6 +204,7 @@ export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onCle
         )}
       </header>
       <div className="task-checklist-body">{body}</div>
+      {below}
       {more === undefined ? null : (
         <Menu
           anchor={more}

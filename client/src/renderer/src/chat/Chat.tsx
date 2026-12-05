@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { DEFAULT_SETTINGS, homeOf, inProgress, providerOf, SESSION_STATUSES, shownProjects } from '../../../shared/api'
 import type { ChatSession, CutOff, QueuedMessage, SessionImage, SessionStatus, ShortcutDraft } from '../../../shared/api'
-import { linksIn, shortUrl } from '../../../shared/links'
+import { linksIn } from '../../../shared/links'
 import { llmProviderInfo, registerProviderInfo } from '../../../shared/providers'
 import { Icon } from '../ui/Icon'
 import { Menu, Picker } from '../ui/Menu'
@@ -38,7 +38,7 @@ import { homePath, projectLabel, projectName, tint } from './project'
 import { Sidebar, Tags } from './Sidebar'
 import { TagChips } from './Tags'
 import { HeaderTags, TaskTags } from './TaskTags'
-import { TaskLinks, TaskNumber } from './TaskRefs'
+import { ConversationLinks, TaskLinks, TaskNumber } from './TaskRefs'
 import { Status, TalkStatus } from './Status'
 import { Notices } from './Notices'
 import { Recent } from './Recent'
@@ -1048,6 +1048,7 @@ export function Chat(): React.JSX.Element {
               onSave={(next, edit) => { if (chat.session !== undefined) chat.setChecklist(chat.session.id, next, edit) }}
               onClear={() => { if (chat.session === undefined) return; chat.setChecklist(chat.session.id, { items: [] }); if (chat.session.goal !== undefined) chat.say('/goal clear') }}
               onClose={() => showChecklist(false)}
+              below={<ConversationLinks links={links} />}
               above={<>
                 <section className="task-tags task-props" aria-label="Properties">
                   <h3>Properties</h3>
@@ -1066,20 +1067,6 @@ export function Chat(): React.JSX.Element {
                     }}
                   />
                   <EmployeeAssignment key={chat.session.id} chat={chat} onManage={openTeam} />
-                  {links.length === 0 ? null : (
-                    <Picker
-                      label={<><Icon name="link" size={14} /><span>{links.length} {links.length === 1 ? 'link' : 'links'}</span></>}
-                      choices={links.map((link) => ({
-                        value: link.url,
-                        label: link.text ?? shortUrl(link.url),
-                        ...(link.text === undefined ? {} : { says: shortUrl(link.url) }),
-                      }))}
-                      title="Links in this conversation"
-                      tip={`${String(links.length)} ${links.length === 1 ? 'link' : 'links'} in this conversation, the newest first`}
-                      className="picker no-drag task-prop"
-                      onPick={(url) => window.geckit.chat.openLink(url)}
-                    />
-                  )}
                 </section>
                 {chat.session.manager === true ? null : <><TaskTags session={chat.session} tags={chat.tagsOf(chat.session)} catalog={chat.settings.taskTags} everyone={chat.everyone} />{chat.session.number === undefined || chat.session.question === true ? null : <TaskLinks session={chat.session} sessions={chat.everyone} colors={chat.settings.projectColors} onGo={chat.goTo} />}</>}
               </>}

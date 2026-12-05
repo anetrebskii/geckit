@@ -36,6 +36,24 @@ export function shortUrl(url: string): string {
   return url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')
 }
 
+/** What a link is called in a list: a GitHub pull request, issue, file or commit by repository and number, otherwise what the Markdown said, otherwise the last part of its path; and the site it is on. */
+export function linkName(link: Link): { readonly name: string; readonly site: string; readonly github: boolean } {
+  let address: URL
+  try { address = new URL(link.url) } catch { return { name: link.text ?? shortUrl(link.url), site: '', github: false } }
+  const site = address.host.replace(/^www\./, '')
+  const parts = address.pathname.split('/').filter(Boolean).map((part) => { try { return decodeURIComponent(part) } catch { return part } })
+  if (site === 'github.com' && parts.length >= 2) {
+    const [owner = '', repo = '', kind, ...rest] = parts
+    const name = kind === 'pull' || kind === 'issues' ? `${repo} #${rest[0] ?? ''}`
+      : kind === 'commit' ? `${repo} @ ${(rest[0] ?? '').slice(0, 7)}`
+      : (kind === 'blob' || kind === 'tree') && rest.length > 1 ? `${repo} › ${rest.at(-1) ?? ''}`
+      : kind === undefined ? `${owner}/${repo}`
+      : `${repo} › ${parts.at(-1) ?? ''}`
+    return { name, site, github: true }
+  }
+  return { name: link.text ?? parts.at(-1) ?? site, site, github: false }
+}
+
 const GITHUB = /https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/(issues|pull)\/(\d+)/
 const LINEAR = /https:\/\/linear\.app\/[\w-]+\/issue\/([A-Z][A-Z0-9]*-\d+)[^\s)>\]]*/
 const JIRA = /https:\/\/[\w-]+\.atlassian\.net\/browse\/([A-Z][A-Z0-9]*-\d+)/

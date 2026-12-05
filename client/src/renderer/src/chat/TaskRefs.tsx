@@ -4,6 +4,8 @@ import type { ChatSession, Settings, TaskRef } from '../../../shared/api'
 import { homeOf, inProgress, numberAsked, taskNumber } from '../../../shared/api'
 import { LINK_KIND_NAMES, LINK_KINDS, linksOf, waitingLinks } from '../../../shared/task-links'
 import type { LinkKind, SessionLink } from '../../../shared/task-links'
+import { linkName } from '../../../shared/links'
+import type { Link } from '../../../shared/links'
 import { ON_PHONE } from '../on-phone'
 import { Icon } from '../ui/Icon'
 import { Sheet } from '../ui/Sheet'
@@ -469,6 +471,42 @@ export function TaskLinks({ session, sessions, colors, onGo }: { readonly sessio
       </button>
       {failed === undefined ? null : <div className="task-links-failed" role="alert">{failed}</div>}
       {sheets}
+    </section>
+  )
+}
+
+/** How many links the panel lists before Show all. */
+const LINKS_SHOWN = 8
+
+/** The links said in the conversation, the newest first, under the checklist in the details panel: each by what it points to. */
+export function ConversationLinks({ links }: { readonly links: readonly Link[] }): React.JSX.Element | null {
+  const [all, setAll] = useState(false)
+  const [copied, setCopied] = useState<string>()
+  if (links.length === 0) return null
+  const shown = all ? links : links.slice(0, LINKS_SHOWN)
+  return (
+    <section className="task-tags task-links-list" aria-label="Links">
+      <h3>Links <span>{links.length}</span></h3>
+      <ul>
+        {shown.map((link) => {
+          const { name, site, github } = linkName(link)
+          return (
+            <li key={link.url}>
+              <button type="button" className="conversation-link" title={link.url} onClick={() => window.geckit.chat.openLink(link.url)}>
+                <Icon name={github ? 'github' : 'globe'} size={13} />
+                <span>{name}</span>
+                {site === '' || site === name ? null : <small>{site}</small>}
+              </button>
+              <button type="button" className="conversation-link-copy" aria-label={`Copy ${link.url}`} title={copied === link.url ? 'Copied' : 'Copy link'} onClick={() => { window.geckit.copy(link.url, link.url); setCopied(link.url) }}>
+                <Icon name={copied === link.url ? 'check' : 'copy'} size={12} />
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+      {links.length <= LINKS_SHOWN ? null : (
+        <button type="button" className="task-links-more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${String(links.length)}`}</button>
+      )}
     </section>
   )
 }
