@@ -1,4 +1,5 @@
 import { ShortcutRuns } from '../src/main/shortcut-runs'
+import { noteLinks } from '../src/shared/task-links'
 import { restoreTelegramManager } from '../src/main/channels/telegram-record'
 import type { ChannelFileReceipt, ChannelFileSender } from '../src/main/channels/channel-files'
 import { Employees } from '../src/main/employees'
@@ -2383,7 +2384,7 @@ describe('Manager session', () => {
     await vi.waitFor(() => expect(f.sent).toHaveLength(1))
     f.finish(id, f.command('profile-worker', ['sessions', 'start', '--project', hiddenRoot, '--text', 'Investigate the issue', '--goal', 'Evidence found']))
     await vi.waitFor(async () => expect((await f.manager.view()).workers[0]?.root).toBe(hiddenRoot))
-    expect(f.notes.all()[(await f.manager.view()).workers[0]?.id ?? '']?.parent).toBe(id)
+    expect(noteLinks(f.notes.all()[(await f.manager.view()).workers[0]?.id ?? '']).find((one) => one.kind === 'from')?.to).toBe(id)
     expect((await f.manager.view()).activity[0]?.state).toBe('done')
   })
 })

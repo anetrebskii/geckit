@@ -152,8 +152,8 @@ export function SelectionBar({ onTask, onQuote }: {
       // Pressing a button must not clear the selection it acts on.
       onMouseDown={(event) => event.preventDefault()}
     >
-      <button type="button" className="selection-bar-icon selection-bar-task" tabIndex={shown?.on === true ? 0 : -1} title={`New task from the selection (${MOD}+N)`} aria-label="New task from the selection" onClick={() => take(onTask)}>
-        <Icon name="branch" size={14} />
+      <button type="button" className="selection-bar-icon selection-bar-task" tabIndex={shown?.on === true ? 0 : -1} title={`Create child task from the selection (${MOD}+N)`} aria-label="Create child task from the selection" onClick={() => take(onTask)}>
+        <Icon name="child" size={14} />
       </button>
       <button type="button" className="selection-bar-icon" tabIndex={shown?.on === true ? 0 : -1} title={copied ? 'Copied' : `Copy with formatting (${MOD}+C)`} aria-label={copied ? 'Copied' : 'Copy with formatting'} onClick={copy}>
         <Icon name={copied ? 'check' : 'copy'} size={14} />

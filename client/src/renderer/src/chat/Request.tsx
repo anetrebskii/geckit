@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { LINK_KINDS, START_LINK_KINDS, parentOf } from '../../../shared/task-links'
 
-import { homeOf } from '../../../shared/api'
+import { homeOf, taskNumber } from '../../../shared/api'
 import type { ChatSession, Lineup, SessionItem } from '../../../shared/api'
 import { projectColor } from '../../../shared/project-color'
 import { ON_PHONE } from '../on-phone'
@@ -22,15 +23,15 @@ export const RequestChat = createContext<Chat | undefined>(undefined)
 export const conversations = (count: number): string => (count === 1 ? 'a conversation' : `${String(count)} conversations`)
 
 /** How a started conversation stands, in the words its row and the asker's board card use. */
-export function childSaid(session: ChatSession): { readonly words: string; readonly tone: string } {
-  if (session.state === 'asks') return { words: 'asking you', tone: 'said-asks' }
-  if (session.state === 'working') return { words: 'working', tone: 'said-working' }
-  if (session.waits === true) return { words: 'queued', tone: '' }
-  if (session.status === 'todo') return { words: 'to do', tone: '' }
-  if (session.status === 'blocked') return { words: 'blocked', tone: 'said-asks' }
-  if (session.status === 'done') return { words: 'done', tone: 'said-done' }
-  if (session.status === 'archived') return { words: 'archived', tone: '' }
-  return { words: 'in progress', tone: '' }
+export function childSaid(session: ChatSession): { readonly words: string; readonly tone: string; readonly icon: string } {
+  if (session.state === 'asks') return { words: 'asking you', tone: 'said-asks', icon: 'info' }
+  if (session.state === 'working') return { words: 'working', tone: 'said-working', icon: 'spinner' }
+  if (session.waits === true) return { words: 'queued', tone: '', icon: 'clock' }
+  if (session.status === 'todo') return { words: 'to do', tone: '', icon: 'todo' }
+  if (session.status === 'blocked') return { words: 'blocked', tone: 'said-asks', icon: 'blocked' }
+  if (session.status === 'done') return { words: 'done', tone: 'said-done', icon: 'done' }
+  if (session.status === 'archived') return { words: 'archived', tone: '', icon: 'archived' }
+  return { words: 'in progress', tone: '', icon: 'progress' }
 }
 
 const HERE = ON_PHONE ? 'phone' : 'mac'
@@ -44,7 +45,7 @@ export function Request({ item }: { readonly item: RequestItem }): React.JSX.Ele
     return home === undefined || chat === undefined ? undefined : tint(projectColor(home, chat.settings))
   }
   if (item.answer !== undefined) return <Answered item={item} chat={chat} color={color} />
-  return <Waiting item={item} color={color} lineup={chat?.full === true ? chat.lineup : undefined} />
+  return <Waiting item={item} color={color} lineup={chat?.full === true ? chat.lineup : undefined} sessions={chat?.sessions ?? []} />
 }
 
 function Answered({
@@ -134,8 +135,11 @@ function Waiting({
   item,
   color,
   lineup,
+  sessions,
 }: {
   readonly item: RequestItem
+  /** The board, to name the tasks one starts after. */
+  readonly sessions: readonly ChatSession[]
   readonly color: (project: string) => React.CSSProperties | undefined
   /** As many working as the limit allows, so what starts here waits in the queue. */
   readonly lineup: Lineup | undefined
@@ -234,6 +238,7 @@ function Waiting({
                   </>
                 )}
               </div>
+              {requestLinks(task, item.tasks, sessions, ticked).map((said) => <div key={said} className="request-link">{said}</div>)}
               {shown ? (
                 <Details
                   task={task}
@@ -275,6 +280,26 @@ function Waiting({
       </div>
     </div>
   )
+}
+
+/**
+ * Its links, a line of each kind, under a requested task's row: "Blocked by T-140 Fix login", or "Blocked by 1 Fix the API" for an
+ * earlier task of the same request. An earlier task left unticked will not start, so the task is not linked to it, and the line says so.
+ */
+export function requestLinks(task: RequestItem['tasks'][number], tasks: RequestItem['tasks'], sessions: readonly ChatSession[], ticked: readonly boolean[]): readonly string[] {
+  return START_LINK_KINDS.flatMap((kind) => {
+    const named = (task.linked ?? []).filter((one) => one.kind === kind).map((one) => {
+      if ('task' in one) return { said: `${String(one.task)} ${tasks[one.task - 1]?.title ?? ''}`, unticked: ticked[one.task - 1] !== true ? String(one.task) : undefined }
+      const there = sessions.find((session) => session.id === one.id)
+      return { said: there?.number === undefined ? (there?.title ?? 'a task') : `${taskNumber(there.number)} ${there.title}`, unticked: undefined }
+    })
+    const first = named[0]
+    if (first === undefined) return []
+    const rule = LINK_KINDS[kind]
+    const unticked = named.flatMap((one) => (one.unticked === undefined ? [] : [one.unticked]))
+    const dropped = unticked.length === 0 ? '' : `. ${rule.waits ? 'Not waiting for' : `Not ${rule.out.toLowerCase()}`} ${unticked.join(', ')}: unticked`
+    return [`${rule.out} ${first.said}${named.length > 1 ? ` and ${String(named.length - 1)} more` : ''}${dropped}`]
+  })
 }
 
 /** What a task would start with and run to, and a note to add, under its row. */
@@ -326,8 +351,9 @@ function Details({
 }
 
 export function originFor(chat: Pick<Chat, 'sessions'>, session: ChatSession): ChatSession | undefined {
-  if (session.managerManaged === true || session.parent === 'manager') return undefined
-  return session.parent === undefined ? undefined : chat.sessions.find((one) => one.id === session.parent && one.manager !== true)
+  const up = parentOf(session)
+  if (session.managerManaged === true || up === 'manager') return undefined
+  return up === undefined ? undefined : chat.sessions.find((one) => one.id === up && one.manager !== true)
 }
 
 /** "From Manager · Slack · Maria Ivanova": the one Manager thread that tracks a managed conversation. */
@@ -351,7 +377,7 @@ export function From({
   className,
   onGo,
 }: {
-  readonly parent: Pick<ChatSession, 'id' | 'title'> | undefined
+  readonly parent: Pick<ChatSession, 'id' | 'title' | 'number'> | undefined
   readonly session: ChatSession
   readonly className: string
   readonly onGo: (id: string) => void
@@ -361,7 +387,7 @@ export function From({
   if (parent === undefined) return null
   return (
     <div className={className}>
-      From{' '}
+      {LINK_KINDS.from.out}{' '}
       <button
         type="button"
         onClick={(event) => {
@@ -369,7 +395,7 @@ export function From({
           onGo(parent.id)
         }}
       >
-        {parent.title}
+        {parent.number === undefined ? parent.title : `${taskNumber(parent.number)} ${parent.title}`}
       </button>
     </div>
   )
@@ -377,14 +403,14 @@ export function From({
 
 /** "Started 2 - 1 working, 1 in review": how the conversations one asked for stand, for its board card. */
 export function startedLine(sessions: readonly ChatSession[], id: string): string | undefined {
-  const children = sessions.filter((one) => one.parent === id)
+  const children = sessions.filter((one) => parentOf(one) === id)
   if (children.length === 0) return undefined
   const counts = new Map<string, number>()
   for (const child of children) {
     const words = childSaid(child).words
     counts.set(words, (counts.get(words) ?? 0) + 1)
   }
-  return `Started ${String(children.length)} - ${[...counts].map(([words, count]) => `${String(count)} ${words}`).join(', ')}`
+  return `Children ${String(children.length)} - ${[...counts].map(([words, count]) => `${String(count)} ${words}`).join(', ')}`
 }
 
 /** The list "Started 3" opens on the Mac, from the head or the board card: a row a conversation, pressed to open it. */
@@ -400,7 +426,7 @@ export function StartedMenu({
   readonly onClose: () => void
 }): React.JSX.Element {
   return (
-    <Menu anchor={anchor} choices={[]} title="Started from this conversation" onPick={() => undefined} onClose={onClose}>
+    <Menu anchor={anchor} choices={[]} title="Children" onPick={() => undefined} onClose={onClose}>
       {startedFrom(chat.sessions, id).map(({ session, depth }) => {
         const said = childSaid(session)
         return (
@@ -432,17 +458,5 @@ export function StartedMenu({
         )
       })}
     </Menu>
-  )
-}
-
-/** The way back from a started conversation to the one that asked for it, where "Started 3" stands in the parent. */
-export function Back({ chat, session }: { readonly chat: Chat; readonly session: ChatSession }): React.JSX.Element | null {
-  const parent = originFor(chat, session)
-  if (parent === undefined) return null
-  return (
-    <button type="button" className="picker head-back no-drag" title="Open the conversation that started this one" onClick={() => chat.goTo(parent.id)}>
-      <Icon name="left" size={11} />
-      <span>{parent.title}</span>
-    </button>
   )
 }

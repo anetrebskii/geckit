@@ -1,3 +1,4 @@
+import { noteLinks, withLinked } from '../shared/task-links'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -68,11 +69,10 @@ export function importedNote(source: SessionNote, target: SessionNote | undefine
     const { status: _status, created: _created, moves: _moves, ...kept } = note
     note = { ...kept, ...(target.status === undefined ? {} : { status: target.status }), ...(source.created === undefined ? {} : { created: source.created }), ...(moves.length === 0 ? {} : { moves }) }
   }
-  const parent = note.parent
+  const linked = noteLinks(note)
   return {
-    ...note,
+    ...withLinked(note, linked.map((one) => ({ ...one, to: ids.get(one.to) ?? one.to }))),
     ...(note.hidden === true ? {} : { shown: note.shown ?? note.here ?? false }),
-    ...(parent === undefined ? {} : { parent: ids.get(parent) ?? parent }),
     ...(note.requests === undefined ? {} : { requests: note.requests.map((kept) => kept.item.kind !== 'request' ? kept : { ...kept, item: { ...kept.item, tasks: kept.item.tasks.map((task) => task.started === undefined ? task : { ...task, started: ids.get(task.started) ?? task.started }) } }) }),
   }
 }

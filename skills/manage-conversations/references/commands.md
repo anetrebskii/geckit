@@ -35,7 +35,7 @@ Do not do that work here, and do not only mention it at the end of an answer: a 
 
 {{send}}
 
-{{exactForm}}For one conversation, `{{said}} start --project <name> [--title <title>] [--goal <condition>|--checklist <name>|--items <JSON array>] <text>` does the same, provided the text has no quotes, `$`, `;` or `&` in it.
+{{exactForm}}For one conversation, `{{said}} start --project <name> [--title <title>] [--goal <condition>|--checklist <name>|--items <JSON array>] {{startLinkFlags}} <text>` does the same, provided the text has no quotes, `$`, `;` or `&` in it.
 
 - `project` is the folder's name as `sessions` prints it. At most 20 at once.
 - `title` is what the person reads on the card to decide, so say the work in a few words.
@@ -44,8 +44,9 @@ Do not do that work here, and do not only mention it at the end of an answer: a 
 - `checklist` names a saved checklist instead: results to reach in order, the folder's own first, then shared ones. `{{said}} checklists list --project <name>` shows what there is. Use one that fits the job rather than writing the same steps again.
 - `items` gives this conversation its own checklist when none fits and the job has more than one result to reach: `["Failing test reproduces the bug", {"title": "npm test passes", "command": "npm test"}]`. Each item is a result, not a step.
 - Give one of `goal`, `checklist` or `items`. With none, the folder's default checklist applies, if it has one.
+- Links are optional, a field per kind, each a list such as `["T-140", 1]`: `T-140` is a task on the board by its number, `1` an earlier conversation in the same request, counted from 1. For one conversation, each kind is a flag of its name with board tasks, such as `--after T-140,T-141`. The kinds: {{startLinks}} Use `after` when work has an order, so each step starts once the one before is Done. If the person refuses an earlier conversation, a later one is not linked to it and starts without it.
 
-The command prints one line per conversation in the order sent - started or queued with its id, or refused - with the person's note on one if there is one, and their reply to you last. A note on a started one was also given to that conversation. A queued one is a conversation already, whose first message waits until fewer of the person's conversations are working. A refusal is an answer: do not send the same thing again, and follow the reply. Then say in your answer what you sent and how it stands.
+The command prints one line per conversation in the order sent - started or queued with its number (`T-143`) and id, or refused - with what it is linked to, an earlier one it is not linked to because the person refused it, the person's note on one if there is one, and their reply to you last. Name a conversation by its number from then on: its id changes when a waiting one starts, its number does not. A note on a started one was also given to that conversation. A queued one is a conversation already, whose first message waits until fewer of the person's conversations are working. A refusal is an answer: do not send the same thing again, and follow the reply. Then say in your answer what you sent and how it stands.
 
 ### Reading linked ones
 

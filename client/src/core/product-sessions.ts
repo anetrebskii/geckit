@@ -17,7 +17,7 @@ export const SESSION_COMMANDS = {
   schedule: ['--project', '--provider', '--mode', '--text', '--goal', '--checklist', '--items', '--model', '--employee'],
   send: ['--id', '--text'], stop: ['--id'], retry: ['--id'], steer: ['--id', '--text'], proceed: ['--id'],
   rename: ['--id', '--title'], mark: ['--id', '--status'], hide: ['--id'], delete: ['--id'], bring: ['--id'], read: ['--id'], release: ['--id'],
-  assign: ['--id', '--employee'], tag: ['--id', '--add', '--remove'], mode: ['--id', '--mode'], transport: ['--id', '--transport'], keep: ['--id', '--on'],
+  assign: ['--id', '--employee'], tag: ['--id', '--add', '--remove'], after: ['--id', '--on'], mode: ['--id', '--mode'], transport: ['--id', '--transport'], keep: ['--id', '--on'],
   export: ['--id'], copy: ['--id', '--provider', '--model', '--text'], continue: ['--id', '--provider', '--model', '--text'],
   unqueue: ['--id', '--queued'], requeue: ['--id', '--queued', '--text'], reorder: ['--id', '--queued', '--target', '--after'],
   delegate: ['--id', '--queued', '--history'], 'inject-queued': ['--id', '--queued'],
@@ -72,7 +72,7 @@ export async function productSessions(api: CoreMethods, args: readonly string[],
     if (!getSettings().projects.includes(root) || !getSettings().chatProviders.includes(provider)) throw new Error('Project or provider changed before dispatch.')
     return json({ id: command === 'start' ? await api['chat:send'](message) : command === 'prepare' ? api['chat:prepare'](message) : api['chat:schedule'](message) })
   }
-  const id = required(flags, '--id')
+  const id = api['chat:taskId'](required(flags, '--id'))
   const session = (await api['chat:list'](undefined)).find((one) => one.id === id)
   const hidden = command === 'bring' && (await api['chat:hidden'](true)).flatMap((one) => one.chats).some((one) => one.id === id)
   if (session === undefined && !hidden) throw new Error('Choose an exact session ID from sessions list or sessions hidden on this target.')
@@ -128,6 +128,11 @@ export async function productSessions(api: CoreMethods, args: readonly string[],
     return json({ id, releaseRequested: true, notice: 'Provider disable rechecks held and closing runtimes before saving.' })
   }
   else if (command === 'read') api['chat:read'](id)
+  else if (command === 'after') {
+    const on = required(flags, '--on').trim()
+    const after = on === 'none' ? [] : on.split(',').map((one) => api['chat:taskId'](one.trim()))
+    return json({ id, after: api['chat:link'](id, 'after', after) })
+  }
   else if (command === 'tag') {
     if (!flags.has('--add') && !flags.has('--remove')) throw new Error('Supply --add <name>, --remove <name> or both.')
     const remove = flags.has('--remove') ? [tagNamed(required(flags, '--remove')).id] : []

@@ -1,8 +1,10 @@
+import type { LinkKind } from './task-links'
 import type { ChecklistEdit, TaskChecklist } from './checklists'
 import type { ShortcutRun } from './shortcut-runs'
 import type { ShortcutDestinationChannel } from './shortcut-destinations'
 import type {
   TagChange,
+  TaskRef,
   TaskTag,
   ViewFrame,
   ViewInput,
@@ -340,6 +342,8 @@ return {
     assignEmployee: (id: string, employeeId: string | null): Promise<void> => rendererTransport.invoke('chat:assignEmployee', id, employeeId),
     /** Puts tags on these tasks, takes others off and makes the named ones that do not exist yet, which it answers with. */
     tag: (ids: readonly string[], change: TagChange): Promise<readonly TaskTag[]> => rendererTransport.invoke('chat:tag', ids, change),
+    /** Sets the tasks this one starts after; none takes every link off. Answers with the tasks it now waits for. */
+    link: (id: string, kind: LinkKind, to: readonly string[]): Promise<readonly TaskRef[]> => rendererTransport.invoke('chat:link', id, kind, to),
     editTag: (id: string, change: { readonly name?: string; readonly color?: number }): Promise<TaskTag | undefined> => rendererTransport.invoke('tags:edit', id, change),
     /** Deletes a tag and takes it off every task, saying how many had it. */
     deleteTag: (id: string): Promise<{ readonly removedFrom: number }> => rendererTransport.invoke('tags:delete', id),

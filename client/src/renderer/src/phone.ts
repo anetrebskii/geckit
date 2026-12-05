@@ -515,6 +515,7 @@ export function installGeckit(first: Link | undefined, boot: Boot, mac: string):
       transport: (id, transport) => send('chat.transport', id, transport),
       assignEmployee: (id, employeeId) => call('chat.assignEmployee', id, employeeId),
       tag: (ids, change) => call('chat.tag', ids, change),
+      link: (id, kind, to) => call('chat.link', id, kind, to),
       editTag: (id, change) => call('tags.edit', id, change),
       deleteTag: (id) => call('tags.delete', id),
       rename: (id, title) => send('chat.rename', id, title),

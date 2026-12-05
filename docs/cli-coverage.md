@@ -215,6 +215,8 @@ Local/target availability and native boundaries inherit the area table. Protocol
 | `chat:taskOutput` | `sessions task-output` |
 | `chat:assignEmployee` | `sessions assign` |
 | `chat:tag` | `sessions tag` |
+| `chat:link` | `sessions after` (kind `after`); `from` is set when a task is started |
+| `chat:taskId` | `--id T-142` on every `sessions` command |
 | `tags:edit` | Desktop and phone tag picker; tags are renamed and recoloured where they are used |
 | `tags:delete` | Desktop and phone tag picker, confirmed with how many tasks lose the tag |
 | `chat:snapshot` | `sessions show/export` |

@@ -16,6 +16,7 @@ import type { Employee } from '../shared/employees'
 import type { Settings } from '../shared/api'
 import type { BrowserBridge } from './sessions/provider'
 import { fill, PROMPTS, SKILL_TEMPLATES } from '../prompts/prompts'
+import { LINK_USAGE, START_LINKS_SAID } from '../shared/task-links'
 import { speechModelPath, whisperCli } from './whisper'
 
 /**
@@ -146,6 +147,7 @@ export function skillFiles(command: string, sourceName: string, name: string): R
     paired: knownComputers().length === 0 ? 'None is paired now.' : `Paired now: ${knownComputers().map((one) => one.name).join(', ')}.`,
     send: SEND(said, process.platform === 'win32' && !claude ? 'file' : 'heredoc'),
     otherComputers: OTHER_COMPUTERS(said), exactForm: claude ? `${PROMPTS.guide.exactForm} ` : '',
+    startLinkFlags: LINK_USAGE, startLinks: START_LINKS_SAID,
     secrets: `the \`${skillSaid(SECRETS_SKILL_NAME, claude)}\` skill`,
     employeeReviewSkill: skillSaid('review-employee-work', claude), employeeReviewPath: skillPath('review-employee-work', claude),
     profilesSkill: skillSaid('configure-browser-profile', claude), profilesPath: skillPath('configure-browser-profile', claude),

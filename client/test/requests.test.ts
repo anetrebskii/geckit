@@ -4,6 +4,9 @@ import { answerLines, appNamed, requestingSession, tasksFrom } from '../src/cli/
 import type { holdClaude } from '../src/main/sessions/claude'
 import type { Driver } from '../src/main/sessions/heard'
 import { memoryNotes, Sessions, startsConversations } from '../src/main/sessions'
+import { linksSaid, requestLinks } from '../src/core/requests'
+import { START_LINK_KINDS } from '../src/shared/task-links'
+import { linksOf, parentOf } from '../src/shared/task-links'
 import type { Asking, SessionNotice, SessionsDeps } from '../src/main/sessions'
 import type { ChatSession, SessionItem, SessionItems, SessionProvider } from '../src/shared/api'
 
@@ -180,7 +183,7 @@ describe('a request to start conversations', () => {
     await built.sessions.answerRequest(request(built.fanned)?.id ?? '', { start: [true, false], notes: [], where: 'mac' })
     const said = await answer
     const child = said?.tasks[0]?.id ?? ''
-    expect(said?.tasks).toEqual([{ answer: 'queued', id: child }, { answer: 'refused' }])
+    expect(said?.tasks).toEqual([{ answer: 'queued', id: child, number: 2 }, { answer: 'refused' }])
     expect(built.sent).toEqual(['look around'])
     expect(row(built.rows, child)).toMatchObject({ waits: true, parent: asker, queued: [{ text: 'Fix the flaky upload test.' }, { text: '/goal npm test passes' }] })
     expect(request(built.fanned)?.tasks[0]).toMatchObject({ started: child })
@@ -249,6 +252,77 @@ describe('a request to start conversations', () => {
     await built.sessions.send({ root: ROOT, mode: 'manual', text: 'look around' })
     built.hear('ask-1', '~/.geckit/bin/geckit start --tasks tasks.json')
     expect(built.answered).toEqual([['ask-1', 'once']])
+  })
+})
+
+describe('a request with tasks that start after others', () => {
+  const STEPS: Asking[] = [
+    { project: 'app', root: ROOT, title: 'Fix the API', text: 'Fix the API.' },
+    { project: 'app', root: ROOT, title: 'Write tests', text: 'Write tests for the API.', goal: 'npm test passes', linked: [{ kind: 'after', task: 1 }] },
+  ]
+
+  it('starts the first and keeps the second waiting for it, with its goal, and answers with numbers', async () => {
+    const built = build()
+    const asker = await built.sessions.send({ root: ROOT, mode: 'manual', text: 'look around' })
+    const answer = built.sessions.request(asker, STEPS, 'auto', new AbortController().signal)
+    await built.sessions.answerRequest(request(built.fanned)?.id ?? '', { start: [true, true], notes: [], where: 'mac' })
+    const said = await answer
+    const [first, second] = said?.tasks ?? []
+    expect(first).toMatchObject({ answer: 'started' })
+    expect(second).toMatchObject({ answer: 'queued', after: [`T-${String(first?.number)}`] })
+    expect(typeof second?.number).toBe('number')
+    expect(built.sent).toContain('Fix the API.')
+    expect(built.sent).not.toContain('Write tests for the API.')
+    const waiting = row(built.rows, second?.id ?? '')
+    expect(linksOf(waiting ?? {}, 'after', 'out').map((one) => one.id)).toEqual([first?.id])
+    expect(waiting?.goal?.condition).toBe('npm test passes')
+    expect(parentOf(waiting ?? {})).toBe(asker)
+  })
+
+  it('does not hold a task for an earlier one the person refused, and says so', async () => {
+    const built = build()
+    const asker = await built.sessions.send({ root: ROOT, mode: 'manual', text: 'look around' })
+    const answer = built.sessions.request(asker, STEPS, 'auto', new AbortController().signal)
+    await built.sessions.answerRequest(request(built.fanned)?.id ?? '', { start: [false, true], notes: [], where: 'mac' })
+    const said = await answer
+    expect(said?.tasks[0]).toEqual({ answer: 'refused' })
+    expect(said?.tasks[1]).toMatchObject({ answer: 'started', refused: [{ kind: 'after', task: 1 }] })
+    expect(said?.tasks[1]?.after).toBeUndefined()
+    expect(built.sent).toContain('Write tests for the API.')
+  })
+
+  it('waits for a task already on the board', async () => {
+    const built = build()
+    const board = built.sessions.schedule({ root: ROOT, mode: 'auto', text: 'Planned work' })
+    const asker = await built.sessions.send({ root: ROOT, mode: 'manual', text: 'look around' })
+    await built.sessions.list([ROOT])
+    const answer = built.sessions.request(asker, [{ project: 'app', root: ROOT, title: 'After it', text: 'After it.', linked: [{ kind: 'after', id: board }] }], 'auto', new AbortController().signal)
+    await built.sessions.answerRequest(request(built.fanned)?.id ?? '', { start: [true], notes: [], where: 'mac' })
+    const said = await answer
+    expect(said?.tasks[0]).toMatchObject({ answer: 'queued', after: ['T-1'] })
+    expect(built.sent).not.toContain('After it.')
+  })
+})
+
+describe('what a requested task links to, as the service reads it', () => {
+  const held = { taskId: (asked: string) => { if (asked === 'T-1') return 'one'; if (asked === 'T-2') return 'two'; if (/^T-/.test(asked)) throw new Error(`No task ${asked} on this computer.`); return asked } }
+  const listed = [{ id: 'one' }, { id: 'two', status: 'done' as const }]
+  it('takes board tasks by number and earlier tasks of the request by position', () => {
+    expect(linksSaid(held, listed, 'after', ['T-1', 1, 'T-1'], 1)).toEqual([{ kind: 'after', id: 'one' }, { kind: 'after', task: 1 }])
+    expect(linksSaid(held, listed, 'after', undefined, 0)).toEqual([])
+  })
+  it('refuses a later or the same task, a task not here and, for a kind that waits, one already Done', () => {
+    expect(linksSaid(held, listed, 'after', [2], 1)).toBe('after 2 must name an earlier task in this request.')
+    expect(linksSaid(held, listed, 'after', ['T-9'], 0)).toBe('No task T-9 on this computer.')
+    expect(linksSaid(held, listed, 'after', ['T-2'], 0)).toBe('T-2 is Done already.')
+    expect(linksSaid(held, listed, 'after', 'T-1', 0)).toBe('after is a list of tasks: T-140, or the number of an earlier task in this request.')
+  })
+  it('reads every kind start takes from the field of its name, and never who started it', () => {
+    expect(requestLinks(held, listed, { after: ['T-1'], from: ['T-1'] } as Parameters<typeof requestLinks>[2], 0)).toEqual([{ kind: 'after', id: 'one' }])
+  })
+  it('names no kind after a field a task already has', () => {
+    const fields = ['project', 'text', 'title', 'goal', 'checklist', 'items', 'provider', 'started', 'note', 'linked', 'app', 'tasks', 'conversations', 'json']
+    expect(START_LINK_KINDS.filter((kind) => fields.includes(kind))).toEqual([])
   })
 })
 
@@ -361,6 +435,18 @@ describe('geckit start', () => {
     expect(tasksFrom(['--project', 'app', '--provider', 'codex', 'Fix it'], () => '')).toEqual([{ project: 'app', text: 'Fix it', provider: 'codex' }])
     expect(tasksFrom(['--tasks', '-'], () => '[{"project":"app","provider":"plugin:codex-mirror","text":"Fix it"}]')).toEqual([{ project: 'app', text: 'Fix it', provider: 'plugin:codex-mirror' }])
     expect(tasksFrom(['--project', 'app', '--provider', 'missing', 'Fix it'], () => '')).toBe('Conversation 1: unsupported provider missing.')
+  })
+
+  it('reads --after from flags and checks that a batch names only earlier conversations', () => {
+    expect(tasksFrom(['--project', 'app', '--after', 'T-140, T-141', 'Fix it'], () => '')).toEqual([{ project: 'app', text: 'Fix it', after: ['T-140', 'T-141'] }])
+    expect(tasksFrom(['--tasks', '-'], () => '[{"project":"app","text":"a"},{"project":"app","text":"b","after":[1,"T-3"]}]')).toEqual([{ project: 'app', text: 'a' }, { project: 'app', text: 'b', after: [1, 'T-3'] }])
+    expect(tasksFrom(['--tasks', '-'], () => '[{"project":"app","text":"a","after":[1]}]')).toBe('Conversation 1: after 1 must name an earlier conversation.')
+    expect(tasksFrom(['--tasks', '-'], () => '[{"project":"app","text":"a","after":"T-1"}]')).toBe('Conversation 1: after is a list of tasks, T-140 or the number of an earlier conversation.')
+  })
+
+  it('names each task by its number, with what it waits for and what it no longer waits for', () => {
+    const answer = { ok: true, tasks: [{ answer: 'started' as const, id: 'abc', number: 7 }, { answer: 'queued' as const, id: 'def', number: 8, after: ['T-7'] }, { answer: 'started' as const, id: 'ghi', number: 9, refused: [{ kind: 'after' as const, task: 4 }] }] }
+    expect(answerLines(answer, false)).toBe('1 Started T-7 abc\n2 Queued T-8 def, blocked by T-7\n3 Started T-9 ghi, no longer waits for 4, which was refused')
   })
 
   it('prints a line per task in the order sent, then the reply', () => {

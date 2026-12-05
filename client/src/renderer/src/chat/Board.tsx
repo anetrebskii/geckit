@@ -3,7 +3,7 @@ import type { Employee } from '../../../shared/employees'
 import { ProviderIcon } from './ProviderIcon'
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { assistantFor, ANYWHERE, BOARD_COLUMNS, columnOf, columnShown, goalMet, homeOf, letsGo, SESSION_STATUSES, shownProjects } from '../../../shared/api'
+import { assistantFor, ANYWHERE, BOARD_COLUMNS, columnOf, columnShown, goalMet, homeOf, letsGo, SESSION_STATUSES, shownProjects, taskNumber } from '../../../shared/api'
 import type { ChatSession, ClaudeModel, ModelsSaid, ReasoningEffort, RecordedFrame, SessionImage, SessionProvider, SessionStatus } from '../../../shared/api'
 import { landingIndex, movedOrder, ordered } from '../../../shared/order'
 import { isCodexProvider, llmProviderInfo, modelPreference, providerModel, selectableProviders } from '../../../shared/providers'
@@ -36,6 +36,8 @@ import { emptyProfile, hostName, projectLabel, projectName, tint } from './proje
 import { STATUS_ICONS, Tags, Views } from './Sidebar'
 import { TagChips } from './Tags'
 import { TagPicker, tagState } from './TagPicker'
+import { AfterChoice, LinkLines, TaskNumber } from './TaskRefs'
+import { LINK_KINDS, parentOf } from '../../../shared/task-links'
 import { TagsChoice } from './TaskTags'
 import type { TaskTag } from '../../../shared/api'
 import { BoardSearch } from './Switcher'
@@ -230,7 +232,7 @@ const BoardView = memo(function BoardView({
   const tiled = columns.length < all.length || (chat.settings.conversationPlace === 'below' && chat.shown.kind === 'session')
   const startedLines = useMemo(() => {
     const lines = new Map<string, string>()
-    for (const parent of new Set(chat.sessions.flatMap((one) => (one.parent === undefined ? [] : [one.parent])))) {
+    for (const parent of new Set(chat.sessions.flatMap((one) => ((up) => (up === undefined ? [] : [up]))(parentOf(one))))) {
       const line = startedLine(chat.sessions, parent)
       if (line !== undefined) lines.set(parent, line)
     }
@@ -479,6 +481,9 @@ const BoardView = memo(function BoardView({
               })),
             },
             ...(chat.everyone.some((session) => session.id === menu.id && session.manager !== true) ? [{ value: 'tags', label: 'Tags', icon: 'tag' }] : []),
+            ...(chat.everyone.some((session) => session.id === menu.id && session.manager !== true && session.question !== true && session.number !== undefined) && !(picked.has(menu.id) && picked.size > 1)
+              ? [{ value: 'number', label: 'Copy number', icon: 'copy' }]
+              : []),
             ...(targets(menu.id).every((id) => columnHolding(menu.id)?.rows.some((session) => session.id === id) === true)
               ? [
                   {
@@ -536,6 +541,10 @@ const BoardView = memo(function BoardView({
               else chat.change({ columnOrders: { ...chat.settings.columnOrders, [column.id]: movedOrder(column.rows.map((session) => session.id), ids, value) } })
             }
             if (value === 'tags') setTagging({ ids: targets(menu.id), at: menu.at })
+            if (value === 'number') {
+              const number = chat.everyone.find((session) => session.id === menu.id)?.number
+              if (number !== undefined) void navigator.clipboard.writeText(taskNumber(number))
+            }
             if (value === 'window') window.geckit.chat.popOut(menu.id)
             if (value === 'rename') setRenaming(menu.id)
             if (value === 'shortcut') {
@@ -687,6 +696,7 @@ function Card({
         ) : (
           <>
             {starred ? <Icon name="star" size={11} className="board-card-star" /> : null}
+            <TaskNumber number={session.number} />
             <span className="board-card-title">{session.title}</span>
             <span className="changed">{ago(session.at, now, true)}</span>
           </>
@@ -721,7 +731,12 @@ function Card({
           </button>
         )}
       </div>
-      <From parent={parent === undefined ? undefined : { id: parent.id, title: parent.title }} session={session} className="board-card-from" onGo={(id) => live.current.goTo(id)} />
+      <From parent={parent === undefined ? undefined : { id: parent.id, title: parent.title, ...(parent.number === undefined ? {} : { number: parent.number }) }} session={session} className="board-card-from" onGo={(id) => live.current.goTo(id)} />
+      {session.status === 'done' || session.status === 'archived' ? null : (
+        <>
+          <LinkLines session={session} className="board-card-from board-card-after" onGo={(id) => live.current.goTo(id)} />
+        </>
+      )}
       {stands === undefined && background === 0 && queued === 0 ? null : (
         <div className="board-card-state">
           {stands === undefined ? null : (
@@ -816,6 +831,7 @@ const BoardCard = memo(
     was.employee === now.employee &&
     was.parent?.id === now.parent?.id &&
     was.parent?.title === now.parent?.title &&
+    was.parent?.number === now.parent?.number &&
     was.started === now.started,
 )
 
@@ -1002,6 +1018,8 @@ export function NewTask({
   })
   const [tagIds, setTagIds] = useState<readonly string[]>(follows?.tags ?? kept?.tags ?? [])
   const startTags = tagIds.filter((id) => chat.settings.taskTags.some((one) => one.id === id))
+  const [afterIds, setAfterIds] = useState<readonly string[]>([])
+  const startAfter = afterIds.filter((id) => chat.everyone.some((one) => one.id === id && one.status !== 'done'))
   const chosenEmployee = chat.employeesById.get(employeeId)
   const unavailableEmployee = employeeId !== '' && (chosenEmployee === undefined || chosenEmployee.archived)
 
@@ -1013,6 +1031,7 @@ export function NewTask({
   const [starting, setStarting] = useState(false)
   const employeeChoice = <div className={ON_PHONE ? 'phone-task-group' : 'new-task-label'}><div className={ON_PHONE ? 'phone-task-cell' : 'new-task-label'}><span>Employee</span><EmployeeSelect className={ON_PHONE ? 'picker employee-select' : 'select employee-select'} employees={chat.employees} value={employeeId} onPick={setEmployeeId} disabled={starting} onManage={onEmployees} /></div>{unavailableEmployee ? <p className="employee-alert" role="alert">Choose an active employee or None.</p> : null}</div>
   const tagsChoice = <div className={ON_PHONE ? 'phone-task-group' : 'new-task-label'}><div className={ON_PHONE ? 'phone-task-cell' : 'new-task-label'}><span>Tags</span><TagsChoice className={ON_PHONE ? 'picker tags-select' : 'select tags-select'} catalog={chat.settings.taskTags} value={startTags} onChange={setTagIds} usedBy={(id) => chat.everyone.filter((one) => one.tags?.includes(id) === true).length} disabled={starting} /></div></div>
+  const afterChoice = <div className={ON_PHONE ? 'phone-task-group' : 'new-task-label'}><div className={ON_PHONE ? 'phone-task-cell' : 'new-task-label'}><span>{LINK_KINDS.after.out}</span><AfterChoice className={ON_PHONE ? 'picker tags-select' : 'select tags-select'} sessions={chat.everyone} colors={chat.settings.projectColors} value={startAfter} onChange={setAfterIds} disabled={starting} /></div></div>
   const startingRef = useRef(false)
   const [startError, setStartError] = useState<string | undefined>()
   const [over, setOver] = useState(false)
@@ -1128,7 +1147,7 @@ export function NewTask({
   const firstLine = text.trim().split('\n')[0]?.replace(/^>\s*/, '').trim() ?? ''
   const namedAfter = firstLine || 'Named after the first line'
   const named = name.trim() !== '' ? name.trim() : quoted && firstLine !== '' ? firstLine.slice(0, 80) : ''
-  const made = { ...(named === '' ? {} : { name: named }), ...(follows === undefined ? {} : { follows: follows.id }) }
+  const made = { ...(named === '' ? {} : { name: named }), ...(follows === undefined ? {} : { follows: follows.id }), ...(startAfter.length === 0 ? {} : { after: startAfter }) }
   const nameChoice = question ? null : ON_PHONE ? (
     <div className="phone-task-group"><label className="phone-task-cell">Name<input className="phone-task-name" value={name} disabled={starting} placeholder={namedAfter} onChange={(event) => setName(event.target.value)} /></label></div>
   ) : (
@@ -1197,7 +1216,7 @@ export function NewTask({
         onUnrecord={() => setRecorded(undefined)}
         copying={copying}
         follows={follows?.title}
-        modelChoices={<>{nameChoice}{question ? null : employeeChoice}{question ? null : tagsChoice}{modelChoices}</>}
+        modelChoices={<>{nameChoice}{question ? null : employeeChoice}{question ? null : tagsChoice}{question ? null : afterChoice}{modelChoices}</>}
       />
     )
   }
@@ -1229,7 +1248,7 @@ export function NewTask({
     <div
       className={`new-task${question ? ' asking' : ''}`}
       role="dialog"
-      aria-label={question ? 'New quick chat' : 'New task'}
+      aria-label={question ? 'New quick chat' : follows === undefined ? 'New task' : 'New child task'}
       onKeyDown={(event) => {
         if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return
         event.preventDefault()
@@ -1237,8 +1256,8 @@ export function NewTask({
       }}
     >
       <header className="new-task-top">
-        <h2 className="new-task-head">{question ? 'New quick chat' : 'New task'}</h2>
-        <span className="new-task-sub" title={follows?.title}>{question ? 'Not about a folder, and not on the board' : follows === undefined ? 'A card on the board, worked on in its folder' : `Follows up ${follows.title}`}</span>
+        <h2 className="new-task-head">{question ? 'New quick chat' : follows === undefined ? 'New task' : 'New child task'}</h2>
+        {follows === undefined ? <span className="new-task-sub">{question ? 'Not about a folder, and not on the board' : 'A card on the board, worked on in its folder'}</span> : null}
       </header>
       {nameChoice}
       <div className="new-task-body">
@@ -1312,6 +1331,7 @@ export function NewTask({
           )}
           {question ? null : employeeChoice}
           {question ? null : tagsChoice}
+          {question ? null : afterChoice}
           {!chat.showProviders ? null : <label className="new-task-label">
             Assistant
             <select className="new-task-where" value={provider} onChange={(event) => chat.change({ chatProvider: event.target.value as SessionProvider })}>
@@ -1432,7 +1452,7 @@ function PhoneNewTask({
       <div
         className={`phone-task phone-compose${dragged === undefined ? '' : ' dragging'}`}
         role="dialog"
-        aria-label={question ? 'New quick chat' : 'New task'}
+        aria-label={question ? 'New quick chat' : follows === undefined ? 'New task' : 'New child task'}
         style={dragged === undefined ? undefined : { transform: `translateY(${String(dragged)}px)` }}
       >
         <div
@@ -1456,14 +1476,13 @@ function PhoneNewTask({
           <button type="button" disabled={starting} onClick={leave}>
             Cancel
           </button>
-          <b>{question ? 'Question' : 'New task'}</b>
+          <b>{question ? 'Question' : follows === undefined ? 'New task' : 'New child task'}</b>
           <button type="button" className="strong" disabled={!ready || starting || capturing} onClick={onStart}>
             {starting ? 'Starting...' : question ? 'Ask' : 'Start'}
           </button>
         </div>
         <div className="phone-task-form">
           {starting || startError !== undefined ? <div className={`phone-task-note${startError === undefined ? '' : ' trouble'}`} role={startError === undefined ? 'status' : 'alert'}>{startError ?? `Starting ${providerInfo.name}...`}</div> : null}
-          {follows === undefined ? null : <div className="phone-task-note">Follows up {follows}</div>}
           {chat.showProviders ? <div className="phone-task-group"><button type="button" className="phone-task-cell" onClick={() => setPickingAssistant(true)}>Assistant<span className="phone-task-selected"><b>{providerInfo.name}</b><Icon name="right" size={14} /></span></button></div> : null}
           {pickingAssistant ? <Menu anchor={new DOMRect()} title="Assistant" chosen={provider} choices={selectableProviders(chat.settings).map((one) => ({ value: one.family, label: one.name, icon: one.icon, disabled: !question && isRemote(root) && one.localOnly === true }))} onPick={(value) => chat.change({ chatProvider: value as SessionProvider })} onClose={() => setPickingAssistant(false)} /> : null}
           {modelChoices}

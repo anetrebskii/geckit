@@ -15,7 +15,6 @@ import { contextLine, PhoneInfo } from './PhoneInfo'
 import { FileView } from './FileView'
 import { HostDot } from './HostParts'
 import { projectLabel } from './project'
-import { startedCount } from './started'
 import type { Chat } from './useChat'
 import { useBack } from '../phone-back'
 
@@ -47,14 +46,11 @@ export function PhoneNav({
   const [renaming, setRenaming] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [hiding, setHiding] = useState(false)
-  const [atStarted, setAtStarted] = useState(false)
   const [exportPath, setExportPath] = useState<string>()
   const nav = useRef<HTMLDivElement>(null)
   // Back from a conversation is the board, as its own back button is.
   useBack(() => chat.open({ kind: 'new' }), nav)
   const session = chat.session
-  const started = session === undefined ? 0 : startedCount(chat.sessions, session.id)
-  const parent = session?.parent === undefined ? undefined : chat.sessions.find((one) => one.id === session.parent)
   const on = session === undefined ? undefined : hostOf(homeOf(session))
   const host = on === undefined ? undefined : chat.hosts.find((one) => one.id === on)
   return (
@@ -69,29 +65,6 @@ export function PhoneNav({
           <span>
             {host === undefined ? null : <HostDot state={host.state} />}
             {[projectLabel(homeOf(session)), contextLine(chat)].filter((one) => one !== undefined).join(' · ')}
-            {parent === undefined ? null : (
-              <>
-                {' · '}
-                <button type="button" className="phone-nav-started" onClick={() => chat.goTo(parent.id)}>
-                  From {parent.title}
-                </button>
-              </>
-            )}
-            {started === 0 ? null : (
-              <>
-                {' · '}
-                <button
-                  type="button"
-                  className="phone-nav-started"
-                  onClick={() => {
-                    setAtStarted(true)
-                    onInfo(true)
-                  }}
-                >
-                  Started {started}
-                </button>
-              </>
-            )}
           </span>
         )}
       </div>
@@ -119,7 +92,7 @@ export function PhoneNav({
               ? []
               : [{ value: 'links', label: 'Links', says: `${String(links.length)} in this conversation`, icon: 'link' }]),
             { value: 'find', label: 'Find in conversation', icon: 'search' },
-            { value: 'follow', label: 'Follow-up task', icon: 'branch' },
+            { value: 'follow', label: 'Create child task', icon: 'child' },
             { value: 'export', label: 'Export Markdown', icon: 'copy' },
             { value: 'info', label: 'Conversation', says: isCodexProvider(chat.provider) ? 'Context, the plan and Clear' : 'Context, cost, the plan, Compact and Clear' },
             { value: 'rename', label: 'Rename', icon: 'pencil' },
@@ -160,12 +133,8 @@ export function PhoneNav({
           chat={chat}
           links={links}
           {...(pulled === undefined ? {} : { pulled })}
-          atStarted={atStarted}
           onClear={onClear}
-          onClose={() => {
-            setAtStarted(false)
-            onInfo(false)
-          }}
+          onClose={() => onInfo(false)}
         />
       ) : null}
       {hiding && session !== undefined ? <HideSheet session={session} chat={chat} onClose={() => setHiding(false)} /> : null}

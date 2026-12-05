@@ -83,7 +83,7 @@ stateDiagram-v2
 
 | Element | Text |
 |---|---|
-| Primary button | Branch icon, name "New task from the selection", tooltip "New task from the selection (Cmd+N)"; Cmd+N (Ctrl+N) is New task's own shortcut, and while the bar shows it takes the selection |
+| Primary button | Child-task icon (an arrow going under with a plus), name "Create child task from the selection", tooltip "Create child task from the selection (Cmd+N)"; Cmd+N (Ctrl+N) is New task's own shortcut, and while the bar shows it takes the selection |
 | Copy button | Copy icon, name "Copy with formatting", tooltip "Copy with formatting (Cmd+C)"; a check and "Copied" for 1.2 s after it copied; the bar stays |
 | Quote button | Quotation-mark icon, name and tooltip "Quote in your reply" |
 | Form sub-line | "Follows up <source title>" (unchanged) |

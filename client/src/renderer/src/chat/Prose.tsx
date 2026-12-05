@@ -43,6 +43,9 @@ export const Files = createContext<
       readonly onFile: (path: string, how: FileHow) => void
       /** The GitHub repository the project pushes to, which is what `#123` in an answer means. */
       readonly repo?: string
+      /** The board's task with this number, which `T-142` in an answer opens; read when drawn, not kept. */
+      readonly task?: (number: number) => { readonly id: string; readonly title: string } | undefined
+      readonly onTask?: (id: string) => void
     }
   | undefined
 >(undefined)
@@ -118,8 +121,45 @@ function Issue({ said }: { readonly said: string }): JSX.Element {
   )
 }
 
+/** `T-142` written about a task on this computer's board, drawn as the way to it; any other is plain text. */
+function TaskLink({ said }: { readonly said: string }): JSX.Element {
+  const files = useContext(Files)
+  const found = files?.task?.(Number(said.slice(2)))
+  if (found === undefined || files?.onTask === undefined) return <>{said}</>
+  const onTask = files.onTask
+  return (
+    <button type="button" className="task-link" title={`Open ${said} ${found.title}`} onClick={() => onTask(found.id)}>
+      {said}
+    </button>
+  )
+}
+
 const MENTION = 'mention'
 const ISSUE = 'issue'
+const TASK = 'task-ref'
+const TASK_NUMBER = /\bT-\d+\b/g
+
+/** Cuts `T-142` out of the sentences, as issues are. */
+function tasksAsLinks() {
+  const said = (text: string): Node[] => {
+    const parts: Node[] = []
+    let from = 0
+    for (const found of text.matchAll(TASK_NUMBER)) {
+      const at = found.index
+      if (at > from) parts.push({ type: 'text', value: text.slice(from, at) })
+      parts.push({ type: TASK, data: { hName: 'span', hProperties: { className: [TASK] } }, children: [{ type: 'text', value: found[0] }] })
+      from = at + found[0].length
+    }
+    if (from < text.length) parts.push({ type: 'text', value: text.slice(from) })
+    return parts
+  }
+  const walk = (node: Node): void => {
+    if (node.children === undefined || ['link', 'linkReference', 'inlineCode', 'code', MENTION, ISSUE, TASK].includes(node.type)) return
+    node.children = node.children.flatMap((child) => (child.type === 'text' && child.value !== undefined ? said(child.value) : [child]))
+    for (const child of node.children) walk(child)
+  }
+  return walk
+}
 
 /** Cuts `#123` out of the sentences. Links and code are left as they are, as are the paths already cut out. */
 function issuesAsLinks() {
@@ -216,6 +256,7 @@ const COMPONENTS: Components = {
       )
     }
     if (className === ISSUE && typeof children === 'string') return <Issue said={children} />
+    if (className === TASK && typeof children === 'string') return <TaskLink said={children} />
     return <span className={className}>{children}</span>
   },
   table: ({ children }) => (
@@ -225,7 +266,7 @@ const COMPONENTS: Components = {
   ),
 }
 
-const PLUGINS = [remarkGfm, tagsAsText, pathsAsMentions, issuesAsLinks]
+const PLUGINS = [remarkGfm, tagsAsText, pathsAsMentions, issuesAsLinks, tasksAsLinks]
 
 /** Answers already made into elements, the newest kept, so a conversation opened again is not parsed again. */
 const built = new Map<string, JSX.Element>()

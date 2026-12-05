@@ -32,13 +32,13 @@ import { projectColor } from '../../../shared/project-color'
 import { hostOf, isRemote } from '../../../shared/hosts'
 import { HostChip, HostPromptCard, HostTroubleCard } from './HostParts'
 import { PhoneHostSheet } from './PhoneHostSheet'
-import { Back, RequestChat, StartedMenu } from './Request'
-import { startedCount } from './started'
+import { RequestChat } from './Request'
 import { computerName, needsComputer } from './PhoneHosts'
 import { homePath, projectLabel, projectName, tint } from './project'
 import { Sidebar, Tags } from './Sidebar'
 import { TagChips } from './Tags'
 import { HeaderTags, TaskTags } from './TaskTags'
+import { TaskLinks, TaskNumber } from './TaskRefs'
 import { Status, TalkStatus } from './Status'
 import { Notices } from './Notices'
 import { Recent } from './Recent'
@@ -211,7 +211,6 @@ export function Chat(): React.JSX.Element {
   const making = form === 'task'
   const asking = form === 'question'
   const [infoing, setInfoing] = useState(false)
-  const [kids, setKids] = useState<DOMRect | undefined>()
   const [pulled, setPulled] = useState<number>()
   // On the phone, New task opened to be filled from a recording.
   const [recordFirst, setRecordFirst] = useState(false)
@@ -341,9 +340,15 @@ export function Chat(): React.JSX.Element {
     }
   }, [root])
   const named = repo !== undefined && repo.root === root ? repo.name : undefined
+  // Read through a ref, so the list changing does not draw every answer again.
+  const tasksRef = useRef(chat.everyone)
+  useEffect(() => {
+    tasksRef.current = chat.everyone
+  }, [chat.everyone])
+  const openTask = chat.goTo
   const files = useMemo(
-    () => (root === undefined ? undefined : { root, onFile: file, ...(named === undefined ? {} : { repo: named }) }),
-    [root, file, named],
+    () => (root === undefined ? undefined : { root, onFile: file, ...(named === undefined ? {} : { repo: named }), task: (number: number) => tasksRef.current.find((one) => one.number === number), onTask: openTask }),
+    [root, file, named, openTask],
   )
   const links = useMemo(() => linksIn(chat.items), [chat.items])
 
@@ -775,6 +780,7 @@ export function Chat(): React.JSX.Element {
           />
         ) : (
           <div className="talk-head drag">
+            {chat.session === undefined || naming === chat.session.id ? null : <TaskNumber number={chat.session.number} className="no-drag" />}
             {chat.session === undefined ? (
               <span className="title">{title}</span>
             ) : naming === chat.session.id ? (
@@ -819,21 +825,6 @@ export function Chat(): React.JSX.Element {
               />
             )}
             <div className="spacer" />
-            {chat.session === undefined ? null : <Back chat={chat} session={chat.session} />}
-            {chat.session === undefined || startedCount(chat.sessions, chat.session.id) === 0 ? null : (
-              <button
-                type="button"
-                className="picker no-drag"
-                title="Conversations started from this one"
-                onClick={(event) => setKids(event.currentTarget.getBoundingClientRect())}
-              >
-                Started {startedCount(chat.sessions, chat.session.id)}
-                <Icon name="down" size={11} />
-              </button>
-            )}
-            {kids === undefined || chat.session === undefined ? null : (
-              <StartedMenu chat={chat} id={chat.session.id} anchor={kids} onClose={() => setKids(undefined)} />
-            )}
             {links.length === 0 ? null : (
               <Picker
                 label="Links"
@@ -1085,7 +1076,7 @@ export function Chat(): React.JSX.Element {
               onSave={(next, edit) => { if (chat.session !== undefined) chat.setChecklist(chat.session.id, next, edit) }}
               onClear={() => { if (chat.session === undefined) return; chat.setChecklist(chat.session.id, { items: [] }); if (chat.session.goal !== undefined) chat.say('/goal clear') }}
               onClose={() => showChecklist(false)}
-              above={chat.session.manager === true ? null : <TaskTags session={chat.session} tags={chat.tagsOf(chat.session)} catalog={chat.settings.taskTags} everyone={chat.everyone} />}
+              above={chat.session.manager === true ? null : <><TaskTags session={chat.session} tags={chat.tagsOf(chat.session)} catalog={chat.settings.taskTags} everyone={chat.everyone} />{chat.session.number === undefined || chat.session.question === true ? null : <TaskLinks session={chat.session} sessions={chat.everyone} colors={chat.settings.projectColors} onGo={chat.goTo} />}</>}
             />
           ) : null}
         </div>

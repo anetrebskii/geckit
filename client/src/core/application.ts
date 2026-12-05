@@ -398,6 +398,8 @@ export function application(runtime: CoreRuntime) {
       setSettings({ taskTags: catalog, tagFilter: filter })
       return { removedFrom }
     },
+    'chat:link': (...args: Parameters<Sessions['link']>) => sessions.link(...args),
+    'chat:taskId': (...args: Parameters<Sessions['taskId']>) => sessions.taskId(...args),
     'chat:snapshot': (...args: Parameters<Sessions['snapshot']>) => sessions.snapshot(...args),
     'chat:prepare': (...args: Parameters<Sessions['prepare']>) => sessions.prepare(...args),
     'manager:pause': (...args: Parameters<typeof manager.pause>) => manager.pause(...args),

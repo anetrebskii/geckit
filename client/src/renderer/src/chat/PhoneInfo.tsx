@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { LINK_KINDS, parentOf } from '../../../shared/task-links'
 
 import { homeOf, SESSION_MODES } from '../../../shared/api'
 import { isCodexProvider } from '../../../shared/providers'
@@ -14,6 +15,7 @@ import { TagPicker, tagState } from './TagPicker'
 import { projectLabel } from './project'
 import { quotaValue } from './ProviderUsage'
 import { childSaid } from './Request'
+import { TaskLinks } from './TaskRefs'
 import { startedFrom } from './started'
 import { ago } from './time'
 import { Meter, tokens, until, useGit } from './Status'
@@ -113,15 +115,12 @@ export function PhoneInfo({
   chat,
   links,
   pulled,
-  atStarted = false,
   onClear,
   onClose,
 }: {
   readonly chat: Chat
   readonly links: readonly Link[]
   readonly pulled?: number
-  /** Opened from "Started 3" under the title, so it opens scrolled to them. */
-  readonly atStarted?: boolean
   readonly onClear: () => void
   readonly onClose: () => void
 }): React.JSX.Element | null {
@@ -131,14 +130,13 @@ export function PhoneInfo({
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(timer) }, [])
   const session = chat.session
   const git = useGit(session?.root ?? chat.root, session?.state)
-  const startedHead = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (atStarted) startedHead.current?.scrollIntoView({ block: 'start' })
-  }, [atStarted])
   if (session === undefined) return null
   const spend = session.spend
-  const parent = session.parent === undefined ? undefined : chat.sessions.find((one) => one.id === session.parent)
+  const up = parentOf(session)
+  const parent = up === undefined ? undefined : chat.sessions.find((one) => one.id === up)
   const started = startedFrom(chat.sessions, session.id)
+  // A task with a number has its Related section, as in the desktop's details panel; the rows below are for a conversation without one.
+  const related = session.number !== undefined && session.manager !== true && session.question !== true
   const upstream = git?.upstream
   const place = hostOf(session.root)
   const remoteClaude = chat.provider === 'claude' && place !== undefined
@@ -179,9 +177,9 @@ export function PhoneInfo({
         {session.manager === true ? null : <Cell label="Tags" value={chat.tagsOf(session).length === 0 ? 'Add tag' : <span className="phone-info-tags"><TagChips tags={chat.tagsOf(session)} limit={1} /></span>} onPress={() => setTagging(true)} />}
         {session.managerThread === undefined ? null : <Cell label="Reports to" value={session.managerThread.said} />}
         {Object.entries(session.labels ?? {}).map(([key, value]) => <Cell key={`label:${key}`} label={key} value={value} />)}
-        {parent === undefined ? null : (
+        {related || parent === undefined ? null : (
           <Cell
-            label="From"
+            label={LINK_KINDS.from.out}
             value={parent.title}
             onPress={() => {
               onClose()
@@ -191,10 +189,20 @@ export function PhoneInfo({
         )}
       </div>
 
-      {started.length === 0 ? null : (
+      {related ? (
+        <TaskLinks
+          session={session}
+          sessions={chat.everyone}
+          colors={chat.settings.projectColors}
+          onGo={(id) => {
+            onClose()
+            chat.goTo(id)
+          }}
+        />
+      ) : started.length === 0 ? null : (
         <>
-          <div ref={startedHead} className="phone-head">
-            Started here
+          <div className="phone-head">
+            Children
           </div>
           <div className="phone-group">
             {started.map(({ session: child, depth }) => {

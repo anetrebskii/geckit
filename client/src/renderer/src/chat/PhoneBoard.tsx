@@ -3,6 +3,9 @@ import { AssignSheet, EmployeeAvatar, EmployeeFilter } from '../employees/Employ
 import { ProviderIcon } from './ProviderIcon'
 import { TagChips, Tags } from './Tags'
 import { TagPicker, tagState } from './TagPicker'
+import { afterSays, refsLine, StartAfterPicker, waitsForDeleted } from './TaskRefs'
+import { LINK_KIND_NAMES, LINK_KINDS, linksOf, parentOf } from '../../../shared/task-links'
+import type { SessionLink } from '../../../shared/task-links'
 import { TagFilter } from './TaskFilters'
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -96,6 +99,7 @@ export function PhoneBoard({
   const [hiding, setHiding] = useState<ChatSession | undefined>()
   const [assigning, setAssigning] = useState<ChatSession | undefined>()
   const [tagging, setTagging] = useState<ChatSession | undefined>()
+  const [linking, setLinking] = useState<ChatSession | undefined>()
   // The row whose actions are showing; a touch anywhere else puts it back.
   const [open, setOpen] = useState<string | undefined>()
   const [unfolded, setUnfolded] = useState(false)
@@ -518,6 +522,7 @@ export function PhoneBoard({
           onRename={() => setRenaming(pressed.session)}
           onEmployee={pressed.session.question === true || pressed.session.manager === true ? undefined : () => setAssigning(pressed.session)}
           onTags={pressed.session.manager === true ? undefined : () => setTagging(pressed.session)}
+          onAfter={pressed.session.manager === true || pressed.session.question === true || pressed.session.number === undefined ? undefined : () => setLinking(pressed.session)}
           onShortcut={() => onShortcut(pressed.session)}
           onHide={() => setHiding(pressed.session)}
           onDelete={() => setDeleting(pressed.session)}
@@ -556,6 +561,17 @@ export function PhoneBoard({
           onClose={() => setTagging(undefined)}
         />
       )}
+      {linking === undefined ? null : (
+        <StartAfterPicker
+          anchor={new DOMRect()}
+          sessions={chat.everyone}
+          colors={chat.settings.projectColors}
+          self={chat.everyone.find((one) => one.id === linking.id)}
+          chosen={linksOf(chat.everyone.find((one) => one.id === linking.id) ?? {}, 'after', 'out').map((one) => one.id)}
+          onChange={(after) => window.geckit.chat.link(linking.id, 'after', after)}
+          onClose={() => setLinking(undefined)}
+        />
+      )}
       {assigning === undefined ? null : <AssignSheet chat={chat} session={chat.everyone.find((one) => one.id === assigning.id) ?? assigning} onClose={() => setAssigning(undefined)} />}
       {renaming === undefined ? null : <Rename session={renaming} chat={chat} onClose={() => setRenaming(undefined)} />}
       {ways ? (
@@ -590,7 +606,10 @@ function standing(session: ChatSession): { readonly tone: string; readonly words
   if (session.state === 'idle' && session.runs !== undefined && session.typing === true) return { tone: 'asks', words: 'Waiting for you to type' }
   if (session.state === 'working' || session.runs !== undefined) return { tone: 'working', words: 'Working' }
   if (session.state === 'asks') return { tone: 'asks', words: 'Needs an answer' }
+  const waitingFor = afterSays(session)
+  if (waitingFor !== undefined) return { tone: 'read', words: waitingFor }
   if (session.waits === true) return { tone: 'read', words: 'Waiting for a slot' }
+  if (waitsForDeleted(session)) return { tone: 'asks' }
   if (waitsOnHelpers(session) || inBackground(session)) return { tone: 'working', words: 'Working' }
   if (session.state === 'failed') return { tone: 'failed', words: 'Stopped by an error' }
   if (session.state === 'limit') return { tone: 'failed', words: 'Out of the plan for now' }
@@ -622,11 +641,12 @@ export function RowBody({
   const helpers = session.tasks?.filter(helping).length ?? 0
   const script = scripts(session)
   const queued = session.queued?.length ?? 0
-  const said = stands.tone === 'working' ? session.stands.replace(/^Working - /, '') : session.stands
+  const said = stands.tone === 'working' ? session.stands.replace(/^Working - /, '') : (afterSays(session) ?? session.stands)
   const card = session.state === 'asks' ? waiting?.card : undefined
   // A conversation on a host out of reach is still working there; its row says so in place of what it last said, which may be old.
   const away = session.state === 'working' ? awayLine(session) : undefined
-  const parent = session.parent === undefined ? undefined : chat.sessions.find((one) => one.id === session.parent)
+  const up = parentOf(session)
+  const parent = up === undefined ? undefined : chat.sessions.find((one) => one.id === up)
   const started = startedLine(chat.sessions, session.id)
   const employee = session.question === true || session.manager === true ? undefined : chat.employeesById.get(session.employeeId ?? '')
   return (
@@ -635,6 +655,7 @@ export function RowBody({
       <div className="phone-row-text">
         <div className="phone-row-line">
           {chat.settings.favorites.includes(session.id) ? <Icon name="star" size={13} className="phone-row-star" /> : null}
+          {session.number === undefined ? null : <span className="phone-row-number">{`T-${String(session.number)}`}</span>}
           <span className="phone-row-title">{session.title}</span>
           <span className="phone-row-time">{session.question === true ? (questionLeft(session, now) ?? '') : ago(session.at, now)}</span>
         </div>
@@ -664,10 +685,13 @@ export function RowBody({
         </div>
         {parent === undefined ? null : (
           <div className="phone-row-from">
-            From <b>{parent.title}</b>
+            {LINK_KINDS.from.out} <b>{parent.number === undefined ? parent.title : `T-${String(parent.number)} ${parent.title}`}</b>
           </div>
         )}
         {started === undefined ? null : <div className="phone-row-from">{started}</div>}
+        {session.status === 'done' || session.status === 'archived'
+          ? null
+          : LINK_KIND_NAMES.filter((kind) => LINK_KINDS[kind].line).flatMap((kind) => (['out', 'in'] as const).map((way) => <PhoneRefs key={`${kind}-${way}`} word={LINK_KINDS[kind][way]} refs={linksOf(session, kind, way)} />))}
         {card === undefined || onAnswer === undefined ? null : card.kind === 'permission' ? (
           <div className="phone-row-answer">
             <button type="button" className="phone-button grey" onClick={() => onAnswer('no')}>
@@ -683,8 +707,20 @@ export function RowBody({
   )
 }
 
+/** "Blocked by T-140 Fix login": the row opens its own conversation, so the other task is only named here. */
+function PhoneRefs({ word, refs }: { readonly word: string; readonly refs: readonly SessionLink[] }): React.JSX.Element | null {
+  const line = refsLine(refs)
+  if (line === undefined) return null
+  if (line.first.deleted === true) return <div className="phone-row-from lost">{`${word} a deleted task`}</div>
+  return (
+    <div className="phone-row-from">
+      {word} <b>{line.first.number === undefined ? line.first.title : `T-${String(line.first.number)} ${line.first.title}`}</b>{line.more}
+    </div>
+  )
+}
+
 const parentTitle = (chat: Chat, session: ChatSession): string | undefined =>
-  session.parent === undefined ? undefined : chat.sessions.find((one) => one.id === session.parent)?.title
+  ((up) => (up === undefined ? undefined : chat.sessions.find((one) => one.id === up)?.title))(parentOf(session))
 
 // Typing, and every line streaming into an open conversation, change `chat` without changing anything a row shows.
 const PhoneRow = memo(
@@ -930,6 +966,7 @@ function Pressed({
   onRename,
   onEmployee,
   onTags,
+  onAfter,
   onShortcut,
   onHide,
   onDelete,
@@ -947,6 +984,7 @@ function Pressed({
   readonly onRename: () => void
   readonly onEmployee?: (() => void) | undefined
   readonly onTags?: (() => void) | undefined
+  readonly onAfter?: (() => void) | undefined
   readonly onShortcut: () => void
   readonly onHide: () => void
   readonly onDelete: () => void
@@ -1041,6 +1079,12 @@ function Pressed({
           <button type="button" role="menuitem" onClick={() => pick(onTags)}>
             Tags...
             <Icon name="tag" size={16} />
+          </button>
+        )}
+        {onAfter === undefined ? null : (
+          <button type="button" role="menuitem" onClick={() => pick(onAfter)}>
+            {`${LINK_KINDS.after.out}...`}
+            <Icon name="link" size={16} />
           </button>
         )}
         <button type="button" role="menuitem" onClick={() => pick(onShortcut)}>

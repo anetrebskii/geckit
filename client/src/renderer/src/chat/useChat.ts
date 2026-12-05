@@ -86,6 +86,8 @@ const keyOf = (shown: Shown): string => (shown.kind === 'new' ? NEW : shown.id)
 export interface TaskMade {
   readonly name?: string
   readonly follows?: SessionMessage['follows']
+  /** The tasks it starts after. */
+  readonly after?: readonly ChatSession['id'][]
 }
 
 export interface Chat {
@@ -973,7 +975,7 @@ export function useChat(): Chat {
       const chosen = providerModel(now.settings, provider)
       const model = chosen === '' ? {} : { model: chosen }
       const carried = images.length === 0 ? {} : { images }
-      return window.geckit.chat.send({ root, provider, ...(made.follows === undefined ? {} : { follows: made.follows }), ...(employeeId === undefined ? {} : { employeeId }), ...(tags.length === 0 ? {} : { tags }), ...(!isCodexProvider(provider) ? {} : { reasoning: now.settings.codexReasoning }), mode: now.mode, text, ...carried, ...model, ...(hasItems(checklist) ? { checklist: taskChecklist(checklist) } : {}) }).then((id) => {
+      return window.geckit.chat.send({ root, provider, ...(made.follows === undefined ? {} : { follows: made.follows }), ...(employeeId === undefined ? {} : { employeeId }), ...(tags.length === 0 ? {} : { tags }), ...(made.after === undefined || made.after.length === 0 ? {} : { linked: made.after.map((to) => ({ kind: 'after' as const, to })) }), ...(!isCodexProvider(provider) ? {} : { reasoning: now.settings.codexReasoning }), mode: now.mode, text, ...carried, ...model, ...(hasItems(checklist) ? { checklist: taskChecklist(checklist) } : {}) }).then((id) => {
         if (made.name !== undefined && made.name !== '') window.geckit.chat.rename(id, made.name)
         if (chosenRef.current.length > 0 && !chosenRef.current.includes(root)) {
           const next = [...chosenRef.current, root]
@@ -991,7 +993,7 @@ export function useChat(): Chat {
     const provider = assistantFor(now.settings, root)
     const chosen = providerModel(now.settings, provider)
     return window.geckit.chat
-      .schedule({ root, provider, ...(made.follows === undefined ? {} : { follows: made.follows }), ...(employeeId === undefined ? {} : { employeeId }), ...(tags.length === 0 ? {} : { tags }), ...(!isCodexProvider(provider) ? {} : { reasoning: now.settings.codexReasoning }), mode: now.mode, text, ...(chosen === '' ? {} : { model: chosen }), ...(hasItems(checklist) ? { checklist: taskChecklist(checklist) } : {}) })
+      .schedule({ root, provider, ...(made.follows === undefined ? {} : { follows: made.follows }), ...(employeeId === undefined ? {} : { employeeId }), ...(tags.length === 0 ? {} : { tags }), ...(made.after === undefined || made.after.length === 0 ? {} : { linked: made.after.map((to) => ({ kind: 'after' as const, to })) }), ...(!isCodexProvider(provider) ? {} : { reasoning: now.settings.codexReasoning }), mode: now.mode, text, ...(chosen === '' ? {} : { model: chosen }), ...(hasItems(checklist) ? { checklist: taskChecklist(checklist) } : {}) })
       .then((id) => {
         if (made.name !== undefined && made.name !== '') window.geckit.chat.rename(id, made.name)
       })

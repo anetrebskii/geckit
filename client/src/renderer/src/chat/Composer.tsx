@@ -27,6 +27,8 @@ import { ModelDetailsButton } from './ModelDetails'
 import type { Choice } from '../ui/Menu'
 import { projectLabel } from './project'
 import { queueWhy } from './Queued'
+import { WaitNote } from './TaskRefs'
+import { waitingLinks } from '../../../shared/task-links'
 import type { Chat } from './useChat'
 
 const DESKTOP_FILE_PICKER = !ON_PHONE && !document.documentElement.classList.contains('remote-workspace-page')
@@ -361,7 +363,9 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
   const command = chat.root !== undefined && chat.draft.trim().startsWith('!')
   // A first message, or one to a conversation not working, waits in the queue where as many are working as the limit allows.
   const idle = chat.shown.kind !== 'session' || (chat.session !== undefined && chat.session.state !== 'working' && chat.session.state !== 'asks')
-  const queues = !command && idle && ((chat.full && chat.session?.question !== true) || (chat.session?.queued?.length ?? 0) > 0)
+  // A task that starts after others keeps what is sent until they are Done.
+  const startsAfter = chat.session !== undefined && waitingLinks(chat.session).length > 0
+  const queues = !command && idle && (startsAfter || (chat.full && chat.session?.question !== true) || (chat.session?.queued?.length ?? 0) > 0)
   const checked =
     goal === undefined
       ? ''
@@ -490,6 +494,7 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
           <button type="button" className="primary" onClick={approve}>Approve</button>
         </div>
       )}
+      {chat.session === undefined ? null : <WaitNote key={chat.session.id} session={chat.session} sessions={chat.everyone} colors={chat.settings.projectColors} />}
       {chat.trouble === '' ? null : <p className="composer-trouble" role="alert">{chat.trouble}</p>}
       {queued.length === 0 ? null : (
         <div className="queued">
@@ -610,11 +615,11 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
                 type="button"
                 className="icon-button"
                 disabled={queueLocked || onContinue === undefined}
-                aria-label="Follow-up task with this message"
-                title="Follow-up task with this message"
+                aria-label="Create child task with this message"
+                title="Create child task with this message"
                 onClick={() => onContinue?.(one)}
               >
-                <Icon name="branch" size={12} />
+                <Icon name="child" size={12} />
               </button>
               <button
                 type="button"
@@ -944,7 +949,7 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
           {chat.root !== undefined && goal === undefined && GOAL.test(chat.draft) ? (
             <span className="composer-hint">{assistant} keeps working until this holds</span>
           ) : null}
-          {queues ? <span className="composer-hint">{queueWhy(chat.lineup)}</span> : null}
+          {queues && !startsAfter ? <span className="composer-hint">{queueWhy(chat.lineup)}</span> : null}
           {command ? (
             <span className="composer-hint command">
               Runs in {projectLabel(chat.root)}. {assistant} sees what it prints with your next message
@@ -963,14 +968,14 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
             <button
               type="button"
               className="icon-button"
-              title="Follow-up task"
-              aria-label="Follow-up task"
+              title="Create child task"
+              aria-label="Create child task"
               onClick={(event) => {
                 event.currentTarget.focus()
                 onContinue()
               }}
             >
-              <Icon name="branch" size={15} />
+              <Icon name="child" size={15} />
             </button>
           )}
           <SendControls
@@ -1004,7 +1009,7 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
           </div>
         ) : ON_PHONE && command ? (
           <div className="phone-hint command">Runs in {projectLabel(chat.root)} now. Claude sees what it prints with your next message</div>
-        ) : ON_PHONE && queues ? (
+        ) : ON_PHONE && queues && !startsAfter ? (
           <div className="phone-hint">{queueWhy(chat.lineup)}</div>
         ) : ON_PHONE && chat.working && (draft !== '' || chat.pictures.length > 0) ? (
           <div className="phone-hint">Waits its turn: it goes once Claude has answered</div>

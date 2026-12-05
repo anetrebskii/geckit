@@ -8,6 +8,7 @@ import type { ProjectAssistant } from './manager'
 import type { Employee } from './employees'
 import type { ChannelSetting } from './channels'
 import type { Checklist, TaskChecklist } from './checklists'
+import type { SessionLink, StartLinkKind, TaskLink } from './task-links'
 
 /**
  * The contract between the main process and the windows.
@@ -202,7 +203,12 @@ export interface RequestTask {
   /** The conversation it was started as, once it was. */
   readonly started?: string
   readonly note?: string
+  /** Its links: to tasks on the board, and to earlier tasks of the same request. */
+  readonly linked?: readonly RequestLink[]
 }
+
+/** A requested task's link: to a task on the board by its id, or to an earlier task of the same request, counted from 1. */
+export type RequestLink = { readonly kind: StartLinkKind } & ({ readonly id: ChatSession['id'] } | { readonly task: number })
 
 export interface RequestAnswer {
   readonly how: 'answered' | 'withdrawn'
@@ -413,6 +419,12 @@ export interface ChatSession {
   readonly labels?: ManagerLabels
   /** The person's own tags on it, in the order added. */
   readonly tags?: readonly TaskTag['id'][]
+  /** Its number on this service's board, said as `T-<n>`. */
+  readonly number?: number
+  /** Its links to other conversations, both ways: who started it and whom it started, what it waits for and what waits for it. */
+  readonly linked?: readonly SessionLink[]
+  /** It has a message of its own held until the tasks it starts after are Done. */
+  readonly waitsForTask?: true
   readonly provider?: SessionProvider
   readonly transport?: ClaudeTransport
   readonly reasoning?: ReasoningEffort | ''
@@ -479,7 +491,7 @@ export interface ChatSession {
   readonly goes?: number
   /** A general question kept for good. */
   readonly stays?: boolean
-  /** The conversation that asked for this one with `geckit start`. */
+  /** Who started it, the `from` link; still sent for clients older than `linked`. Read it with `parentOf`. */
   readonly parent?: string
   /** When GeckIt first wrote anything about it, which orders what one conversation started. */
   readonly created?: number
@@ -622,6 +634,8 @@ export interface SessionMessage {
   readonly employeeId?: Employee['id']
   /** A new task's tags. */
   readonly tags?: readonly TaskTag['id'][]
+  /** A new task's links, as `{ kind: 'after', to }`: one that waits is kept with its message held until the others are Done. */
+  readonly linked?: readonly TaskLink[]
   readonly submission?: string
   readonly provider?: SessionProvider
   readonly reasoning?: ReasoningEffort | ''
@@ -1198,6 +1212,23 @@ export interface PhoneView {
   readonly devices?: readonly { readonly id: string; readonly name: string; readonly created: number; readonly seen?: number; readonly live: boolean }[]
   /** Why phones cannot find this Mac, when they cannot. */
   readonly trouble?: string
+}
+
+/** Another task named on a card: by its number and title, or deleted while this one waited for it. */
+export interface TaskRef {
+  readonly id: ChatSession['id']
+  readonly number?: number
+  readonly title: string
+  readonly deleted?: true
+}
+
+/** How a task's number is said. */
+export const taskNumber = (number: number): string => `T-${String(number)}`
+
+/** The number a person typed: `T-142`, `t142` or `142`. */
+export function numberAsked(text: string): number | undefined {
+  const found = /^\s*(?:t-?)?(\d+)\s*$/i.exec(text)
+  return found === null ? undefined : Number(found[1])
 }
 
 /** A tag the person marks tasks with: shared by every folder on this computer; the colour is a place in the project palette. */

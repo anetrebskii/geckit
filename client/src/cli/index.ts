@@ -15,6 +15,7 @@ import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { providerOf } from '../shared/api'
+import { LINK_USAGE, START_LINK_KINDS, START_LINKS_SAID, noteLinks } from '../shared/task-links'
 import type { ChatSession, SessionItem, SessionStatus } from '../shared/api'
 import { claudeFile, listClaude, readClaudeSession, readSessionAt, slug } from '../main/sessions/disk'
 import type { Conversation, Found } from '../main/sessions/disk'
@@ -195,13 +196,14 @@ const HELP = `geckit service - control a running headless service (run service h
       When it was created and moved between columns, then what the person and assistant said, without what the tools printed.
       The id is the one sessions prints; the first few characters are enough. --last keeps only the last n things said.
 
-  geckit start --project <name> [--title <title>] [--goal <condition>|--checklist <id-or-name>|--items <JSON array>] [--provider <provider>] <text>
+  geckit start --project <name> [--title <title>] [--goal <condition>|--checklist <id-or-name>|--items <JSON array>] [--provider <provider>] ${LINK_USAGE} <text>
   geckit start --conversations <file> [--json]
       Asks GeckIt to start conversations, one or a batch of up to 20, and waits for the answer.
-      The file, or - for stdin, is an array of { "project", "title", "text", "goal", "provider" }.
+      The file, or - for stdin, is an array of { "project", "title", "text", "goal", "provider"${START_LINK_KINDS.map((kind) => `, "${kind}"`).join('')} }.
+      Links, each a list of "T-140" for a task on the board or 1 for an earlier conversation in the same request: ${START_LINKS_SAID}
       GeckIt shows the request in this conversation; nothing starts until the person answers there.
       Another program asks with --app <its name>: the request is a card of its own on the board, in the first project, gone once answered.
-      Prints a line per conversation in the order sent, started or queued with its id, or refused, with the person's note, then their reply.
+      Prints a line per conversation in the order sent, started or queued with its number and id, or refused, with what it is linked to and the person's note, then their reply.
 
   geckit linked [<id>] [--json]
       The conversation this one was started from, the ones it started and how each stands, and what it asked for and was refused.
@@ -386,10 +388,11 @@ async function linked(args: readonly string[]): Promise<string> {
     status: standing(row),
     title: row.title,
   })
-  const up = notes[me]?.parent
+  const startedBy = (id: string): string | undefined => noteLinks(notes[id]).find((one) => one.kind === 'from')?.to
+  const up = startedBy(me)
   const parentRow = up === undefined ? undefined : all.find((row) => row.id === up)
   const parent = parentRow === undefined ? undefined : said(parentRow)
-  const started = all.filter((row) => notes[row.id]?.parent === me).map(said)
+  const started = all.filter((row) => startedBy(row.id) === me).map(said)
   const requests = (notes[me]?.requests ?? []).flatMap((one) => (one.item.kind === 'request' ? [one.item] : []))
   const answered = requests.filter((item) => item.answer?.how === 'answered').flatMap((item) => item.tasks)
   const refused = answered.filter((task) => task.started === undefined).map((task) => ({ project: task.project, title: task.title }))

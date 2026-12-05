@@ -17,6 +17,7 @@ function api(rows: ChatSession[]): { readonly api: CoreMethods; readonly tagged:
   const tagged: [readonly string[], TagChange][] = []
   const methods = {
     'chat:list': async () => rows,
+    'chat:taskId': (id: string) => id,
     'chat:tag': async (ids: readonly string[], change: TagChange) => {
       tagged.push([ids, change])
       const made = (change.create ?? []).map((name) => state.settings.taskTags.find((one) => one.name.toLowerCase() === name.toLowerCase()) ?? { id: 'new', name, color: 2, used: 3 })
@@ -64,5 +65,20 @@ describe('sessions tag', () => {
   it('is a write a remote Manager cannot make', async () => {
     const { api: methods } = api([row('one')])
     await expect(productSessions(methods, ['tag', '--id', 'one', '--add', 'Urgent'], 'manager')).rejects.toThrow('Remote Manager session writes')
+  })
+})
+
+describe('sessions after', () => {
+  it('takes numbers or ids, comma separated, and none to take every link off', async () => {
+    state.settings = DEFAULT_SETTINGS
+    const set: [string, readonly string[]][] = []
+    const methods = {
+      'chat:list': async () => [row('three')],
+      'chat:taskId': (asked: string) => (asked === 'T-140' ? 'one' : asked === '141' ? 'two' : asked === 'T-142' ? 'three' : asked),
+      'chat:link': (id: string, _kind: string, after: readonly string[]) => { set.push([id, after]); return after.map((one) => ({ id: one, title: one })) },
+    } as unknown as CoreMethods
+    expect(JSON.parse(await productSessions(methods, ['after', '--id', 'T-142', '--on', 'T-140, 141'], 'operator'))).toEqual({ id: 'three', after: [{ id: 'one', title: 'one' }, { id: 'two', title: 'two' }] })
+    await productSessions(methods, ['after', '--id', 'T-142', '--on', 'none'], 'operator')
+    expect(set).toEqual([['three', ['one', 'two']], ['three', []]])
   })
 })

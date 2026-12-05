@@ -11,6 +11,7 @@ import { Icon } from '../ui/Icon'
 import { Sheet } from '../ui/Sheet'
 import { Code } from './Code'
 import { Prose } from './Prose'
+import { afterSays, waitsForDeleted } from './TaskRefs'
 
 /** The sections of the terminal's `/tasks`, in its order, under the words this window uses. */
 const GROUPS: readonly { readonly title: string; readonly kind: string }[] = [
@@ -62,6 +63,8 @@ export function cardSays(session: ChatSession): { readonly words: string; readon
   if (session.state === 'working') return { words: `${assistant} is working`, tone: 'said-working' }
   if (session.state === 'asks') return { words: 'Asking you', tone: 'said-asks' }
   if (awaitingApproval(session.checklist) !== undefined) return { words: 'Waiting for your approval', tone: 'said-asks' }
+  const waiting = afterSays(session)
+  if (waiting !== undefined) return { words: waiting, tone: '' }
   if (session.waits === true) return { words: 'Waiting for a slot', tone: '' }
   if (waitsOnHelpers(session)) {
     const count = session.tasks?.filter(helping).length ?? 0
@@ -81,7 +84,7 @@ export function cardSays(session: ChatSession): { readonly words: string; readon
 export function needsYou(session: ChatSession): boolean {
   if (session.state === 'working' || session.waits === true || waitsOnHelpers(session)) return false
   if (session.runs !== undefined) return session.typing === true
-  return session.state === 'asks' || session.state === 'unread' || session.state === 'failed' || session.state === 'limit' || session.status === 'blocked' || awaitingApproval(session.checklist) !== undefined
+  return session.state === 'asks' || session.state === 'unread' || session.state === 'failed' || session.state === 'limit' || session.status === 'blocked' || awaitingApproval(session.checklist) !== undefined || waitsForDeleted(session)
 }
 
 /** Whether its turn is over and read but a command, a watch or a helper it started still runs in the background. */

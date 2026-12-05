@@ -4610,20 +4610,6 @@ html.phone .request-foot .request-reply {
   color: var(--text-faint);
 }
 
-/* In a started conversation, the way back to the one that started it, where "Started 3" stands in that one. */
-.head-back {
-  display: inline-flex;
-  gap: 4px;
-  align-items: center;
-  max-width: 220px;
-}
-
-.head-back span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* The composer */
 
 .composer {
@@ -17120,6 +17106,12 @@ html.phone .task-checklist-phone .checklist-tick { margin-left: 4px; }
   margin-top: 28px;
 }
 
+/* A link in the phone drawer's Related: how the task stands, its title, and the kind of link under it. */
+.phone-related-row { display: flex; grid-column: 1 / -1; gap: 12px; align-items: center; min-inline-size: 0; }
+.phone-related-row .phone-related-state { display: inline-flex; flex-shrink: 0; align-items: center; }
+.phone-related-row .phone-row-text { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; }
+.phone-related-row .phone-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 .computer-row {
   display: flex;
   grid-column: 1 / -1;
@@ -17427,3 +17419,55 @@ div.phone-task-cell > span:first-child { color: var(--text); margin-inline-start
     transition: none;
   }
 }
+
+/* Task numbers and tasks that start after others (docs/ux/task-references.md). */
+.task-number { flex-shrink: 0; padding: 0; font: inherit; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text-faint); background: none; border: 0; border-radius: 4px; cursor: pointer; }
+.task-number:hover { color: var(--text); }
+.task-number:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.task-number.copied { color: var(--success-text); }
+/* Under the title: the line's padding, the checkbox and the gap. */
+.request-link { padding: 0 14px 8px 38px; font-size: 12px; color: var(--text-faint); }
+html.phone .request-link { padding-left: 42px; }
+.request-row.alone .request-link { padding-left: 14px; }
+.switcher-number { flex-shrink: 0; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text-faint); }
+.board-card-after .more { flex-shrink: 0; }
+.board-card-after.lost { color: var(--warning-text); }
+/* The board search's own rows; a refused one is greyed and says why, a linked one is ticked at its end. */
+/* Held to the room the window has (`--room`, set by Floating) with the rows scrolling, rather than pushed over the window's head. */
+.menu.start-after-picker { display: flex; flex-direction: column; width: 440px; max-height: var(--room, none); }
+.start-after-rows { flex: 0 1 auto; min-height: 0; max-height: 360px; padding: 2px 0; overflow-y: auto; }
+.start-after-rows mark { font-weight: 600; color: var(--text); background: none; }
+.start-after-rows .where mark { color: inherit; }
+.start-after-rows .row { cursor: default; }
+.start-after-rows .row.refused { opacity: 0.55; }
+.start-after-rows .row .picked-mark { flex-shrink: 0; align-self: center; color: var(--accent); }
+.wait-note { display: flex; gap: 8px; align-items: center; padding: 0 4px 6px; font-size: 11px; color: var(--text-faint); }
+.wait-note span { flex: 1; min-width: 0; }
+.wait-note button { flex-shrink: 0; height: 22px; padding: 0 8px; font: inherit; font-size: 11px; color: var(--text); background: var(--bg-raised); border: 1px solid var(--border); border-radius: 5px; cursor: pointer; }
+.wait-note button:hover { background: var(--bg-hover); }
+.wait-note.lost { color: var(--warning-text); }
+html.phone .wait-note { font-size: 13px; }
+html.phone .wait-note button { height: 32px; padding: 0 12px; font-size: 13px; }
+.phone-row-number { flex-shrink: 0; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-faint); }
+.phone-row-from.lost { color: var(--warning-text); }
+.task-link { padding: 0; font: inherit; color: var(--accent); background: none; border: 0; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 2px; cursor: pointer; }
+
+/* The details panel's Links: a group per kind and way, a row per linked task with its remove button (docs/ux/task-references.md). */
+.task-links { padding: 14px 16px 12px; border-bottom: 1px solid var(--border); }
+.task-links h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+/* The kind's word stands over its rows, so a title gets the panel's whole width even when the panel is narrow. */
+.task-links-group { margin-bottom: 8px; }
+.task-links-word { display: block; margin: 0 0 2px; padding-left: 4px; font-size: 11px; line-height: 16px; color: var(--text-faint); }
+.task-links-rows { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.task-links-row { display: flex; gap: 4px; align-items: center; min-width: 0; border-radius: 5px; }
+.task-links-row:hover { background: var(--bg-hover); }
+.task-links-open { display: flex; flex: 1; gap: 6px; align-items: center; min-width: 0; padding: 2px 4px; font-size: 12px; line-height: 20px; color: var(--text); text-align: start; border-radius: 5px; }
+button.task-links-open:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.task-links-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-links-row.lost .task-links-open { color: var(--warning-text); }
+.task-links-remove { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 20px; height: 20px; margin-right: 2px; color: var(--text-faint); border-radius: 4px; opacity: 0; }
+.task-links-row:hover .task-links-remove, .task-links-remove:focus-visible { opacity: 1; }
+.task-links-remove:hover { color: var(--text); background: var(--bg-raised); }
+.task-links-add { margin-top: 2px; }
+.task-links-failed { margin-top: 6px; font-size: 12px; color: var(--danger-text, var(--warning-text)); }
+.task-links-open .task-links-state { display: inline-flex; flex-shrink: 0; align-items: center; }

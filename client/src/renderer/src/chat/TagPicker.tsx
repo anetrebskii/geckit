@@ -310,20 +310,35 @@ function DeleteTag({ tag, count, onClose }: { readonly tag: TaskTag; readonly co
 }
 
 /** A menu-like panel over the page, placed under or beside what opened it, closed by Escape or a press outside. */
-function Floating({ anchor, side, className, onClose, children }: { readonly anchor: DOMRect; readonly side: boolean; readonly className: string; readonly onClose: () => void; readonly children: React.ReactNode }): React.JSX.Element {
+export function Floating({ anchor, side, className, onClose, children }: { readonly anchor: DOMRect; readonly side: boolean; readonly className: string; readonly onClose: () => void; readonly children: React.ReactNode }): React.JSX.Element {
   const box = useRef<HTMLDivElement>(null)
-  const [at, setAt] = useState<{ left: number; top: number } | undefined>()
+  const [at, setAt] = useState<{ left: number; top: number; room?: number } | undefined>()
   useBack(onClose, box)
   useLayoutEffect(() => {
     const node = box.current
     if (node === null) return
     const width = node.offsetWidth
+    // Its own height, not the one `--room` held it to last time.
+    node.style.maxHeight = 'none'
     const height = node.offsetHeight
+    node.style.maxHeight = ''
     let left = side ? anchor.right + 2 : anchor.left
     let top = side ? anchor.top - 4 : anchor.bottom + 4
     if (left + width > window.innerWidth - 8) left = side ? Math.max(8, anchor.left - width - 2) : window.innerWidth - width - 8
-    if (top + height > window.innerHeight - 8) top = Math.max(8, side ? window.innerHeight - height - 8 : anchor.top - height - 4)
-    setAt((was) => (was?.left === left && was.top === top ? was : { left, top }))
+    // Under the anchor where it fits, else over it where it fits there; else on the side with more room, held to it (`--room`), so it never covers the window's head.
+    const below = window.innerHeight - 8 - top
+    const above = anchor.top - 4 - 8
+    let room: number | undefined
+    if (side) {
+      if (top + height > window.innerHeight - 8) top = Math.max(8, window.innerHeight - height - 8)
+    } else if (height > below) {
+      if (height <= above) top = anchor.top - height - 4
+      else if (above > below) {
+        room = above
+        top = 8
+      } else room = below
+    }
+    setAt((was) => (was?.left === left && was.top === top && was.room === room ? was : { left, top, ...(room === undefined ? {} : { room }) }))
   }, [anchor, side, children])
   useEffect(() => {
     const node = box.current
@@ -337,7 +352,7 @@ function Floating({ anchor, side, className, onClose, children }: { readonly anc
       <div
         ref={box}
         className={`floating menu ${className}`}
-        style={{ left: at?.left ?? -9999, top: at?.top ?? -9999, visibility: at === undefined ? 'hidden' : 'visible' }}
+        style={{ left: at?.left ?? -9999, top: at?.top ?? -9999, visibility: at === undefined ? 'hidden' : 'visible', ...(at?.room === undefined ? {} : { '--room': `${String(at.room)}px` }) }}
         onKeyDown={(event) => {
           if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !(event.target instanceof HTMLInputElement) && box.current !== null) {
             const items = [...box.current.querySelectorAll<HTMLElement>('[role="menuitem"], .tag-swatch')]
