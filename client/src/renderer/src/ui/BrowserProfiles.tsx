@@ -14,7 +14,7 @@ interface BrowserProfilesProps {
   readonly enabled: boolean
   readonly loading?: boolean
 }
-type ProfileRowProps = Pick<Profile, 'name' | 'note' | 'open' | 'locationSettings' | 'proxySettings'> & Pick<BrowserProfilesProps, 'refresh' | 'enabled'> & {
+type ProfileRowProps = Pick<Profile, 'name' | 'note' | 'sites' | 'open' | 'locationSettings' | 'proxySettings'> & Pick<BrowserProfilesProps, 'refresh' | 'enabled'> & {
   readonly signIn: (name: Profile['name'], opener: HTMLButtonElement | null) => void
   readonly focusOpen: boolean
   readonly onFocused: () => void
@@ -31,7 +31,7 @@ const liveApi: LiveViewApi = {
   end: (name) => window.geckit.browser.viewEnd(name),
 }
 
-const ProfileRow = memo(function ProfileRow({ name, note, open, locationSettings, proxySettings, canSetLocation, onLocationSettings, refresh, enabled, signIn, focusOpen, onFocused, onDeleted, onRenamed }: ProfileRowProps): React.JSX.Element {
+const ProfileRow = memo(function ProfileRow({ name, note, sites, open, locationSettings, proxySettings, canSetLocation, onLocationSettings, refresh, enabled, signIn, focusOpen, onFocused, onDeleted, onRenamed }: ProfileRowProps): React.JSX.Element {
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState<'open' | 'delete' | 'save'>()
   const [editing, setEditing] = useState(false)
@@ -143,6 +143,7 @@ const ProfileRow = memo(function ProfileRow({ name, note, open, locationSettings
           <span className={`browser-profile-status${open ? ' on' : ''}`}>{open ? 'Open' : 'Closed'}</span>
         </div>
         {note === undefined || note === '' ? null : <p className="browser-profile-note" title={note}>{note}</p>}
+        {sites === undefined ? null : <p className="browser-profile-note" title={sites.join(', ')}>Signed in to {sites.join(', ')}</p>}
       </div>
       {asking ? null : <div className="browser-profile-actions">
         <button ref={openButton} type="button" className="quiet browser-profile-open" disabled={!enabled || busy !== undefined} onClick={() => { if (remote) signIn(name, openButton.current); else void act('open') }}>{busy === 'open' ? 'Opening...' : 'Open browser'}</button>

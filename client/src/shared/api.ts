@@ -947,8 +947,8 @@ export interface TestBrowsersState {
   readonly locationDefaults?: BrowserLocationSettings
   readonly proxyDefaults?: BrowserProxySettings
   readonly download?: { readonly received: number; readonly total: number; readonly phase?: 'downloading' | 'installing'; readonly error?: string }
-  /** note: which account a profile made for one account is signed in to. */
-  readonly profiles: readonly { readonly name: string; readonly open: boolean; readonly note?: string; readonly locationSettings?: BrowserLocationSettings; readonly proxySettings?: BrowserProxySettings }[]
+  /** note: which account a profile made for one account is signed in to; sites: the sites it holds a sign-in cookie for. */
+  readonly profiles: readonly { readonly name: string; readonly open: boolean; readonly note?: string; readonly sites?: readonly string[]; readonly locationSettings?: BrowserLocationSettings; readonly proxySettings?: BrowserProxySettings }[]
 }
 
 /** The model dictation hears with on this computer, and how far its one download has come. */

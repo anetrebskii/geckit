@@ -19,6 +19,7 @@ import { prepareLaunch } from './launch'
 import { MEDIA_FILE, mediaPrefs } from './launch-settings'
 import { HIDDEN_SCRIPT, PAINT_SCRIPT, type PictureJob } from './hidden-page'
 import { identityFile, isServer, languageOf, parseIdentity, presentationNow, presentationOf, setPresentation } from './desktop-identity'
+import { signedInSites } from './profile-sites'
 import { preserveBrowserLanguage, readBrowserLocation, writeBrowserLocation } from './browser-location'
 import { effectiveProxy, PROXY_PREFS, readBrowserProxy, writeBrowserProxy, type ProxyLogin } from './browser-proxy'
 import { acquireTestLock, browserConversation, browserStateFolder, conversationTestName, forgetTestAccount, saveTestAccount, testAccount, TEST_BROWSER_CLOSING, TEST_TAB_READ_ONLY, TestTabOwners } from './browser-lifecycle'
@@ -1124,7 +1125,8 @@ export function testBrowsersState(root?: string): TestBrowsersState {
       const overrides = readBrowserLocation(join(profilesFolder(root), name))
       const system = server && presentationNow(testingFolder(root), profilesFolder(root), name) === 'desktop' ? desktopDefaults : { timezone }
       const defaults = { ...system, ...sharedOverrides }
-      return { name, open: open.has(name), ...(note === undefined || note === '' ? {} : { note }), locationSettings: { defaults, overrides }, proxySettings: { ...own(readBrowserProxy(join(profilesFolder(root), name))), ...inherited } }
+      const sites = signedInSites(join(profilesFolder(root), name))
+      return { name, open: open.has(name), ...(note === undefined || note === '' ? {} : { note }), ...(sites.length === 0 ? {} : { sites }), locationSettings: { defaults, overrides }, proxySettings: { ...own(readBrowserProxy(join(profilesFolder(root), name))), ...inherited } }
     }),
   }
 }
