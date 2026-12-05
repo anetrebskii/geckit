@@ -16,6 +16,7 @@ import { MOD, ShortcutsDialog } from '../ui/Shortcuts'
 import { Board, keptTask, NewTask, TopBar } from './Board'
 import { movedOrder, ordered } from '../../../shared/order'
 import { CutOffDialog } from './CutOff'
+import { DeleteChats } from './DeleteChats'
 import { AppNav, PlacePage, useWidth } from './PlacePages'
 import { NAMES_FOLD, keptPlace, namesShown, togglesNames } from './places'
 import type { Place } from './places'
@@ -205,6 +206,7 @@ export function Chat(): React.JSX.Element {
   // The conversation whose terminal command was just copied, for the check that says so.
   const [copied, setCopied] = useState<string | undefined>()
   const [more, setMore] = useState<DOMRect | undefined>()
+  const [deleting, setDeleting] = useState<ChatSession | undefined>()
   // The board's New task form is open.
   // Which form is open, New task or Ask a question; never both.
   const [form, setForm] = useState<'task' | 'question' | undefined>(() => (SOLO !== undefined ? undefined : keptTask(false) !== undefined ? 'task' : keptTask(true) !== undefined ? 'question' : undefined))
@@ -431,10 +433,11 @@ export function Chat(): React.JSX.Element {
     const key = (event: KeyboardEvent): void => {
       if (servers) return
       if (setting) return
-      if (clearing || chat.compacting !== undefined) {
+      if (clearing || deleting !== undefined || chat.compacting !== undefined) {
         if (event.key === 'Escape') {
           event.preventDefault()
           setClearing(false)
+          setDeleting(undefined)
           chat.setCompacting(undefined)
         }
         return
@@ -601,7 +604,7 @@ export function Chat(): React.JSX.Element {
       window.removeEventListener('keyup', up)
       window.removeEventListener('blur', away)
     }
-  }, [chat, servers, switching, setting, keys, managing, clearing, making, asking, formStarting, cut, team, place, raised, go, toggleNames, openSettings, openShortcuts])
+  }, [chat, servers, switching, setting, keys, managing, clearing, deleting, making, asking, formStarting, cut, team, place, raised, go, toggleNames, openSettings, openShortcuts])
 
   const title = chat.session?.title ?? 'New conversation'
 
@@ -883,6 +886,7 @@ export function Chat(): React.JSX.Element {
                         : []),
                       ...(overBoard ? [{ value: 'place', label: below ? 'Open conversations over the board' : 'Open conversations below the board', icon: below ? 'over' : 'below' }] : []),
                       ...(popsOut() ? [{ value: 'window', label: 'Open in new window', icon: 'external' }] : []),
+                      { value: 'delete', label: 'Delete', danger: true, divided: true, icon: 'trash' },
                     ]}
                     onPick={(value) => {
                       setMore(undefined)
@@ -902,7 +906,7 @@ export function Chat(): React.JSX.Element {
                       else if (value === 'window') {
                         window.geckit.chat.popOut(id)
                         chat.open({ kind: 'new' })
-                      }
+                      } else if (value === 'delete') setDeleting(chat.session)
                     }}
                     onClose={() => setMore(undefined)}
                   />
@@ -1156,6 +1160,16 @@ export function Chat(): React.JSX.Element {
           </div>
         </div>
       ) : null}
+      {deleting === undefined ? null : (
+        <DeleteChats
+          chats={[deleting]}
+          onClose={() => setDeleting(undefined)}
+          onDelete={() => {
+            chat.remove([deleting.id])
+            setDeleting(undefined)
+          }}
+        />
+      )}
       {clearing && chat.session !== undefined ? (
         <div className="dialog-scrim" onMouseDown={() => setClearing(false)}>
           <div className="dialog" onMouseDown={(event) => event.stopPropagation()}>
