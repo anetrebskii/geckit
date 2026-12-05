@@ -1138,7 +1138,12 @@ export function NewTask({
     if (wanted.length === 0) return
     void Promise.all(wanted.map((file) => asImage(file).catch(() => undefined))).then((read) => {
       const kept = read.filter((one): one is SessionImage => one !== undefined)
-      if (kept.length > 0) setPictures((held) => [...held, ...kept].slice(0, 8))
+      const added = kept.slice(0, Math.max(0, 8 - pictures.length))
+      if (added.length === 0) return
+      setPictures((held) => [...held, ...added].slice(0, 8))
+      // Each picture is named in the words where it was put, as the terminal does, so the task can point at it.
+      const named = added.map((_one, index) => `[Image #${pictures.length + index + 1}]`).join(' ')
+      setText((now) => `${now}${now === '' || now.endsWith(' ') ? '' : ' '}${named} `)
     })
   }
 

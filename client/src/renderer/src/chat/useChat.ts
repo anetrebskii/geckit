@@ -759,14 +759,14 @@ export function useChat(): Chat {
   }, [session, working])
 
   // A path typed into the field, once known: quoted if it has a space in it, added after what is already there.
-  const addPath = (key: string, path: string): void => {
+  const addWords = useCallback((key: string, words: string): void => {
     draftEdits.current.set(key, (draftEdits.current.get(key) ?? 0) + 1)
-    const quoted = path.includes(' ') ? `"${path}"` : path
     setDrafts((held) => {
       const now = held[key] ?? ''
-      return { ...held, [key]: `${now}${now === '' || now.endsWith(' ') ? '' : ' '}${quoted} ` }
+      return { ...held, [key]: `${now}${now === '' || now.endsWith(' ') ? '' : ' '}${words} ` }
     })
-  }
+  }, [])
+  const addPath = useCallback((key: string, path: string): void => addWords(key, path.includes(' ') ? `"${path}"` : path), [addWords])
 
   // What was dropped is a path on this computer; a host cannot read it, so it is copied there first. Says whether it is.
   const addLocal = useCallback((key: string, where: string | undefined, local: string, name: string): boolean => {
@@ -791,7 +791,7 @@ export function useChat(): Chat {
         addPath(key, landed.path)
       })
     return true
-  }, [])
+  }, [addPath])
 
   const addFiles = useCallback((files: readonly File[]) => {
     const key = keyOf(shownRef.current)
@@ -812,10 +812,14 @@ export function useChat(): Chat {
     void Promise.all(wanted.map((file) => asImage(file).catch(() => undefined))).then((read) => {
       const kept = read.filter((one): one is SessionImage => one !== undefined)
       if (kept.length < wanted.length) setTrouble('A picture was too big to send')
-      if (kept.length === 0) return
-      setPictures((held) => ({ ...held, [key]: [...(held[key] ?? []), ...kept].slice(0, MOST_PICTURES) }))
+      const before = held.current.pictures[key]?.length ?? 0
+      const added = kept.slice(0, Math.max(0, MOST_PICTURES - before))
+      if (added.length === 0) return
+      setPictures((now) => ({ ...now, [key]: [...(now[key] ?? []), ...added].slice(0, MOST_PICTURES) }))
+      // Each picture is named in the words where it was put, as the terminal does, so the message can point at it.
+      addWords(key, added.map((_one, index) => `[Image #${before + index + 1}]`).join(' '))
     })
-  }, [addLocal])
+  }, [addLocal, addWords])
 
   const dropPicture = useCallback((at: number) => {
     const key = keyOf(shownRef.current)
