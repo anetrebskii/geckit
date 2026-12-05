@@ -780,6 +780,12 @@ export function Chat(): React.JSX.Element {
           />
         ) : (
           <div className="talk-head drag">
+            {chat.session === undefined ? null : (
+              <span className="head-crumb">
+                <span className="tinted" style={tint(projectColor(homeOf(chat.session), chat.settings))}>{projectName(homeOf(chat.session))}</span>
+                <Icon name="right" size={11} />
+              </span>
+            )}
             {chat.session === undefined || naming === chat.session.id ? null : <TaskNumber number={chat.session.number} className="no-drag" />}
             {chat.session === undefined ? (
               <span className="title">{title}</span>
@@ -805,13 +811,9 @@ export function Chat(): React.JSX.Element {
             )}
             {chat.session !== undefined ? (
               <>
-                <span className="tinted" style={{ fontSize: 12, ...tint(projectColor(homeOf(chat.session), chat.settings)) }}>
-                  {projectName(homeOf(chat.session))}
-                </span>
                 {host === undefined ? null : <HostChip host={host} onTerminal={() => window.geckit.hosts.terminal(host.id)} />}
                 <Tags session={chat.session} marked={false} />
                 {chat.session.manager === true ? null : <HeaderTags session={chat.session} tags={chat.tagsOf(chat.session)} catalog={chat.settings.taskTags} everyone={chat.everyone} chips={<TagChips tags={chat.tagsOf(chat.session)} />} />}
-                <EmployeeAssignment key={chat.session.id} chat={chat} onManage={openTeam} />
               </>
             ) : chat.root === undefined ? null : (
               <Picker
@@ -825,38 +827,8 @@ export function Chat(): React.JSX.Element {
               />
             )}
             <div className="spacer" />
-            {links.length === 0 ? null : (
-              <Picker
-                label="Links"
-                choices={links.map((link) => ({
-                  value: link.url,
-                  label: link.text ?? shortUrl(link.url),
-                  ...(link.text === undefined ? {} : { says: shortUrl(link.url) }),
-                }))}
-                title="Links in this conversation"
-                tip={`${String(links.length)} ${links.length === 1 ? 'link' : 'links'} in this conversation, the newest first`}
-                className="picker no-drag"
-                onPick={(url) => window.geckit.chat.openLink(url)}
-              />
-            )}
             {chat.session === undefined ? null : (
               <>
-                <Picker
-                  label={SESSION_STATUSES.find((one) => one.status === chat.session?.status)?.label ?? 'Status'}
-                  choices={[
-                    ...SESSION_STATUSES.map((one) => ({ value: one.status, label: one.label, says: one.why })),
-                    ...(chat.session.status === undefined ? [] : [{ value: '', label: 'No status', says: 'Take the mark off' }]),
-                  ]}
-                  chosen={chat.session.status ?? ''}
-                  title="Where it stands"
-                  explained
-                  note="Saying anything more in it takes the mark off."
-                  tip="Mark it in review, blocked or done"
-                  className={`picker no-drag${chat.session.status === undefined ? '' : ` marked ${chat.session.status}`}`}
-                  onPick={(value) => {
-                    if (chat.session !== undefined) chat.mark(chat.session.id, value === '' ? undefined : (value as SessionStatus))
-                  }}
-                />
                 {popsOut() ? (
                   <button
                     type="button"
@@ -1076,7 +1048,41 @@ export function Chat(): React.JSX.Element {
               onSave={(next, edit) => { if (chat.session !== undefined) chat.setChecklist(chat.session.id, next, edit) }}
               onClear={() => { if (chat.session === undefined) return; chat.setChecklist(chat.session.id, { items: [] }); if (chat.session.goal !== undefined) chat.say('/goal clear') }}
               onClose={() => showChecklist(false)}
-              above={chat.session.manager === true ? null : <><TaskTags session={chat.session} tags={chat.tagsOf(chat.session)} catalog={chat.settings.taskTags} everyone={chat.everyone} />{chat.session.number === undefined || chat.session.question === true ? null : <TaskLinks session={chat.session} sessions={chat.everyone} colors={chat.settings.projectColors} onGo={chat.goTo} />}</>}
+              above={<>
+                <section className="task-tags task-props" aria-label="Properties">
+                  <h3>Properties</h3>
+                  <Picker
+                    label={<><Icon name={chat.session.status ?? 'progress'} size={14} /><span>{SESSION_STATUSES.find((one) => one.status === chat.session?.status)?.label ?? 'In progress'}</span></>}
+                    choices={[{ status: 'todo', label: 'To do' }, { status: '', label: 'In progress' }, ...SESSION_STATUSES.filter((one) => one.status !== 'todo')].map((one) => ({
+                      value: one.status,
+                      label: <span className={`status-choice ${one.status === '' ? 'progress' : one.status}`}><Icon name={one.status === '' ? 'progress' : one.status} size={14} /><span>{one.label}</span>{one.status === (chat.session?.status ?? '') ? <Icon name="check" size={13} /> : null}</span>,
+                    }))}
+                    title="Status"
+                    note="A new message moves it back to In progress."
+                    tip="Mark it in review, blocked or done"
+                    className={`picker no-drag task-prop marked ${chat.session.status ?? 'progress'}`}
+                    onPick={(value) => {
+                      if (chat.session !== undefined) chat.mark(chat.session.id, value === '' ? undefined : (value as SessionStatus))
+                    }}
+                  />
+                  <EmployeeAssignment key={chat.session.id} chat={chat} onManage={openTeam} />
+                  {links.length === 0 ? null : (
+                    <Picker
+                      label={<><Icon name="link" size={14} /><span>{links.length} {links.length === 1 ? 'link' : 'links'}</span></>}
+                      choices={links.map((link) => ({
+                        value: link.url,
+                        label: link.text ?? shortUrl(link.url),
+                        ...(link.text === undefined ? {} : { says: shortUrl(link.url) }),
+                      }))}
+                      title="Links in this conversation"
+                      tip={`${String(links.length)} ${links.length === 1 ? 'link' : 'links'} in this conversation, the newest first`}
+                      className="picker no-drag task-prop"
+                      onPick={(url) => window.geckit.chat.openLink(url)}
+                    />
+                  )}
+                </section>
+                {chat.session.manager === true ? null : <><TaskTags session={chat.session} tags={chat.tagsOf(chat.session)} catalog={chat.settings.taskTags} everyone={chat.everyone} />{chat.session.number === undefined || chat.session.question === true ? null : <TaskLinks session={chat.session} sessions={chat.everyone} colors={chat.settings.projectColors} onGo={chat.goTo} />}</>}
+              </>}
             />
           ) : null}
         </div>

@@ -1,9 +1,7 @@
 import { useRef, useState } from 'react'
 
-import { EmployeeAssignment } from '../employees/Employees'
-import { homeOf, SESSION_STATUSES } from '../../../shared/api'
+import { homeOf } from '../../../shared/api'
 import { isCodexProvider } from '../../../shared/providers'
-import type { SessionStatus } from '../../../shared/api'
 import { hostOf } from '../../../shared/hosts'
 import { shortUrl } from '../../../shared/links'
 import type { Link } from '../../../shared/links'
@@ -78,16 +76,11 @@ export function PhoneNav({
           </button>
         )}
       </span>
-      {session === undefined ? null : <div className="phone-employee"><EmployeeAssignment key={session.id} chat={chat} /></div>}
       {more && session !== undefined ? (
         <Menu
           anchor={new DOMRect()}
-          title="Where it stands"
           explained
-          chosen={session.status ?? ''}
           choices={[
-            ...SESSION_STATUSES.map((one) => ({ value: one.status, label: one.label, says: one.why })),
-            { value: '', label: 'No status', says: 'In progress, with nothing marked' },
             ...(links.length === 0
               ? []
               : [{ value: 'links', label: 'Links', says: `${String(links.length)} in this conversation`, icon: 'link' }]),
@@ -110,7 +103,6 @@ export function PhoneNav({
             else if (value === 'stop') chat.stop()
             else if (value === 'hide') setHiding(true)
             else if (value === 'delete') setDeleting(true)
-            else chat.mark(session.id, value === '' ? undefined : (value as SessionStatus))
           }}
           onClose={() => setMore(false)}
         />

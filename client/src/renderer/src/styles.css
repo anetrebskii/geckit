@@ -17471,3 +17471,39 @@ button.task-links-open:focus-visible { outline: 2px solid var(--accent); outline
 .task-links-add { margin-top: 2px; }
 .task-links-failed { margin-top: 6px; font-size: 12px; color: var(--danger-text, var(--warning-text)); }
 .task-links-open .task-links-state { display: inline-flex; flex-shrink: 0; align-items: center; }
+.task-props { display: flex; flex-direction: column; gap: 2px; }
+.task-props h3 { margin-bottom: 6px; }
+/* One row per property, icon column aligned, as in Linear. */
+.task-props .task-prop, .task-props .employee-assignment, .task-props .employee-chip { display: flex; width: calc(100% + 16px); max-width: none; }
+.task-props .task-prop, .task-props .employee-chip { gap: 10px; align-items: center; height: 30px; margin-left: -8px; padding: 0 8px; color: var(--text); font-size: 13px; border-radius: 6px; }
+.task-props .employee-assignment { flex-direction: column; margin-left: -8px; }
+.task-props .employee-chip { width: 100%; margin-left: 0; }
+.task-props .task-prop > svg:first-child, .task-props .employee-avatar, .task-props .employee-chip-blank { flex: none; inline-size: 18px; block-size: 18px; }
+.task-props .task-prop > svg:first-child { padding: 1px; }
+.task-props .task-prop > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-props .task-prop > svg:last-child, .task-props .employee-chip > svg:last-child { margin-left: auto; color: var(--text-faint); opacity: 0; transition: opacity 120ms; }
+.task-props .task-prop:hover > svg:last-child, .task-props .employee-chip:hover > svg:last-child, .task-props .employee-chip.open > svg:last-child { opacity: 1; }
+.task-props .task-prop > svg:first-child { color: var(--text-dim); }
+.task-props .task-prop.marked.progress > svg:first-child { color: var(--unread); }
+.task-props .task-prop.marked.blocked > svg:first-child { color: var(--danger); }
+.task-props .task-prop.marked.done > svg:first-child { color: var(--success-text); }
+.task-props .task-prop.marked.blocked { color: var(--text); }
+.task-props .task-prop.marked.archived, .task-props .employee-chip.none { color: var(--text-dim); }
+.task-props .employee-chip small { font-size: 12px; }
+.task-props .employee-chip-blank { border: 0; color: var(--text-dim); }
+.task-props .employee-chip small { display: none; }
+/* The status menu: the state's icon in its colour, its name, a check on the current one. */
+.menu-item:has(> .label > .status-choice) > span:first-child { display: none; }
+.menu-item:has(> .label > .status-choice) { padding: 7px 10px; }
+.menu-item > .label:has(> .status-choice) { flex: 1; }
+.status-choice { display: flex; gap: 10px; align-items: center; width: 100%; min-width: 150px; }
+.status-choice > svg:first-child { flex: none; color: var(--text-dim); }
+.status-choice.progress > svg:first-child { color: var(--unread); }
+.status-choice.blocked > svg:first-child { color: var(--danger); }
+.status-choice.done > svg:first-child { color: var(--success-text); }
+.status-choice > svg:last-child:not(:first-child) { margin-left: auto; color: var(--text-dim); }
+/* Top bar breadcrumb: <project> > ID Name. */
+.head-crumb { display: inline-flex; flex: none; gap: 6px; align-items: center; font-size: 13px; }
+.head-crumb > svg { color: var(--text-faint); }
+html.phone .phone-cell-value .status-choice { min-width: 0; gap: 6px; }
+html.phone .phone-cell-value .employee-assignment { display: flex; justify-content: flex-end; }

@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
 import { LINK_KINDS, parentOf } from '../../../shared/task-links'
 
-import { homeOf, SESSION_MODES } from '../../../shared/api'
+import { homeOf, SESSION_MODES, SESSION_STATUSES } from '../../../shared/api'
+import type { SessionStatus } from '../../../shared/api'
+import { EmployeeAssignment } from '../employees/Employees'
+import { Icon } from '../ui/Icon'
 import { isCodexProvider } from '../../../shared/providers'
 import { accountUsage, money, providerQuotas } from '../../../shared/provider-usage'
 import type { ClaudeAccount, CodexLimitWindow, CodexRateLimit, PlanUsage, PlanWindow } from '../../../shared/api'
@@ -111,6 +114,12 @@ export const contextLine = (chat: Chat): string | undefined => {
  * drawer: its context, cost, checkout, the plan's windows, and
  * Compact and Clear, each asked about first.
  */
+const STATUS_CHOICES: readonly { readonly status: SessionStatus | ''; readonly label: string }[] = [{ status: 'todo', label: 'To do' }, { status: '', label: 'In progress' }, ...SESSION_STATUSES.filter((one) => one.status !== 'todo')]
+
+function StatusName({ status, label }: { readonly status: SessionStatus | ''; readonly label: string }): React.JSX.Element {
+  return <span className={`status-choice ${status === '' ? 'progress' : status}`}><Icon name={status === '' ? 'progress' : status} size={16} /><span>{label}</span></span>
+}
+
 export function PhoneInfo({
   chat,
   links,
@@ -126,6 +135,7 @@ export function PhoneInfo({
 }): React.JSX.Element | null {
   const [asking, setAsking] = useState<'compact' | 'clear'>()
   const [tagging, setTagging] = useState(false)
+  const [choosingStatus, setChoosingStatus] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(timer) }, [])
   const session = chat.session
@@ -162,7 +172,25 @@ export function PhoneInfo({
           onClose={() => setTagging(false)}
         />
       ) : null}
-      <div className="phone-head">This conversation</div>
+      {choosingStatus ? (
+        <Menu
+          anchor={new DOMRect()}
+          title="Status"
+          chosen={session.status ?? ''}
+          choices={STATUS_CHOICES.map((one) => ({ value: one.status, label: <StatusName status={one.status} label={one.label} /> }))}
+          note="A new message moves it back to In progress."
+          onPick={(value) => chat.mark(session.id, value === '' ? undefined : (value as SessionStatus))}
+          onClose={() => setChoosingStatus(false)}
+        />
+      ) : null}
+      <div className="phone-head">Properties</div>
+      <div className="phone-group">
+        <Cell label="Status" value={<StatusName status={session.status ?? ''} label={STATUS_CHOICES.find((one) => one.status === (session.status ?? ''))?.label ?? 'In progress'} />} onPress={() => setChoosingStatus(true)} />
+        {session.manager === true || session.question === true ? null : <Cell label="Assignee" value={<EmployeeAssignment key={session.id} chat={chat} />} />}
+        <Cell label="Folder" value={projectLabel(homeOf(session))} />
+        {session.manager === true ? null : <Cell label="Tags" value={chat.tagsOf(session).length === 0 ? 'Add tag' : <span className="phone-info-tags"><TagChips tags={chat.tagsOf(session)} limit={1} /></span>} onPress={() => setTagging(true)} />}
+      </div>
+      <div className="phone-head">AI Assistant</div>
       <div className="phone-group">
         {spend?.used !== undefined ? (
           <Cell
@@ -173,8 +201,6 @@ export function PhoneInfo({
         <Cell label="Limits" value={<span className="phone-plan-limits" title={limits}>{limits}</span>} />
         {spend?.cost === undefined ? null : <Cell label={spend.costKind === 'billed' ? 'Billed cost' : 'API equivalent'} says={spend.costKind === 'billed' ? 'Reported by the provider' : 'At API prices; not a subscription charge'} value={money(spend.cost, spend.currency)} />}
         <Cell label="Mode" value={SESSION_MODES.find((one) => one.mode === session.mode)?.label ?? '-'} />
-        <Cell label="Folder" value={projectLabel(homeOf(session))} />
-        {session.manager === true ? null : <Cell label="Tags" value={chat.tagsOf(session).length === 0 ? 'Add tag' : <span className="phone-info-tags"><TagChips tags={chat.tagsOf(session)} limit={1} /></span>} onPress={() => setTagging(true)} />}
         {session.managerThread === undefined ? null : <Cell label="Reports to" value={session.managerThread.said} />}
         {Object.entries(session.labels ?? {}).map(([key, value]) => <Cell key={`label:${key}`} label={key} value={value} />)}
         {related || parent === undefined ? null : (
