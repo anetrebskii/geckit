@@ -217,7 +217,7 @@ describe('Manager exact-session deletion', () => {
 
   it.each(['false', 'throw'] as const)('returns an explicit unconfirmed receipt and keeps favorites/subscriptions: %s', async (failure) => {
     const remove = vi.fn<NonNullable<NonNullable<SessionsDeps['disk']>['delete']>>(async () => { if (failure === 'throw') throw new Error('Offline'); return false })
-    const f = await fixture(0, { disk: { list: async () => [], read: async () => undefined, has: async () => false, delete: remove } })
+    const f = await fixture(0, { disk: { list: async () => [], read: async () => undefined, has: async () => true, delete: remove } })
     const managerId = (await f.manager.configure({ enabled: true })).session?.id
     const worker = await f.sessions.startManaged({ root: f.root, mode: 'manual', text: 'Worker' }, 'manager', 'managed')
     f.set({ favorites: [worker] })

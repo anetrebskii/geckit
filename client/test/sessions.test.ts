@@ -2150,7 +2150,7 @@ describe('the list', () => {
   })
 
   it('stops the process of a conversation it deletes', async () => {
-    const built = build({ disk: { list: async () => [], read: async () => undefined, has: async () => false } })
+    const built = build({ disk: { list: async () => [], read: async () => undefined, has: async () => true } })
     const id = await started(built)
     expect(await built.sessions.remove([id])).toEqual([])
     expect(built.fake.ended).toBe(1)
@@ -2181,12 +2181,18 @@ describe('the list', () => {
     expect(order).toEqual(['gone', 'deleted'])
   })
 
+  it('deletes a conversation whose provider kept no transcript, though it says nothing was deleted', async () => {
+    const built = build({ disk: { list: async () => [], read: async () => undefined, has: async () => false, delete: async () => false } })
+    const id = await started(built)
+    expect(await built.sessions.remove([id])).toEqual([id])
+  })
+
   it('deletes many at once and sends the list once', async () => {
     const built = build({
       disk: {
         list: async () => ['a', 'b', 'c'].map((id, at) => ({ id, title: id, stands: '', at, driven: false })),
         read: async () => undefined,
-        has: async () => false,
+        has: async () => true,
         delete: async (_root, id) => id !== 'b',
       },
     })
@@ -2203,7 +2209,7 @@ describe('the list', () => {
       if (failure === 'throw') throw new Error('Provider unavailable')
       return false
     })
-    const built = build({ notes, disk: { list: async () => [], read: async () => undefined, has: async () => false, delete: remove } })
+    const built = build({ notes, disk: { list: async () => [], read: async () => undefined, has: async () => true, delete: remove } })
     const id = await started(built)
     notes.set(id, { ...notes.all()[id], managerOwner: 'manager', managerUntracked: true })
     await built.sessions.send({ session: id, root: ROOT, mode: 'manual', text: 'Never send this' })

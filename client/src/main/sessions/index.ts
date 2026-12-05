@@ -4037,7 +4037,8 @@ export class Sessions {
         const backend = this.#provider(providerOf(id), note?.transport)
         const noTranscript = hostOnly && !await backend.has(root, id).catch(() => true)
         const hostRecordOnly = noTranscript && (note?.prepared !== undefined || backend === this.#providers.stream)
-        const removed = hostRecordOnly || await backend.delete(root, id).catch(() => false)
+        // A provider that kept no transcript (a turn that never wrote one) has nothing left to delete, so the card goes too.
+        const removed = hostRecordOnly || await backend.delete(root, id).catch(() => false) || !await backend.has(root, id).catch(() => true)
         if (!removed) {
           if (hostOnly) this.#note(id, { shown: true })
           this.#adopt(id)
