@@ -92,7 +92,7 @@ export function Welcome({ chat }: { readonly chat: Chat }): React.JSX.Element {
         ) : null}
         {page === 2 ? <Project project={project} onChoose={chat.addProject} /> : null}
         {page === 3 ? <Keys /> : null}
-        {page === 4 ? <Phone chat={chat} /> : null}
+        {page === 4 ? <Phone /> : null}
       </div>
       <div className="welcome-foot">
         <div className="welcome-dots" role="tablist">
@@ -322,7 +322,7 @@ function Keys(): React.JSX.Element {
   )
 }
 
-function Phone({ chat }: { readonly chat: Chat }): React.JSX.Element {
+function Phone(): React.JSX.Element {
   return (
     <>
       <div className="welcome-art phone-art" aria-hidden="true">

@@ -160,6 +160,95 @@ const last = <T>(all: readonly T[]): T | undefined => all.at(-1)
 const of = (all: readonly (readonly ChatSession[])[], id: string): ChatSession | undefined =>
   last(all)?.find((one) => one.id === id)
 
+describe('first-prompt conversation titles', () => {
+  const prompt = 'У меня вопрос по экспорту.\nВ CSV пропадают пустые колонки. Найди причину.'
+  const title = 'Пустые колонки при экспорте CSV'
+  const titleInstructions = async () => 'Name the task.'
+
+  it('sends the whole opening message to the selected assistant once and persists its title', async () => {
+    const notes = memoryNotes()
+    const correct = vi.fn(async () => ({ ok: true, text: title }))
+    const { sessions, fake } = build({ notes, correct, titleInstructions })
+    try {
+      const id = await sessions.send({ root: ROOT, mode: 'manual', text: prompt, model: 'sonnet' })
+      expect(fake.sent[0]?.text).toBe(prompt)
+      await vi.waitFor(() => expect(notes.all()[id]?.title).toBe(title))
+      fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
+      await sessions.send({ session: id, root: ROOT, mode: 'manual', text: 'И заголовки тоже.' })
+      expect(correct.mock.calls).toEqual([[prompt, 'Name the task.', 'sonnet']])
+    } finally { sessions.dispose() }
+  })
+
+  it('preserves a manual name while generation is running', async () => {
+    let finish: ((value: { ok: boolean; text: string }) => void) | undefined
+    const pending = new Promise<{ ok: boolean; text: string }>((resolve) => { finish = resolve })
+    const notes = memoryNotes()
+    const correct = vi.fn(() => pending)
+    const { sessions } = build({ notes, correct, titleInstructions })
+    try {
+      const id = await sessions.send({ root: ROOT, mode: 'manual', text: prompt })
+      await vi.waitFor(() => expect(correct).toHaveBeenCalledOnce())
+      sessions.rename(id, 'Моя задача')
+      finish?.({ ok: true, text: title })
+      await new Promise<void>((done) => setImmediate(done))
+      expect(notes.all()[id]?.title).toBe('Моя задача')
+    } finally { sessions.dispose() }
+  })
+
+  it('uses the built-in Codex correction for the title', async () => {
+    const notes = memoryNotes()
+    const correct = vi.fn(async () => ({ ok: true, text: title }))
+    const codexId = 'codex:first-title'
+    const held = heldCodex(codexId, { correct })
+    const { sessions } = build({ notes, codex: held.codex, titleInstructions })
+    try {
+      const id = await sessions.send({ root: ROOT, mode: 'manual', text: prompt, provider: 'codex' })
+      await vi.waitFor(() => expect(notes.all()[id]?.title).toBe(title))
+      expect(correct).toHaveBeenCalledOnce()
+    } finally { sessions.dispose() }
+  })
+
+  it('transfers a manual draft name to the destination provider', async () => {
+    const notes = memoryNotes()
+    const rename = vi.fn()
+    const codex = heldCodex('codex:named-draft', { rename }).codex
+    const { sessions } = build({ notes, codex, titleInstructions })
+    try {
+      const message = { root: ROOT, mode: 'manual', text: prompt, provider: 'codex' } as const
+      const prepared = sessions.prepare(message)
+      sessions.rename(prepared, 'My chosen name')
+      const sent = await sessions.send({ ...message, session: prepared })
+      expect(rename).toHaveBeenCalledWith(sent, 'My chosen name')
+      expect(notes.all()[sent]).toMatchObject({ title: 'My chosen name', renamed: true })
+    } finally { sessions.dispose() }
+  })
+
+  it('does not use a follow-up to name an image-only opening turn', async () => {
+    const correct = vi.fn(async () => ({ ok: true, text: title }))
+    const { sessions, fake } = build({ correct, titleInstructions })
+    try {
+      const id = await sessions.send({ root: ROOT, mode: 'manual', text: '', images: [{ media: 'image/png', data: 'AA==' }] })
+      fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
+      await sessions.send({ root: ROOT, mode: 'manual', session: id, text: 'And one more thing' })
+      await new Promise<void>((done) => setImmediate(done))
+      expect(correct).not.toHaveBeenCalled()
+    } finally { sessions.dispose() }
+  })
+
+  it.each([{ ok: false }, { ok: true, text: 'Title\nExplanation' }, { ok: true, text: 'a'.repeat(81) }])('keeps the provisional title on an unusable answer', async (result) => {
+    const notes = memoryNotes()
+    const correct = vi.fn(async () => result)
+    const { sessions } = build({ notes, correct, titleInstructions })
+    try {
+      const id = await sessions.send({ root: ROOT, mode: 'manual', text: prompt })
+      await vi.waitFor(() => expect(correct).toHaveBeenCalledOnce())
+      await new Promise<void>((done) => setImmediate(done))
+      expect(notes.all()[id]?.title).toBe(prompt.split('\n')[0])
+      expect(notes.all()[id]?.renamed).toBeUndefined()
+    } finally { sessions.dispose() }
+  })
+})
+
 describe('link completion', () => {
   it('continues the issuing conversation after its current turn', async () => {
     const { sessions, fake, rows } = build()

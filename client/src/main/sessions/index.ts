@@ -282,6 +282,8 @@ export interface SessionsDeps {
   readonly lineup?: (lineup: Lineup) => void
   readonly later?: (run: () => void, ms: number) => () => void
   // What follows is the outside world, replaceable so the rules can be tested without it.
+  readonly titleInstructions?: () => Promise<string>
+  readonly correct?: LlmProvider['correct']
   readonly claude?: typeof holdClaude
   readonly plugins?: readonly LlmProvider[]
   readonly transport?: () => ClaudeTransport
@@ -2598,7 +2600,11 @@ export class Sessions {
       if (target !== undefined && id !== target.id && this.#deps.notes.all()[target.id]?.prepared !== undefined) {
         const note = this.#deps.notes.all()[target.id]
         // Sent, a planned task is in progress.
-        this.#note(id, { ...(note?.title === undefined ? {} : { title: note.title }), ...(note?.status === undefined || note.status === 'todo' ? {} : { status: note.status }) })
+        if (note?.title !== undefined) {
+          if (note.renamed) this.rename(id, note.title)
+          else if (!this.#deps.notes.all()[id]?.renamed) this.#note(id, { title: note.title })
+        }
+        if (note?.status !== undefined && note.status !== 'todo') this.#note(id, { status: note.status })
         this.#live.delete(target.id)
         const { prepared: _prepared, unborn: _unborn, ...retired } = note ?? {}
         this.#deps.notes.set(target.id, { ...retired, hidden: true, preparedDestination: id })
@@ -2745,7 +2751,8 @@ export class Sessions {
     live.reasoning = message.reasoning
     live.mode = message.mode
     // A conversation begun with a command is named after what is first said in it, and so is the one carried on in after `/clear`, which has no name yet either.
-    if ((!live.begun || live.title === '') && ![...live.items.values()].some((item) => item.kind === 'mine')) {
+    const firstPrompt = (!live.begun || live.title === '') && ![...live.items.values()].some((item) => item.kind === 'mine' && !item.unsent)
+    if (firstPrompt && !this.#deps.notes.all()[live.id]?.renamed) {
       live.title = firstLine(message.text, 80) || live.title
     }
     if (live.chosen !== message.model) {
@@ -2881,6 +2888,9 @@ export class Sessions {
       return live.id
     }
     this.#finishDelivery(delivery, live.id, 'accepted', { acceptance: 'host' })
+    if (firstPrompt && !isRemote(live.root) && !this.isManager(live.id) && saying.text.trim()) {
+      void this.#nameFirstPrompt(live, saying.text)
+    }
     return live.id
   }
 
@@ -3640,6 +3650,32 @@ export class Sessions {
   #uncut(id: string): void {
     const { cut, ...note } = this.#deps.notes.all()[id] ?? {}
     if (cut !== undefined) this.#deps.notes.set(id, note)
+  }
+
+  async #nameFirstPrompt(live: Live, text: string): Promise<void> {
+    const instructions = this.#deps.titleInstructions
+    if (instructions === undefined) return
+    const initialId = live.id
+    const provider = this.#for(live)
+    const model = live.chosen ?? ''
+    const eligible = (): boolean => {
+      const note = this.#deps.notes.all()[live.id]
+      return this.#live.get(live.id) === live && (live.id === initialId || provider.nativeGoals)
+        && !this.#closingSessions.has(live.id) && note !== undefined && !note.hidden && !note.renamed
+        && !live.vpnPaused && this.#for(live) === provider && (this.#deps.enabled?.().includes(provider.family) ?? true)
+    }
+    try {
+      if (!eligible()) return
+      const instruction = await instructions()
+      if (!instruction || !eligible()) return
+      await this.#deps.beforeSend?.()
+      if (!eligible()) return
+      const answer = await provider.correct(text, instruction, model)
+      const title = answer.text?.trim()
+      if (answer.ok && title && !/[\r\n\p{Cc}\p{Zl}\p{Zp}]/u.test(title) && [...title].length <= 80 && eligible()) {
+        this.rename(live.id, title)
+      }
+    } catch { /* The card already has a usable title if the assistant or skill is unavailable. */ }
   }
 
   rename(id: string, title: string): void {

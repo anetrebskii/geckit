@@ -77,6 +77,10 @@ Give work to employees instead of to a list of chats. An employee is an assistan
 
 ## Conversations
 
+In a new local conversation, the card shows the opening line immediately. GeckIt asks the conversation's assistant for a short title based on the full opening message in a separate text request. A manual name takes precedence, including one entered while that request is running. If the assistant cannot supply a title, the opening line stays on the card. SSH conversations are named on their existing path.
+
+To change how titles are written, ask GeckIt to edit `skills/session-title/SKILL.md` in its service data folder. GeckIt creates this file on first use and reads your edits for each new conversation.
+
 Press a card and the conversation opens over the board. Work with Codex or Claude Code there instead of switching between terminal tabs.
 
 <picture>

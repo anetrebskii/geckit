@@ -17,6 +17,8 @@ import { foldersFor, hostIsDir, hostMcp, hostModels, hostTaskOutput, routedClaud
 import type { Routes } from '../main/hosts/route'
 import { getSettings, setSettings } from '../main/store'
 import { keepCommands } from '../main/commands'
+import { askPlan } from '../main/correct'
+import { sessionTitleInstructions } from '../main/session-title'
 import { checkVpnIp } from '../main/vpn-ip'
 
 function routedDisk(held: Routes): NonNullable<ConstructorParameters<typeof Sessions>[0]['disk']> {
@@ -51,6 +53,8 @@ export async function createCoreSessions(held: Routes, callbacks: SessionsDeps):
     notes: callbacks.notes,
     transport: () => getSettings().chatTransport,
     commands: keepCommands,
+    titleInstructions: sessionTitleInstructions,
+    correct: askPlan,
     beforeSend: () => getSettings().vpnIpCheck ? checkVpnIp(getSettings) : undefined,
     vpnMonitor: () => getSettings().vpnIpCheck ? JSON.stringify(getSettings().vpnAllowedIps) : undefined,
     claude: routedClaude(held),
