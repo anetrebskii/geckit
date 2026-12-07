@@ -888,6 +888,24 @@ interface Recorded {
 /** The last part of a path, for saying which file is being copied. */
 const fileName = (path: string): string => path.split(/[\\/]/).pop() ?? path
 
+/** Visit the checklist and settings before the optional name and composer controls. */
+function tabThroughTask(event: React.KeyboardEvent<HTMLDivElement>): void {
+  const form = event.currentTarget
+  const active = document.activeElement
+  // Pickers and previews render in portals and own their keyboard navigation.
+  if (event.defaultPrevented || !form.contains(active) || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return
+  const controls = [...form.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], [tabindex]')]
+    .filter((control) => control.tabIndex >= 0 && !control.matches(':disabled') && control.checkVisibility({ visibilityProperty: true }))
+  const first = ['.new-task-text', '.checklist-field', '.new-task-side']
+    .flatMap((section) => controls.filter((control) => control.closest(section) !== null))
+  const order = [...new Set([...first, ...controls])]
+  const current = order.findIndex((control) => control === active)
+  if (current === -1) return
+  const next = order.at(event.shiftKey ? current - 1 : (current + 1) % order.length)
+  event.preventDefault()
+  next?.focus()
+}
+
 export function NewTask({
   chat,
   onClose,
@@ -1255,6 +1273,10 @@ export function NewTask({
       role="dialog"
       aria-label={question ? 'New quick chat' : follows === undefined ? 'New task' : 'New child task'}
       onKeyDown={(event) => {
+        if (event.key === 'Tab' && !question) {
+          tabThroughTask(event)
+          return
+        }
         if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return
         event.preventDefault()
         start()

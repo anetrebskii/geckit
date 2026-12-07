@@ -267,11 +267,19 @@ export function ChecklistField({ checklists, root, value, onChange, onManage, di
   const [menu, setMenu] = useState<DOMRect | undefined>()
   const [before, setBefore] = useState<TaskChecklist | undefined>()
   const [focusOn, setFocusOn] = useState<string | undefined>()
+  const picker = useRef<HTMLButtonElement>(null)
+  const addButton = useRef<HTMLButtonElement>(null)
   const offered = checklistsFor(checklists, root)
   const saved = [...offered.folder, ...offered.shared]
   const edit = (next: TaskChecklist): void => {
     setBefore(undefined)
     onChange(next)
+  }
+  const replace = (next: TaskChecklist): void => {
+    // Clear and Undo disappear after the edit, so move focus to a button that stays.
+    const nextButton = next.from === undefined && saved.length === 0 ? addButton : picker
+    nextButton.current?.focus()
+    edit(next)
   }
   const choices: readonly Choice[] = [
     ...saved.map((one): Choice => ({
@@ -306,44 +314,34 @@ export function ChecklistField({ checklists, root, value, onChange, onManage, di
     <div className="checklist-field">
       <div className="checklist-head">
         <span className="checklist-label">{value.from === undefined ? 'Checklist' : <>Checklist: <b>{value.from.name}</b></>}</span>
-        {value.from === undefined ? (
-          saved.length === 0 ? null : (
-            <button type="button" className="checklist-link" aria-haspopup="menu" aria-expanded={menu !== undefined} disabled={disabled} onClick={openMenu}>
-              Use a checklist
-            </button>
-          )
-        ) : (
-          <>
-            {before === undefined ? null : (
-              <button type="button" className="checklist-link" disabled={disabled} onClick={() => edit(before)}>
-                Undo
-              </button>
-            )}
-            <button type="button" className="checklist-link" aria-haspopup="menu" aria-expanded={menu !== undefined} disabled={disabled} onClick={openMenu}>
-              Change
-            </button>
-            <button type="button" className="checklist-link" disabled={disabled} onClick={() => edit({ items: [] })}>
-              Clear
-            </button>
-          </>
+        {value.from === undefined || before === undefined ? null : (
+          <button type="button" className="checklist-link" disabled={disabled} onClick={() => replace(before)}>
+            Undo
+          </button>
+        )}
+        {value.from === undefined && saved.length === 0 ? null : (
+          <button ref={picker} type="button" className="checklist-link" aria-haspopup="menu" aria-expanded={menu !== undefined} disabled={disabled} onClick={openMenu}>
+            {value.from === undefined ? 'Use a checklist' : 'Change'}
+          </button>
+        )}
+        {value.from === undefined ? null : (
+          <button type="button" className="checklist-link" disabled={disabled} onClick={() => replace({ items: [] })}>
+            Clear
+          </button>
         )}
       </div>
-      {value.items.length === 0 ? (
-        <button type="button" className="shortcut-add-goal checklist-add" disabled={disabled} onClick={add}>
-          <Icon name="plus" size={11} />
-          Add an item
-          <span>it keeps working until this holds</span>
-        </button>
-      ) : (
-        <>
-          <ChecklistItems key={value.from?.id ?? 'typed'} items={value.items} disabled={disabled} focus={focusOn} onChange={(items) => edit({ ...value, items })} />
-          <button type="button" className="shortcut-add-goal checklist-add" disabled={disabled} onClick={add}>
-            <Icon name="plus" size={11} />
-            Add an item
-          </button>
-          <ChecklistNotes checklist={value} />
-        </>
+      {value.items.length === 0 ? null : (
+        <ChecklistItems key={value.from?.id ?? 'typed'} items={value.items} disabled={disabled} focus={focusOn} onChange={(items) => {
+          if (items.length === 0) addButton.current?.focus()
+          edit({ ...value, items })
+        }} />
       )}
+      <button ref={addButton} type="button" className="shortcut-add-goal checklist-add" disabled={disabled} onClick={add}>
+        <Icon name="plus" size={11} />
+        Add an item
+        {value.items.length === 0 ? <span>it keeps working until this holds</span> : null}
+      </button>
+      {value.items.length === 0 ? null : <ChecklistNotes checklist={value} />}
       {menu === undefined ? null : <Menu anchor={menu} choices={choices} explained autoFocus onPick={pick} onClose={() => setMenu(undefined)} />}
     </div>
   )
