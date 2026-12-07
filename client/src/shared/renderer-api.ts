@@ -353,6 +353,8 @@ return {
     hide: (id: string): void => rendererTransport.send('chat:hide', id),
     /** Keeps a general question for good, or lets it go a day after its last answer again. */
     keep: (id: string, stays: boolean): void => rendererTransport.send('chat:keep', id, stays),
+    /** Whether a child task's updates go to the conversation that started it. */
+    followParent: (id: string, on: boolean): void => rendererTransport.send('chat:followParent', id, on),
     /** Deletes the files the tool keeps them in, and says whose are gone. */
     remove: (ids: readonly string[]): Promise<readonly string[]> => rendererTransport.invoke('chat:delete', ids),
     /** Which session is in front, so an answer that arrives here is not announced. */

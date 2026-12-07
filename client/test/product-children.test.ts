@@ -22,3 +22,14 @@ describe('geckit children', () => {
     await expect(ask(['send', '--text', '--id', 'c2'])).rejects.toThrow(/Name the task/)
   })
 })
+
+describe('geckit children follow', () => {
+  it('turns a child task\'s updates off and on, only for this parent', async () => {
+    const calls: [string, boolean][] = []
+    const owned = { sessions: { taskId: (asked: string) => asked, followParent: (id: string, on: boolean) => { calls.push([id, on]) } }, notes: { all: () => notes } } as never
+    await expect(childrenCommand(owned, { action: 'children', args: ['unfollow', '--id', 'c1'], session: 'p1' })).resolves.toBe('{"id":"c1","reports":false}')
+    await childrenCommand(owned, { action: 'children', args: ['follow', '--id', 'c1'], session: 'p1' })
+    expect(calls).toEqual([['c1', false], ['c1', true]])
+    await expect(childrenCommand(owned, { action: 'children', args: ['unfollow', '--id', 'c2'], session: 'p1' })).rejects.toThrow(/not started/)
+  })
+})

@@ -397,6 +397,7 @@ export function From({
       >
         {parent.number === undefined ? parent.title : `${taskNumber(parent.number)} ${parent.title}`}
       </button>
+      {session.parentUnfollowed === true ? ' · not reporting' : null}
     </div>
   )
 }
@@ -420,7 +421,7 @@ export function StartedMenu({
   anchor,
   onClose,
 }: {
-  readonly chat: Pick<Chat, 'sessions' | 'settings' | 'goTo'>
+  readonly chat: Pick<Chat, 'sessions' | 'settings' | 'goTo' | 'followParent'>
   readonly id: string
   readonly anchor: DOMRect
   readonly onClose: () => void
@@ -429,9 +430,10 @@ export function StartedMenu({
     <Menu anchor={anchor} choices={[]} title="Children" onPick={() => undefined} onClose={onClose}>
       {startedFrom(chat.sessions, id).map(({ session, depth }) => {
         const said = childSaid(session)
+        const reports = session.parentUnfollowed !== true
         return (
+          <div key={session.id} className="started-item">
           <button
-            key={session.id}
             type="button"
             role="menuitem"
             className="menu-item started-row"
@@ -452,9 +454,21 @@ export function StartedMenu({
                 </span>
                 {' · '}
                 <span className={`state-said ${said.tone}`}>{said.words}</span>
+                {reports ? null : ' · not reporting'}
               </span>
             </span>
           </button>
+          <button
+            type="button"
+            className={`started-follow${reports ? '' : ' off'}`}
+            aria-pressed={reports}
+            aria-label={reports ? `Stop updates from ${session.title}` : `Get updates from ${session.title}`}
+            title={reports ? 'Reports here when it stops, fails or asks. Click to stop' : 'Not reporting here. Click to get its updates again'}
+            onClick={() => chat.followParent(session.id, !reports)}
+          >
+            <Icon name={reports ? 'eye' : 'hidden'} size={13} />
+          </button>
+          </div>
         )
       })}
     </Menu>

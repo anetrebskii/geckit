@@ -25,5 +25,7 @@ describe('ParentUpdates', () => {
     expect(run([[row('p1'), child('idle')], [row('p1'), child('working')]])).toHaveLength(0)
     expect(run([[row('p1'), child('working')], [row('p1'), child('unread')]], ['p1'])).toHaveLength(0)
     expect(run([[row('p1', { status: 'done' }), child('working')], [row('p1', { status: 'done' }), child('unread')]])).toHaveLength(0)
+    const off = (state: ChatSession['state']): ChatSession => ({ ...child(state), parentUnfollowed: true })
+    expect(run([[row('p1'), off('working')], [row('p1'), off('unread')]])).toHaveLength(0)
   })
 })

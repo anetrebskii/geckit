@@ -16,5 +16,10 @@ export async function childrenCommand(runtime: CoreRuntime, ask: ChildrenCliAske
   const id = runtime.sessions.taskId(asked)
   const parent = noteLinks(runtime.notes.all()[id]).find((one) => one.kind === 'from')?.to
   if (parent !== ask.session) throw new Error(`${asked} was not started from this conversation. Only tasks it started can be managed here; see geckit linked.`)
+  if (command === 'follow' || command === 'unfollow') {
+    if (rest.length !== 2) throw new Error(`Use geckit children ${command} --id <task>.`)
+    runtime.sessions.followParent(id, command === 'follow')
+    return JSON.stringify({ id, reports: command === 'follow' })
+  }
   return dispatchProduct(runtime, ['sessions', command, ...rest], 'operator')
 }

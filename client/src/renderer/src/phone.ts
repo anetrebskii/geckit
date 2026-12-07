@@ -523,6 +523,7 @@ export function installGeckit(first: Link | undefined, boot: Boot, mac: string):
       mark: (id, status) => send('chat.mark', id, status),
       hide: (id) => send('chat.hide', id),
       keep: (id, stays) => send('chat.keep', id, stays),
+      followParent: (id, on) => send('chat.followParent', id, on),
       remove: (ids) => call('chat.remove', ids),
       watching: (id) => {
         watched = id

@@ -364,6 +364,7 @@ export function application(runtime: CoreRuntime) {
     'chat:mark': (id: string, status: Parameters<Sessions['mark']>[1]) => sessions.mark(id, status, { executor: 'user', origin: 'desktop' }),
     'chat:markPhone': (id: string, status: Parameters<Sessions['mark']>[1]) => sessions.mark(id, status, { executor: 'user', origin: 'phone' }),
     'chat:keep': (...args: Parameters<Sessions['keep']>) => sessions.keep(...args),
+    'chat:followParent': (...args: Parameters<Sessions['followParent']>) => sessions.followParent(...args),
     'chat:watching': (...args: Parameters<Sessions['watching']>) => sessions.watching(...args),
     'chat:read': (...args: Parameters<Sessions['read']>) => sessions.read(...args),
     'chat:remote': (...args: Parameters<Sessions['remote']>) => sessions.remote(...args),

@@ -22,7 +22,7 @@ export class ParentUpdates {
     const byId = new Map(sessions.map((one) => [one.id, one]))
     for (const child of sessions) {
       const parent = byId.get(parentOf(child) ?? '')
-      if (parent === undefined || this.deps.isManager(parent.id) || this.deps.isManager(child.id)) continue
+      if (parent === undefined || child.parentUnfollowed === true || this.deps.isManager(parent.id) || this.deps.isManager(child.id)) continue
       const tasks = (child.tasks ?? []).map((task): [string, string] => [task.id, task.status])
       const before: Before = { state: child.state, goalMet: child.goalMet ?? null, tasks: new Map(tasks), carried: carriesOn(child) }
       const signature = JSON.stringify([child.state, child.status, before.goalMet, child.queued?.length ?? 0, tasks, before.carried])

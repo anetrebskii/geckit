@@ -136,7 +136,7 @@ export function TopBar({
   )
 }
 
-type BoardChat = Pick<Chat, 'employees' | 'refresh' | 'employeesById' | 'sessions' | 'everyone' | 'settings' | 'hosts' | 'lineup' | 'shown' | 'showProviders' | 'show' | 'goTo' | 'change' | 'rename' | 'hide' | 'mark' | 'terminal' | 'copyTerminal' | 'letGo' | 'remove' | 'root' | 'listed' | 'listLoading' | 'listProblem' | 'listStatus' | 'tagsOf'>
+type BoardChat = Pick<Chat, 'employees' | 'refresh' | 'employeesById' | 'sessions' | 'everyone' | 'settings' | 'hosts' | 'lineup' | 'shown' | 'showProviders' | 'show' | 'goTo' | 'followParent' | 'change' | 'rename' | 'hide' | 'mark' | 'terminal' | 'copyTerminal' | 'letGo' | 'remove' | 'root' | 'listed' | 'listLoading' | 'listProblem' | 'listStatus' | 'tagsOf'>
 
 interface BoardProps {
   readonly chat: BoardChat
@@ -148,8 +148,9 @@ export function Board({ chat, onShortcutFrom }: BoardProps): React.JSX.Element {
   useEffect(() => {
     latest.current = { chat, onShortcutFrom }
   })
-  const actions = useMemo<Pick<BoardChat, 'refresh' | 'show' | 'goTo' | 'change' | 'rename' | 'hide' | 'mark' | 'terminal' | 'copyTerminal' | 'letGo' | 'remove'>>(() => ({
+  const actions = useMemo<Pick<BoardChat, 'refresh' | 'show' | 'goTo' | 'followParent' | 'change' | 'rename' | 'hide' | 'mark' | 'terminal' | 'copyTerminal' | 'letGo' | 'remove'>>(() => ({
     refresh: () => latest.current.chat.refresh(),
+    followParent: (id, on) => latest.current.chat.followParent(id, on),
     show: (session) => latest.current.chat.show(session),
     goTo: (id) => latest.current.chat.goTo(id),
     change: (change) => latest.current.chat.change(change),

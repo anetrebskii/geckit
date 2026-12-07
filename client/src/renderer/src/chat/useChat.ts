@@ -235,6 +235,8 @@ export interface Chat {
   letGo: (id: string) => void
   /** Keeps a general question for good, or lets it go a day after its last answer again. */
   keep: (id: string, stays: boolean) => void
+  /** Whether a child task's updates go to the conversation that started it. */
+  followParent: (id: string, on: boolean) => void
   /** Throws the conversations away for good. The window asks before this is called. */
   remove: (ids: readonly string[]) => void
   terminal: (id: string) => void
@@ -1117,6 +1119,7 @@ export function useChat(): Chat {
   )
 
   const keep = useCallback((id: string, stays: boolean) => window.geckit.chat.keep(id, stays), [])
+  const followParent = useCallback((id: string, on: boolean) => window.geckit.chat.followParent(id, on), [])
 
   const remove = useCallback(
     (ids: readonly string[]) => {
@@ -1342,6 +1345,7 @@ export function useChat(): Chat {
     mark,
     hide,
     keep,
+    followParent,
     remove,
     terminal,
     copyTerminal,
