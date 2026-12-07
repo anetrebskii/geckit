@@ -27,6 +27,8 @@ import { answerLines, appNamed, requestingSession, tasksFrom } from './start'
 import type { Answer } from './start'
 import { migrate } from './migrate'
 import { manage, managerCommand } from './manage'
+import { children } from './children'
+import { CHILD_COMMANDS } from '../shared/children'
 import { browser, browserHost } from './browser'
 import { secrets } from './secrets'
 import { launchFailure, testBrowser } from './testing'
@@ -207,6 +209,11 @@ const HELP = `geckit service - control a running headless service (run service h
 
   geckit linked [<id>] [--json]
       The conversation this one was started from, the ones it started and how each stands, and what it asked for and was refused.
+
+  geckit children ${CHILD_COMMANDS.join('|')} --id <task> [...]
+      Manages a task this conversation started, as Manager manages its workers, with the flags of the same sessions command:
+      send/steer --text, mark --status, rename --title, tag --add/--remove, stop-task/task-output --task, show --last.
+      Refused for any task not started from this conversation. Permission cards in the task stay with the person.
 
   geckit migrate-codex [--imports <file>] [--dry-run] [--json]
       Copies Claude conversation metadata to imported Codex conversations using Codex's import manifest.
@@ -428,6 +435,7 @@ export async function run(args: readonly string[]): Promise<string> {
     if (what === 'sessions') return await sessions(rest)
     if (what === 'show') return await show(rest)
     if (what === 'linked') return await linked(rest)
+    if (what === 'children') return (await children(rest, data())).said
     if (what === 'migrate-codex') return (await migrate(rest, data())).said
     return HELP
   } finally {
@@ -484,6 +492,10 @@ if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync
     process.exitCode = answer.ok ? 0 : 1
   } else if (what === 'employees') {
     const answer = await readEmployees(rest, data())
+    process.stdout.write(`${answer.said}\n`)
+    process.exitCode = answer.ok ? 0 : 1
+  } else if (what === 'children') {
+    const answer = await children(rest, data())
     process.stdout.write(`${answer.said}\n`)
     process.exitCode = answer.ok ? 0 : 1
   } else if (what === 'start') {

@@ -42,6 +42,7 @@ import { keptOrder } from '../shared/order'
 import { createCoreHosts } from './hosts'
 import { dataDirectory } from './platform'
 import { createCoreSessions } from './sessions'
+import { ParentUpdates } from '../main/parent-updates'
 import { registerProjectBrowserConversation } from '../cli/browser-lifecycle'
 
 export interface RuntimeOptions {
@@ -172,6 +173,7 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
   }
   try {
     setGuideEmployees(employees.list().employees)
+    const parentUpdates = new ParentUpdates({ isManager: (id) => sessions?.isManager(id) ?? false, send: (message) => sessions?.send(message) ?? Promise.resolve() })
     sessions = await createCoreSessions(routes, {
       notes,
       validateEmployee: (id) => { employees.active(id) },
@@ -194,6 +196,7 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
           browserRegistered.set(conversation.id, key)
         }
         manager?.observeSessions(changed)
+        parentUpdates.observe(changed)
         shortcutRuns?.changed()
         events.emit('chat:sessions', changed)
         const settings = getSettings()

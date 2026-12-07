@@ -13,6 +13,7 @@ import { migrateCodexMetadata } from '../main/session-migration'
 import type { CliAsked, CliAnswered } from '../main/asked'
 import { providerPluginFailures } from '../main/sessions/plugins'
 import { requestTasks } from './requests'
+import { childrenCommand } from './product-children'
 import type { CoreRuntime } from './runtime'
 import { dataDirectory } from './platform'
 
@@ -132,6 +133,7 @@ export function serviceHandler(runtime: CoreRuntime, token: string, shutdown: ()
     if (ask.action === 'settings') return { ok: true, result: settingsCommand(ask.args, getSettings, setSettings) }
     if (ask.action === 'employees') return { ok: true, result: await runtime.employees.command(ask.args, ask.session, false, gone) }
     if (ask.action === 'manage') return runtime.manager.command(ask)
+    if (ask.action === 'children') return { ok: true, result: await childrenCommand(runtime, ask) }
     if (ask.action === 'migrate-codex') {
       if (typeof ask.imports !== 'string' || typeof ask.dryRun !== 'boolean') throw new Error('Invalid migration request.')
       const report = migrateCodexMetadata(dataDirectory(), ask.imports, ask.dryRun, { notes: runtime.notes, settings: getSettings(), saveSettings: setSettings })

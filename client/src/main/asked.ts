@@ -12,6 +12,7 @@ import { askedEndpoint, endpointOnDisk } from '../cli/endpoint'
 import type { Task } from '../cli/start'
 import type { MigrationAnswered, MigrationAsked } from './session-migration'
 import type { ManagerCliAsked, ManagerCliAnswered } from '../shared/manager'
+import type { ChildrenCliAsked } from '../shared/children'
 
 /**
  * Where `geckit start` reaches the running application: a socket file, or a
@@ -30,7 +31,7 @@ export interface StartAsked {
 
 export type StartAnswered = { readonly ok: false; readonly error: string } | ({ readonly ok: true } & RequestAnswered)
 
-export type CliAsked = StartAsked | MigrationAsked | ManagerCliAsked | EmployeesCliAsked | SettingsCliAsked
+export type CliAsked = StartAsked | MigrationAsked | ManagerCliAsked | EmployeesCliAsked | SettingsCliAsked | ChildrenCliAsked
 export type CliAnswered = StartAnswered | MigrationAnswered | ManagerCliAnswered | EmployeesCliAnswered | SettingsCliAnswered
 
 export const askedPath = (): string => askedEndpoint(dataDirectory())
