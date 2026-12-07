@@ -3628,6 +3628,12 @@ html:not(.phone) .talk {
   text-overflow: ellipsis;
 }
 
+/* The 11px number is centred in a 13px line, so its baseline rides above the project's and the title's; it is put back on theirs. */
+.talk-head > .task-number {
+  position: relative;
+  top: 1px;
+}
+
 .talk-head .title {
   overflow: hidden;
   font-weight: 500;
