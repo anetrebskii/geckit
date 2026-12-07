@@ -141,8 +141,8 @@ export interface SessionNote extends KeptLinks {
   readonly managerRequestSource?: ManagerRequestSource
   /** Its tracking thread let it go, so no thread gets its updates until one follows it. */
   readonly managerUntracked?: true
-  /** It no longer reports to the conversation that started it. */
-  readonly parentUnfollowed?: true
+  /** It reports to the conversation that started it; off unless turned on. */
+  readonly parentFollowed?: true
   /** What the channel that started it says about it. */
   readonly labels?: ManagerLabels
   readonly managerOperation?: string
@@ -1546,12 +1546,12 @@ export class Sessions {
         ...(live?.goes === undefined ? {} : { goes: live.goes }),
         ...(live?.stays === true ? { stays: true } : {}),
         ...((parent) => (parent === undefined ? {} : { parent: parent.to }))(noteLinks(note).find((one) => one.kind === 'from')),
+        ...(note?.parentFollowed === true ? { parentFollowed: true as const } : {}),
         ...(note?.created === undefined ? {} : { created: note.created }),
         ...(used === undefined && cost === undefined && window === undefined
           ? {}
           : {
               spend: {
-        ...(note?.parentUnfollowed === true ? { parentUnfollowed: true as const } : {}),
                 ...(used === undefined ? {} : { used }),
                 ...(window === undefined ? {} : { window }),
                 ...(cost === undefined ? {} : { cost }),
@@ -3994,18 +3994,18 @@ export class Sessions {
     }
   }
 
+  /** Whether its updates go to the conversation that started it. */
+  followParent(id: string, on: boolean): void {
+    const { parentFollowed: _on, ...note } = this.#deps.notes.all()[id] ?? {}
+    this.#deps.notes.set(id, on ? { ...note, parentFollowed: true } : note)
+    this.#changed()
+  }
+
   hide(id: string): void {
     this.#note(id, { hidden: true })
     void this.#letGo(id)
     this.#changed()
   }
-  /** Whether its updates go to the conversation that started it. */
-  followParent(id: string, on: boolean): void {
-    const { parentUnfollowed: _off, ...note } = this.#deps.notes.all()[id] ?? {}
-    this.#deps.notes.set(id, on ? note : { ...note, parentUnfollowed: true })
-    this.#changed()
-  }
-
 
   /**
    * Every conversation's id held here, live or only listed, whose root a test

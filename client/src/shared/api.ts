@@ -413,8 +413,8 @@ export interface ChatSession {
   readonly delivery?: SessionDeliveryReceipt
   readonly manager?: true
   readonly managerManaged?: true
-  /** It no longer reports to the conversation that started it. */
-  readonly parentUnfollowed?: true
+  /** It reports to the conversation that started it; off unless turned on. */
+  readonly parentFollowed?: true
   /** The Manager thread its updates go to, and the threads that follow it, as they read. */
   readonly managerThread?: ManagerThreadName
   /** What the channel that started it says about it. */

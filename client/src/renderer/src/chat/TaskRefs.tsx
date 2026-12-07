@@ -456,6 +456,22 @@ export function TaskLinks({ session, sessions, colors, onGo }: { readonly sessio
                       <span className="task-links-title">{ref.title}</span>
                     </button>
                   )}
+                  {kind === 'from' && ref.deleted !== true ? ((child) => {
+                    // Parent: this task reporting up. Child: that task reporting here. Off unless turned on.
+                    const reports = (way === 'out' ? session : sessions.find((one) => one.id === child))?.parentFollowed === true
+                    return (
+                      <button
+                        type="button"
+                        className={`task-links-follow${reports ? ' on' : ''}`}
+                        aria-pressed={reports}
+                        aria-label={way === 'out' ? `Report to ${named}` : `Get updates from ${named}`}
+                        title={reports ? `${way === 'out' ? 'Reports to the parent' : 'Reports here'} when it stops, fails or asks. Click to stop` : `Not reporting${way === 'out' ? ' to the parent' : ' here'}. Click to turn on`}
+                        onClick={() => window.geckit.chat.followParent(child, !reports)}
+                      >
+                        <Icon name={reports ? 'eye' : 'hidden'} size={12} />
+                      </button>
+                    )
+                  })(way === 'out' ? session.id : ref.id) : null}
                   <button type="button" className="task-links-remove" aria-label={`Remove ${LINK_KINDS[kind][way]} ${named}`} title="Remove" onClick={() => remove(kind, way, ref.id)}>
                     <Icon name="close" size={9} />
                   </button>

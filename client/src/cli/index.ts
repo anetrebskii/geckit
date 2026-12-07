@@ -213,7 +213,7 @@ const HELP = `geckit service - control a running headless service (run service h
   geckit children ${CHILD_COMMANDS.join('|')} --id <task> [...]
       Manages a task this conversation started, as Manager manages its workers, with the flags of the same sessions command:
       send/steer --text, mark --status, rename --title, tag --add/--remove, stop-task/task-output --task, show --last.
-      unfollow stops its updates to this conversation, follow brings them back; the person can do the same from Children.
+      Its updates to this conversation are off until follow turns them on; unfollow turns them off. The person can do the same from Children.
       Refused for any task not started from this conversation. Permission cards in the task stay with the person.
 
   geckit migrate-codex [--imports <file>] [--dry-run] [--json]

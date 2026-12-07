@@ -9,7 +9,7 @@ export interface ParentUpdateDeps {
 }
 
 /**
- * A child task tells the conversation that started it what Manager's workers tell Manager: one line when it stops,
+ * A child task whose updates were turned on (they are off by default) tells the conversation that started it what Manager's workers tell Manager: one line when it stops,
  * fails, asks, is blocked or its goal result changes, never while it carries on by itself.
  * shortcut: what it looked like is kept in memory only, so a child that stops while the service is down is not reported; persist the signatures if that matters.
  */
@@ -22,7 +22,7 @@ export class ParentUpdates {
     const byId = new Map(sessions.map((one) => [one.id, one]))
     for (const child of sessions) {
       const parent = byId.get(parentOf(child) ?? '')
-      if (parent === undefined || child.parentUnfollowed === true || this.deps.isManager(parent.id) || this.deps.isManager(child.id)) continue
+      if (parent === undefined || child.parentFollowed !== true || this.deps.isManager(parent.id) || this.deps.isManager(child.id)) continue
       const tasks = (child.tasks ?? []).map((task): [string, string] => [task.id, task.status])
       const before: Before = { state: child.state, goalMet: child.goalMet ?? null, tasks: new Map(tasks), carried: carriesOn(child) }
       const signature = JSON.stringify([child.state, child.status, before.goalMet, child.queued?.length ?? 0, tasks, before.carried])

@@ -3,7 +3,7 @@ import { ParentUpdates } from '../src/main/parent-updates'
 import type { ChatSession, SessionMessage } from '../src/shared/api'
 
 const row = (id: string, change: Partial<ChatSession> = {}): ChatSession => ({ id, title: id, root: '/p', state: 'idle', status: 'progress', mode: 'auto', tasks: [], ...change }) as ChatSession
-const child = (state: ChatSession['state'], parent = 'p1'): ChatSession => row('c1', { state, linked: [{ kind: 'from', way: 'out', id: parent } as never] })
+const child = (state: ChatSession['state'], parent = 'p1'): ChatSession => row('c1', { state, parentFollowed: true, linked: [{ kind: 'from', way: 'out', id: parent } as never] })
 
 describe('ParentUpdates', () => {
   const run = (rounds: readonly (readonly ChatSession[])[], managers: readonly string[] = []): SessionMessage[] => {
@@ -25,7 +25,7 @@ describe('ParentUpdates', () => {
     expect(run([[row('p1'), child('idle')], [row('p1'), child('working')]])).toHaveLength(0)
     expect(run([[row('p1'), child('working')], [row('p1'), child('unread')]], ['p1'])).toHaveLength(0)
     expect(run([[row('p1', { status: 'done' }), child('working')], [row('p1', { status: 'done' }), child('unread')]])).toHaveLength(0)
-    const off = (state: ChatSession['state']): ChatSession => ({ ...child(state), parentUnfollowed: true })
+    const off = (state: ChatSession['state']): ChatSession => { const { parentFollowed: _on, ...rest } = child(state); return rest as ChatSession }
     expect(run([[row('p1'), off('working')], [row('p1'), off('unread')]])).toHaveLength(0)
   })
 })
