@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 type sealer interface {
@@ -35,11 +36,7 @@ func (f *sealedFiles) Put(name string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(f.dir, fileName(name))
-	if err := os.WriteFile(path+".new", sealed, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(path+".new", path)
+	return WriteDurable(filepath.Join(f.dir, fileName(name)), sealed)
 }
 
 func (f *sealedFiles) Get(name string) ([]byte, error) {
@@ -62,6 +59,22 @@ func (f *sealedFiles) Delete(name string) error {
 }
 
 func (f *sealedFiles) Kind() string { return f.kind }
+
+func (f *sealedFiles) HasItems() (bool, error) {
+	entries, err := os.ReadDir(f.dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".bin") {
+			return true, nil
+		}
+	}
+	return false, nil
+}
 
 type aesSealer struct{ key []byte }
 

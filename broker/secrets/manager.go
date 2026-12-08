@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sort"
 	"sync"
 	"time"
@@ -46,7 +45,8 @@ type Manager struct {
 	Now     func() time.Time
 	mu      sync.Mutex
 	metas   map[string]*Meta
-	cleaner *clean.Cleaner
+	index   []byte // Last committed index, used as the backup for the next write.
+	cleaner *cleanerSnapshot
 	dirty   bool
 }
 
@@ -55,15 +55,7 @@ func New(st store.Store, dir string) (*Manager, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	b, err := os.ReadFile(m.metaPath())
-	if err == nil {
-		var list []*Meta
-		if json.Unmarshal(b, &list) == nil {
-			for _, x := range list {
-				m.metas[x.Name] = x
-			}
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	if err := m.loadMetas(); err != nil {
 		return nil, err
 	}
 	return m, nil
@@ -74,24 +66,6 @@ func (m *Manager) Kind() string { return m.st.Kind() }
 func (m *Manager) Locked() bool {
 	_, err := m.st.Get("geckit-broker-probe")
 	return errors.Is(err, store.ErrLocked)
-}
-
-func (m *Manager) metaPath() string { return filepath.Join(m.dir, "secrets.json") }
-
-func (m *Manager) saveMetas() error {
-	list := make([]*Meta, 0, len(m.metas))
-	for _, x := range m.metas {
-		list = append(list, x)
-	}
-	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
-	b, err := json.MarshalIndent(list, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(m.metaPath()+".new", b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(m.metaPath()+".new", m.metaPath())
 }
 
 func (m *Manager) ms() int64 { return m.Now().UnixMilli() }
@@ -126,13 +100,13 @@ func (m *Manager) Save(value []byte, meta Meta) (Meta, error) {
 	if err != nil {
 		return Meta{}, err
 	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	err = m.st.Put(meta.Name, b)
 	memguard.WipeBytes(b)
 	if err != nil {
 		return Meta{}, err
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.metas[meta.Name] = &meta
 	m.dirty = true
 	m.record(Record{Name: meta.Name, TaskID: meta.TaskID, Kind: "save", Result: "ok"})
@@ -185,11 +159,11 @@ func (m *Manager) Peek(name string) (Meta, bool) {
 }
 
 func (m *Manager) remove(name, why string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if err := m.st.Delete(name); err != nil {
 		return err
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	if _, ok := m.metas[name]; ok {
 		delete(m.metas, name)
 		m.dirty = true
@@ -259,6 +233,12 @@ func (m *Manager) Update(name string, places []string, note, user, lifetime stri
 	if len(places) == 0 {
 		return Meta{}, refuse("place", "Say where the secret may be used.")
 	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	x, ok := m.metas[name]
+	if !ok {
+		return Meta{}, refuse("unknown", fmt.Sprintf("There is no secret %s.", name))
+	}
 	p, err := m.load(name)
 	if err != nil {
 		return Meta{}, err
@@ -288,12 +268,6 @@ func (m *Manager) Update(name string, places []string, note, user, lifetime stri
 	memguard.WipeBytes(b)
 	if err != nil {
 		return Meta{}, err
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	x, ok := m.metas[name]
-	if !ok {
-		return Meta{}, refuse("unknown", fmt.Sprintf("There is no secret %s.", name))
 	}
 	if x.Kind != "website" {
 		user = ""

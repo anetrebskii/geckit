@@ -11,6 +11,7 @@ export { brokerFolder }
 const TEAM = 'MQKD7Z7V2L'
 const IDENTIFIER = 'org.anetrebskii.geckit.broker'
 const BACKOFF = [1_000, 5_000, 30_000]
+const STABLE_RUN_MS = 60_000
 
 const osName = (): string => process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'win' : process.platform
 const fileName = (): string => process.platform === 'win32' ? 'geckit-broker.exe' : 'geckit-broker'
@@ -76,23 +77,35 @@ export function superviseBroker(options: { readonly source: boolean; readonly pa
     started.stdin.write(`${token}\n`)
     started.stdin.on('error', () => undefined)
     let out = ''
+    let readyAt: number | undefined
     started.stdout.setEncoding('utf8')
     started.stdout.on('data', (part: string) => {
+      if (child !== started || readyAt !== undefined) return
       out += part
-      if (!running && /^ready /m.test(out)) { running = true; reason = undefined; failures = 0; say('Secrets broker ready.') }
+      if (/^ready /m.test(out)) {
+        readyAt = performance.now()
+        out = ''
+        running = true
+        reason = undefined
+        say('Secrets broker ready.')
+      }
     })
     started.stderr.setEncoding('utf8')
     started.stderr.on('data', (part: string) => { say(`broker: ${part.trim()}`) })
-    started.on('exit', (code) => {
+    const ended = (detail: string): void => {
+      if (child !== started) return
       running = false
       child = undefined
       if (stopped) return
+      if (readyAt !== undefined && performance.now() - readyAt >= STABLE_RUN_MS) failures = 0
       const wait = BACKOFF[failures]
       failures++
-      if (wait === undefined) { reason = `the secrets broker stopped (exit ${String(code)}) and was not restarted after ${BACKOFF.length} tries`; say(reason); return }
-      reason = `the secrets broker stopped (exit ${String(code)}); restarting`
+      if (wait === undefined) { reason = `the secrets broker stopped (${detail}) and was not restarted after ${BACKOFF.length} tries`; say(reason); return }
+      reason = `the secrets broker stopped (${detail}); restarting`
       timer = setTimeout(start, wait)
-    })
+    }
+    started.on('error', (error) => ended(error.message))
+    started.on('exit', (code, signal) => ended(signal ?? `exit ${String(code)}`))
   }
   start()
   return {

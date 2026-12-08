@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/anetrebskii/geckit/broker/store"
+	"github.com/awnumar/memguard"
 )
 
 func newManager(t *testing.T) (*Manager, *time.Time) {
@@ -117,8 +118,51 @@ func TestMatchPlace(t *testing.T) {
 func TestCleanerUsesActiveValues(t *testing.T) {
 	m, _ := newManager(t)
 	save(t, m, Meta{Name: "k2", Kind: "http", Places: []string{"x"}, Lifetime: "keep"}, "value-abcdefgh")
-	if got := string(m.Cleaner().Clean([]byte("token=value-abcdefgh"))); got != "token=[secret:k2]" {
-		t.Fatal(got)
+	c, release, err := m.Cleaner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	out, err := c.Clean([]byte("token=value-abcdefgh"))
+	if err != nil || string(out) != "token=[secret:k2]" {
+		t.Fatal(string(out), err)
+	}
+}
+
+func TestCleanerRetainsPatternsUntilLastUserAndRebuildsAfterPurge(t *testing.T) {
+	m, _ := newManager(t)
+	meta := Meta{Name: "db", Kind: "command", Places: []string{"psql"}, Lifetime: "keep"}
+	save(t, m, meta, "value-original")
+	first, release, err := m.Cleaner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	save(t, m, meta, "value-rotated")
+	second, releaseSecond, err := m.Cleaner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseSecond()
+	out, err := first.Clean([]byte("value-original"))
+	if err != nil || string(out) != "[secret:db]" {
+		t.Fatal("rotation invalidated an active cleaner", err)
+	}
+	release()
+	if first.Alive() {
+		t.Fatal("retired patterns are still locked")
+	}
+	memguard.Purge()
+	third, releaseThird, err := m.Cleaner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseThird()
+	if third == second {
+		t.Fatal("manager reused the purged cleaner")
+	}
+	out, err = third.Clean([]byte("value-rotated"))
+	if err != nil || string(out) != "[secret:db]" {
+		t.Fatal("replacement cleaner did not redact current value", err)
 	}
 }
 
