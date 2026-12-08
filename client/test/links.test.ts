@@ -21,6 +21,14 @@ describe('the links in a conversation', () => {
     ])
   })
 
+  it('lists once the addresses the list would show alike', () => {
+    const items: SessionItem[] = [
+      { kind: 'mine', id: 'm1', text: 'See https://github.com/o/formula-builder/pull/2248 and https://site.com/p' },
+      { kind: 'theirs', id: 't1', text: 'Done: https://github.com/o/formula-builder/pull/2248/files, https://site.com/p/#top' },
+    ]
+    expect(linksIn(items).map((link) => link.url)).toEqual(['https://github.com/o/formula-builder/pull/2248/files', 'https://site.com/p/#top'])
+  })
+
   it('says an address without what every address has', () => {
     expect(shortUrl('https://www.example.com/')).toBe('example.com')
     expect(shortUrl('https://github.com/akva-it/aqua-crm/pull/199')).toBe('github.com/akva-it/aqua-crm/pull/199')

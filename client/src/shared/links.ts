@@ -28,7 +28,15 @@ export function linksInText(texts: readonly string[]): Link[] {
       if (!found.has(url)) found.set(url, { url })
     }
   }
-  return [...found.values()]
+  // Addresses that differ only past what the list shows (`/pull/1` and `/pull/1/files`, an `#anchor`) are one link to the person.
+  const shown = new Set<string>()
+  return [...found.values()].filter((link) => {
+    const { name, site } = linkName(link)
+    const key = `${site} ${name}`
+    if (shown.has(key)) return false
+    shown.add(key)
+    return true
+  })
 }
 
 /** An address as short as it can be said: no scheme, no `www.`, no slash at the end. */
