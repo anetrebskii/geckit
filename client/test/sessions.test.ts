@@ -4340,6 +4340,9 @@ describe('periodic active-session VPN protection', () => {
       expect(of(built.rows, id)?.heldSend).toBe(true)
       expect(await built.sessions.items(id)).toContainEqual(expect.objectContaining({ text: 'Paused by VPN IP check. VPN mismatch' }))
     }
+    // Work that was stopped says so in its transcript, apart from the retry note; a conversation only queued does not.
+    expect(await built.sessions.items(first)).toContainEqual(expect.objectContaining({ note: 'stopped', text: 'Paused by VPN IP check: GeckIt stopped this conversation. Send a message to go on.' }))
+    expect((await built.sessions.items(waiting)).some((one) => one.id.startsWith('vpn-paused:'))).toBe(false)
     built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }, { kind: 'begun' }, { kind: 'asks', ask: 'late', wanted: { kind: 'write', paths: ['file.ts'] } }] })
     expect(of(built.rows, second)).toMatchObject({ state: 'failed', heldSend: true })
     allowed = true

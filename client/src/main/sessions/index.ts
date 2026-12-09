@@ -1594,6 +1594,7 @@ export class Sessions {
 
   #pauseVpn(explanation: string): void {
     const affected = [...this.#live.values()].filter((live) => this.#vpnActive(live) || live.queued.length > 0)
+    const working = new Set(affected.filter((live) => this.#vpnActive(live)))
     for (const live of affected) {
       const active = this.#vpnActive(live)
       const first = live.queued[0]
@@ -1620,8 +1621,16 @@ export class Sessions {
         for (const task of live.tasks.filter(running)) void driver.control({ subtype: 'stop_task', task_id: task.id }).catch(() => undefined)
         if (live.remote !== undefined) void this.#for(live).remote(driver, false).catch(() => undefined)
       }
+      const helpers = live.tasks.filter((task) => running(task) && task.kind !== 'local_bash' && task.kind !== 'monitor').length
       live.remote = undefined
       live.tasks = ended(live.tasks)
+      // The retry note above goes once the guard clears; this one stays so the transcript says why the work stopped.
+      const said: SessionItem = { kind: 'note', id: `vpn-paused:${String(this.#now())}`, note: 'stopped', text: `Paused by VPN IP check: GeckIt stopped this conversation${helpers === 0 ? '' : helpers === 1 ? ' and its helper' : ` and its ${String(helpers)} helpers`}. Send a message to go on${helpers === 0 ? '' : '; a stopped helper has to be started again'}.` }
+      if (working.has(live)) {
+        live.kept.push({ after: [...live.items.keys()].at(-1), item: said })
+        live.items.set(said.id, said)
+        this.#tellItems({ id: live.id, items: [said] })
+      }
       clearTimeout(live.stopping)
       live.stopping = setTimeout(() => {
         live.stopping = undefined

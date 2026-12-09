@@ -122,7 +122,8 @@ function standing(task: BackgroundTask, stopping: boolean): string {
   if (!taskTerminal(task) && stopping) return 'Stop requested'
   if (running(task)) return 'Running'
   if (task.status === 'asks') return 'Waiting for input or permission'
-  if (task.status === 'unknown') return 'Activity unconfirmed'
+  // shortcut: read at render, so it moves only when the dialog redraws.
+  if (task.status === 'unknown') return `Not heard from for ${lasted(Date.now() - (task.observedAt ?? task.started))}; it may have stopped`
   if (task.status === 'stopped') return 'Stopped'
   const code = task.exit === undefined || task.exit === 0 ? '' : `, exit code ${String(task.exit)}`
   return `${task.status === 'failed' ? 'Failed' : 'Finished'}${code}`
@@ -182,6 +183,7 @@ export function Tasks({
   readonly onClear: (task: string) => void
 }): React.JSX.Element {
   const count = tasks.filter(running).length
+  const silent = tasks.filter((task) => task.status === 'unknown').length
   return (
     <>
       {tasks.length === 0 ? null : (
@@ -191,7 +193,7 @@ export function Tasks({
           title="What Claude Code has in the background. Typing /tasks opens it too"
           onClick={onOpen}
         >
-          {count > 0 ? `${String(count)} in the background` : tasks.some((task) => !taskTerminal(task)) ? 'Background activity' : `${String(tasks.length)} finished in the background`}
+          {count > 0 ? `${String(count)} in the background` : silent > 0 ? `${silent === 1 ? '1 helper' : `${String(silent)} helpers`} not heard from` : tasks.some((task) => !taskTerminal(task)) ? 'Background activity' : `${String(tasks.length)} finished in the background`}
         </button>
       )}
       {open ? <Background session={session} tasks={tasks} canStop={canStop} onClose={onClose} onStop={onStop} onClear={onClear} /> : null}
