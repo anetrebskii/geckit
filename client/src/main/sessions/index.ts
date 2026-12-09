@@ -1900,8 +1900,8 @@ export class Sessions {
 
   /**
    * Claude asks, with `geckit start`, for conversations to be started. The
-   * request is shown in the conversation that asked; with `auto` every task
-   * starts at once, otherwise nothing starts until the person answers. The
+   * request is shown in the conversation that asked; with `auto` (fewer than
+   * five tasks) every task starts at once, otherwise nothing starts until the person answers. The
    * answer comes back as one, for every task at once. Nothing comes back where
    * the command stopped waiting first.
    */

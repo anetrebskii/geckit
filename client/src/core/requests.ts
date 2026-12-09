@@ -10,6 +10,9 @@ import { getSettings } from '../main/store'
 import type { TaskChecklist } from '../shared/checklists'
 import { taskPlan } from '../shared/checklists'
 
+/** From this many tasks in one request, a conversation's request waits for the person; fewer start at once. */
+const ASK_FROM = 5
+
 export async function requestTasks(held: Sessions, ask: StartAsked, gone: AbortSignal, hostNamed: (id: string) => string | undefined): Promise<StartAnswered> {
   // A program names itself; the name is only shown, since nothing starts before the person says so.
   const app = typeof ask.app === 'string' ? firstLine(ask.app.trim(), 40) : ''
@@ -48,7 +51,7 @@ export async function requestTasks(held: Sessions, ask: StartAsked, gone: AbortS
     asking.push({ provider, project: task.project, root, title: firstLine(title, 100), text, ...(goal === undefined ? {} : { goal }), ...(checklist === undefined ? {} : { checklist }), ...(linked.length === 0 ? {} : { linked }) })
   }
   const mode = getSettings().chatMode
-  const answered = from === undefined ? await held.requestFromApp(app, asking, mode, gone) : await held.request(from, asking, mode, gone, true)
+  const answered = from === undefined ? await held.requestFromApp(app, asking, mode, gone) : await held.request(from, asking, mode, gone, asking.length < ASK_FROM)
   return answered === undefined ? { ok: false, error: 'The requesting conversation stopped waiting.' } : { ok: true, ...answered }
 }
 
