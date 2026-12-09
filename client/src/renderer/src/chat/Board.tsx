@@ -221,12 +221,12 @@ const BoardView = memo(function BoardView({
         // tag on the card says what it is waiting on.
         rows: ordered(
           chat.sessions
-            .filter((one) => columnOf(one.status).id === column.id)
+            .filter((one) => columnOf(one.status).id === column.id && (chat.settings.boardChildren || parentOf(one) === undefined))
             .sort((one, other) => other.at - one.at),
           column.order === 'lineup' ? chat.settings.progressOrder : (chat.settings.columnOrders[column.id] ?? []),
         ),
       })),
-    [chat.sessions, chat.settings.progressOrder, chat.settings.columnOrders],
+    [chat.sessions, chat.settings.progressOrder, chat.settings.columnOrders, chat.settings.boardChildren],
   )
   const columns = useMemo(() => all.filter((one) => columnShown(chat.settings.boardColumns, one.id)), [all, chat.settings.boardColumns])
   // One column with the whole board to itself, or the strip above a conversation: the cards go side by side as tiles rather than one under another at the full width.

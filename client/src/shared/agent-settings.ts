@@ -17,7 +17,7 @@ export const AGENT_SETTING_RULES = {
   chatGrouping: ['time', 'project'], chatView: ['list', 'board'], scheduledView: ['week', 'month', 'list'], chatPlace: 'string', navNames: 'boolean', conversationPlace: ['over', 'below'],
   chatAll: 'boolean', chatProjects: 'registered project array', newTaskRoot: 'registered project or empty',
   projectAssistants: 'root/provider array', profiles: 'profile array', profile: 'profile id or empty',
-  favorites: 'string array', phrases: 'string array', boardColumns: 'column array', openWith: 'open rule array',
+  favorites: 'string array', phrases: 'string array', boardColumns: 'column array', boardChildren: 'boolean', openWith: 'open rule array',
   browserNames: 'string map', projectColors: 'project color map',
   guideClaude: 'boolean', guideCodex: 'boolean', guidePlugins: 'boolean map', chromeBridge: 'boolean', phone: 'boolean',
   vpnIpCheck: 'boolean', vpnAllowedIps: 'string array', managerAvatar: 'portrait or empty',

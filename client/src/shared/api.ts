@@ -1310,6 +1310,8 @@ export interface Settings {
   readonly boardHeight: number
   /** The board's columns shown, by id. Empty is every one. */
   readonly boardColumns: readonly string[]
+  /** The board shows tasks started by another conversation; false shows only top-level ones. */
+  readonly boardChildren: boolean
   /** The chat window lists every project's conversations, and opens that way again. False is the newest project's. */
   readonly chatAll: boolean
   /** The projects whose conversations are listed. Empty is every one of them. */
@@ -1524,6 +1526,7 @@ export const DEFAULT_SETTINGS: Settings = {
   conversationPlace: 'over',
   boardHeight: 240,
   boardColumns: [],
+  boardChildren: true,
   chatAll: false,
   chatProjects: [],
   favorites: [],
