@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { ChatSession, Settings, TaskRef } from '../../../shared/api'
-import { homeOf, inProgress, numberAsked, taskNumber } from '../../../shared/api'
+import { goalMet, homeOf, inProgress, numberAsked, taskNumber } from '../../../shared/api'
 import { LINK_KIND_NAMES, LINK_KINDS, linksOf, waitingLinks } from '../../../shared/task-links'
 import type { LinkKind, SessionLink } from '../../../shared/task-links'
 import { linkName } from '../../../shared/links'
@@ -17,6 +17,8 @@ import { SwipeRow } from './SwipeRow'
 import { closeness, FoundRow, named, used } from './Switcher'
 import type { Row } from './Switcher'
 import { projectColor } from '../../../shared/project-color'
+import { awaitingApproval, checklistDone, checklistProgress, checklistStopped } from '../../../shared/checklists'
+import { checklistLabel } from './TaskChecklist'
 
 /** The tasks a card waits for and those waiting for it are named by their number and title: the first, then "and N more". */
 export function refsLine(refs: readonly TaskRef[]): { readonly first: TaskRef; readonly more: string; readonly all: string } | undefined {
@@ -339,6 +341,7 @@ const refusal = (error: unknown): string => (error instanceof Error ? error.mess
 export function TaskLinks({ session, sessions, colors, onGo }: { readonly session: ChatSession; readonly sessions: readonly ChatSession[]; readonly colors?: Settings['projectColors']; readonly onGo: (id: string) => void }): React.JSX.Element {
   const [adding, setAdding] = useState<DOMRect | undefined>()
   const [swiped, setSwiped] = useState<string | undefined>()
+  const [acting, setActing] = useState<{ readonly kind: LinkKind; readonly way: SessionLink['way']; readonly id: string; readonly at: DOMRect } | undefined>()
   const [picking, setPicking] = useState<{ readonly kind: LinkKind; readonly way: SessionLink['way']; readonly at: DOMRect } | undefined>()
   const [failed, setFailed] = useState<string | undefined>()
   const outOf = (id: string, kind: LinkKind): readonly string[] => linksOf(sessions.find((one) => one.id === id) ?? {}, kind, 'out').map((one) => one.id)
@@ -362,8 +365,39 @@ export function TaskLinks({ session, sessions, colors, onGo }: { readonly sessio
       </span>
     )
   }
+  // A linked task's checklist as a count, its current item in the tooltip, Done tasks included; none without items.
+  const progressOf = (id: string, className: string): React.JSX.Element | null => {
+    const there = sessions.find((one) => one.id === id)
+    if (there === undefined) return null
+    const checklist = there.checklist !== undefined && there.checklist.items.length > 0 ? there.checklist : undefined
+    // A task started with a plain goal, before checklists, counts as a one-item checklist, as its board card shows it.
+    const goal = there.goal?.condition ?? there.goalMet
+    if (checklist === undefined && goal === undefined) return null
+    const { passed, all } = checklist === undefined ? { passed: goalMet(there) ? 1 : 0, all: 1 } : checklistProgress(checklist)
+    if (all === 0) return null
+    const asks = checklist !== undefined && awaitingApproval(checklist) !== undefined
+    const met = checklist === undefined ? goalMet(there) : checklistDone(checklist)
+    const said = checklist === undefined ? (met ? `Goal reached: ${goal ?? ''}` : (goal ?? '')) : checklistLabel(checklist, checklistStopped(there.status))
+    return (
+      <span className={`${className}${asks ? ' asks' : met ? ' met' : ''}`} title={said}>
+        {met ? <Icon name="done" size={11} /> : null}
+        {asks ? 'Approve ' : ''}{passed}/{all}
+      </span>
+    )
+  }
   const sheets = (
     <>
+      {acting === undefined ? null : (
+        <Menu
+          anchor={acting.at}
+          choices={[{ value: 'remove', label: 'Remove link' }]}
+          onPick={() => {
+            remove(acting.kind, acting.way, acting.id)
+            setActing(undefined)
+          }}
+          onClose={() => setActing(undefined)}
+        />
+      )}
       {adding === undefined ? null : (
         <Menu
           anchor={adding}
@@ -426,6 +460,7 @@ export function TaskLinks({ session, sessions, colors, onGo }: { readonly sessio
                       <span className="phone-row-title">{ref.deleted === true ? 'A deleted task' : ref.title}</span>
                       <span className="phone-row-said">{LINK_KINDS[kind][way]}</span>
                     </span>
+                    {progressOf(ref.id, 'phone-related-progress')}
                   </span>
                 </SwipeRow>
               )
@@ -449,11 +484,22 @@ export function TaskLinks({ session, sessions, colors, onGo }: { readonly sessio
             {refs.map((ref) => {
               const named = ref.deleted === true ? 'A deleted task' : `${ref.number === undefined ? '' : `${taskNumber(ref.number)} `}${ref.title}`
               return (
-                <div key={ref.id} className={`task-links-row${ref.deleted === true ? ' lost' : ''}`}>
+                <div
+                  key={ref.id}
+                  className={`task-links-row${ref.deleted === true ? ' lost' : ''}${acting?.id === ref.id ? ' on' : ''}`}
+                  title={ref.deleted === true ? 'Right-click to remove' : undefined}
+                  onContextMenu={(event) => {
+                    event.preventDefault()
+                    // The context-menu key or Shift+F10 gives no pointer: the menu opens under the row instead.
+                    const keyed = event.clientX === 0 && event.clientY === 0
+                    setActing({ kind, way, id: ref.id, at: keyed ? event.currentTarget.getBoundingClientRect() : new DOMRect(event.clientX, event.clientY, 0, 0) })
+                  }}
+                >
                   {ref.deleted === true ? <span className="task-links-open">{named}</span> : (
                     <button type="button" className="task-links-open" title={`Open ${named}`} onClick={() => onGo(ref.id)}>
                       {stateOf(ref.id, 13, 'task-links-state')}
                       <span className="task-links-title">{ref.title}</span>
+                      {progressOf(ref.id, 'task-links-progress')}
                     </button>
                   )}
                   {kind === 'from' && ref.deleted !== true ? ((child) => {
@@ -472,9 +518,6 @@ export function TaskLinks({ session, sessions, colors, onGo }: { readonly sessio
                       </button>
                     )
                   })(way === 'out' ? session.id : ref.id) : null}
-                  <button type="button" className="task-links-remove" aria-label={`Remove ${LINK_KINDS[kind][way]} ${named}`} title="Remove" onClick={() => remove(kind, way, ref.id)}>
-                    <Icon name="close" size={9} />
-                  </button>
                 </div>
               )
             })}
