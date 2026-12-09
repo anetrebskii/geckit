@@ -26,32 +26,12 @@ function fixture() {
 }
 
 describe('a change to the team asked for in a conversation', () => {
-  it('shows a card, notifies, and resolves with the person\'s Allow', async () => {
+  it('allows the change at once, with no notice, and keeps the card as its record', async () => {
     const f = fixture()
     const id = await f.sessions.send({ root: '/project', mode: 'auto', text: 'Set up the realtor' })
-    const waiting = f.sessions.teamRequest(id, ['Add employee "Realtor"'], new AbortController().signal)
-    const card = f.last()
-    expect(card).toMatchObject({ lines: ['Add employee "Realtor"'] })
-    expect(card.answer).toBeUndefined()
-    expect(f.notices.at(-1)).toMatchObject({ session: id, title: 'Wants to change the team', body: 'Add employee "Realtor"', asks: true })
-    f.sessions.answerTeamRequest(card.id, { allow: true, where: 'phone' })
-    expect(await waiting).toEqual({ how: 'allowed', where: 'phone' })
-    expect(f.last().answer).toEqual({ how: 'allowed', where: 'phone' })
-  })
-
-  it('passes a decline with its note, and withdraws the card when the command stops waiting', async () => {
-    const f = fixture()
-    const id = await f.sessions.send({ root: '/project', mode: 'auto', text: 'Set up the realtor' })
-    const declined = f.sessions.teamRequest(id, ['Archive Realtor'], new AbortController().signal)
-    f.sessions.answerTeamRequest(f.last().id, { allow: false, note: ' Not now ', where: 'mac' })
-    expect(await declined).toEqual({ how: 'declined', where: 'mac', note: 'Not now' })
-    const gone = new AbortController()
-    const withdrawn = f.sessions.teamRequest(id, ['Restore Realtor'], gone.signal)
-    gone.abort()
-    expect(await withdrawn).toBeUndefined()
-    expect(f.last().answer).toEqual({ how: 'withdrawn' })
-    f.sessions.answerTeamRequest(f.last().id, { allow: true, where: 'mac' })
-    expect(f.last().answer).toEqual({ how: 'withdrawn' })
+    expect(await f.sessions.teamRequest(id, ['Add employee "Realtor"'], new AbortController().signal)).toEqual({ how: 'allowed', where: 'mac' })
+    expect(f.last()).toMatchObject({ lines: ['Add employee "Realtor"'], answer: { how: 'allowed', where: 'mac' } })
+    expect(f.notices.some((one) => one.title === 'Wants to change the team')).toBe(false)
   })
 
   it('refuses a conversation GeckIt does not show', async () => {

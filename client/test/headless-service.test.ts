@@ -357,14 +357,10 @@ it('keeps working after the operator disconnects and requires an explicit native
   await eventually(() => items(id), (all) => all.some((one) => one.kind === 'theirs' && one.text === 'approved:once'))
   await expect(cli('sessions', 'answer', id, card?.id ?? '', 'once')).rejects.toThrow('no longer pending')
   const proposed = raw({ action: 'employees', args: ['create', '--name', 'Requested employee'], session: id })
-  const team = await eventually(() => read<SessionItem[]>('sessions', 'pending', id), (all) => all.some((one) => one.kind === 'team-request'))
-  const change = team.find((one) => one.kind === 'team-request')
-  expect((await read<EmployeesView>('employees', 'list')).employees.some((one) => one.name === 'Requested employee')).toBe(false)
-  await cli('sessions', 'answer-team', id, change?.id ?? '', 'allow')
   expect(await proposed).toMatchObject({ ok: true, result: expect.stringContaining('Created employee Requested employee') })
 }, 20_000)
 
-it('accepts a background task request from a provider session between turns', async () => {
+it('starts a background task request from a provider session between turns without approval', async () => {
   const parent = await send('find follow-up work')
   const rows = () => read<ChatSession[]>('sessions', 'list')
   await eventually(rows, (all) => all.some((one) => one.id === parent && one.state === 'unread' && one.held === true))
@@ -374,17 +370,10 @@ it('accepts a background task request from a provider session between turns', as
     if (error instanceof Error && 'stdout' in error) throw new Error(String(error.stdout).trim() || error.message, { cause: error })
     throw error
   })
-  const pending = await Promise.race([
-    eventually(() => read<SessionItem[]>('sessions', 'pending', parent), (all) => all.some((one) => one.kind === 'request')),
-    requested.then(() => { throw new Error('Task request completed before approval.') }),
-  ])
-  const request = pending.find((one) => one.kind === 'request')
-  if (request === undefined) throw new Error('Task approval card is missing.')
-  expect((await rows()).some((one) => one.parent === parent)).toBe(false)
-  await cli('sessions', 'answer-request', parent, request.id, JSON.stringify({ start: [true], notes: [''] }))
+  const said = JSON.parse((await requested).stdout) as { tasks: { answer: string, id: string }[] }
   const child = (await rows()).find((one) => one.parent === parent)
-  if (child === undefined) throw new Error('Approved task was not created.')
-  expect(JSON.parse((await requested).stdout)).toMatchObject({ tasks: [{ answer: 'started', id: child.id }] })
+  if (child === undefined) throw new Error('Requested task was not created.')
+  expect(said).toMatchObject({ tasks: [{ answer: 'started', id: child.id }] })
   await eventually(() => items(child.id), (all) => all.some((one) => one.kind === 'theirs' && one.text === 'fixture:handle follow-up work'))
 }, 20_000)
 

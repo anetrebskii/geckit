@@ -126,6 +126,16 @@ describe('a request to start conversations', () => {
     expect(row(built.rows, resumed ?? '')?.queued?.[0]?.text).toBe('/goal npm test passes')
   })
 
+  it('starts every task with no question or notice when asked to start them itself', async () => {
+    const built = build()
+    const asker = await built.sessions.send({ root: ROOT, mode: 'manual', text: 'look around' })
+    const said = await built.sessions.request(asker, TASKS, 'auto', new AbortController().signal, true)
+    expect(said?.tasks.map((task) => task.answer)).toEqual(['started', 'started'])
+    expect(built.notices).toHaveLength(0)
+    expect(row(built.rows, said?.tasks[0]?.id ?? '')).toMatchObject({ parent: asker, title: 'Fix the flaky test' })
+    expect(request(built.fanned)?.answer).toMatchObject({ how: 'answered' })
+  })
+
   it('waits in the conversation that asked, and says so on its row and in a notice', async () => {
     const built = build()
     const asker = await built.sessions.send({ root: ROOT, mode: 'manual', text: 'look around' })

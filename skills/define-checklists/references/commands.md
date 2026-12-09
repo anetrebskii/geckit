@@ -20,7 +20,7 @@ checklists remove --id <id-or-name>
 [
   "The UX document is approved",
   {"title": "Tests cover the change and pass", "description": "No test is skipped", "check": "command", "command": "npm test", "final": true},
-  {"title": "The person approved the result", "check": "person"}
+  {"title": "The result is shown with its evidence", "check": "review"}
 ]
 ```
 

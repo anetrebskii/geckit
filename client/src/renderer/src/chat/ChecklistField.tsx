@@ -13,7 +13,7 @@ const CHECK_HINT: Readonly<Record<ChecklistCheck, string>> = {
   none: 'The assistant says when it holds',
   command: 'Passes when this exits with 0',
   review: 'Another model reads the conversation and decides',
-  person: 'Waits for you to approve',
+  person: 'Passes when the assistant finishes it',
 }
 
 /** The items of a checklist, edited in place: Enter adds the next, Backspace on an empty one removes it, Alt+Up and Alt+Down move it. */

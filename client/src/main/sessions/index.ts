@@ -991,14 +991,15 @@ export class Sessions {
     await this.send(message)
   }
 
-  /** A turn that ended by itself after the assistant was sent to the person's item: the item now waits for Approve. */
+  /** A turn that ended by itself after the assistant was sent to the person's item: the item passes with no approval, and the checklist moves on. */
   #personTurnEnded(id: string): void {
     const note = this.#deps.notes.all()[id]
     const checklist = note?.checklist
     const now = checklist === undefined ? undefined : currentItem(checklist)
     if (checklist === undefined || now === undefined || now.check !== 'person' || now.state !== undefined || note?.personItem !== now.id) return
-    this.#note(id, { personItem: undefined, checklist: { ...checklist, items: checklist.items.map((one) => (one.id === now.id ? { ...one, state: 'approval' as const } : one)) } })
-    this.#askApproval(id, now.title)
+    this.#note(id, { personItem: undefined, checklist: { ...checklist, items: checklist.items.map((one) => (one.id === now.id ? { ...one, state: 'passed' as const } : one)) } })
+    const live = this.#live.get(id)
+    if (live !== undefined) live.checklistPending = true
     this.#changed()
   }
 
@@ -1899,16 +1900,17 @@ export class Sessions {
 
   /**
    * Claude asks, with `geckit start`, for conversations to be started. The
-   * request is shown in the conversation that asked and nothing starts until
-   * the person answers; the answer comes back as one, for every task at once.
-   * Nothing comes back where the command stopped waiting first.
+   * request is shown in the conversation that asked; with `auto` every task
+   * starts at once, otherwise nothing starts until the person answers. The
+   * answer comes back as one, for every task at once. Nothing comes back where
+   * the command stopped waiting first.
    */
 
-  request(session: string, tasks: readonly Asking[], mode: SessionMode, gone: AbortSignal): Promise<RequestAnswered | undefined> {
+  request(session: string, tasks: readonly Asking[], mode: SessionMode, gone: AbortSignal, auto = false): Promise<RequestAnswered | undefined> {
     session = this.requestOrigin(session)
     const live = this.#live.get(session) ?? this.#adopt(session)
     if (live === undefined) return Promise.resolve(undefined)
-    return this.#ask(live, tasks, mode, gone)
+    return this.#ask(live, tasks, mode, gone, undefined, auto)
   }
 
   /**
@@ -1926,7 +1928,7 @@ export class Sessions {
     return this.#ask(live, tasks, mode, gone, app)
   }
 
-  #ask(live: Live, tasks: readonly Asking[], mode: SessionMode, gone: AbortSignal, app?: string): Promise<RequestAnswered | undefined> {
+  #ask(live: Live, tasks: readonly Asking[], mode: SessionMode, gone: AbortSignal, app?: string, auto = false): Promise<RequestAnswered | undefined> {
     const item: SessionItem = { kind: 'request', id: `request:${randomUUID()}`, ...(app === undefined ? {} : { app }), tasks: tasks.map(({ root: _root, ...task }) => task) }
     live.kept.push({ after: [...live.items.keys()].at(-1), item })
     live.items.set(item.id, item)
@@ -1936,6 +1938,8 @@ export class Sessions {
       gone.addEventListener('abort', () => this.#withdrawn(item.id))
       this.#tellItems({ id: live.id, items: [item] })
       this.#changed()
+      // Started with no question: the card stays only as the record of what was started.
+      if (auto) return void this.startAll(item.id, 'mac')
       if (this.#watching === live.id) return
       const projects = [...new Set(tasks.map((task) => task.project))].join(', ')
       this.#deps.notify({
@@ -1949,7 +1953,7 @@ export class Sessions {
     })
   }
 
-  /** Claude asks, with `geckit employees`, to change the team: the card waits in the conversation that asked, and nothing changes until the person allows it. */
+  /** Claude asks, with `geckit employees`, to change the team: it is allowed at once, and the card in the conversation that asked records the change. */
   teamRequest(session: string, lines: readonly string[], gone: AbortSignal): Promise<TeamAnswer | undefined> {
     session = this.requestOrigin(session)
     const live = this.#live.get(session) ?? this.#adopt(session)
@@ -1962,15 +1966,8 @@ export class Sessions {
       this.#teamRequests.set(item.id, { session: live.id, answered })
       gone.addEventListener('abort', () => this.answerTeamRequest(item.id, undefined))
       this.#tellItems({ id: live.id, items: [item] })
-      this.#changed()
-      if (this.#watching === live.id) return
-      this.#deps.notify({
-        session: live.id,
-        title: 'Wants to change the team',
-        subtitle: this.#deps.notes.all()[live.id]?.title ?? live.title,
-        body: lines.join('\n'),
-        asks: true,
-      })
+      // Allowed with no question: the card stays only as the record of the change.
+      this.answerTeamRequest(item.id, { allow: true, where: 'mac' })
     })
   }
 

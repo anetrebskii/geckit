@@ -48,7 +48,7 @@ export async function requestTasks(held: Sessions, ask: StartAsked, gone: AbortS
     asking.push({ provider, project: task.project, root, title: firstLine(title, 100), text, ...(goal === undefined ? {} : { goal }), ...(checklist === undefined ? {} : { checklist }), ...(linked.length === 0 ? {} : { linked }) })
   }
   const mode = getSettings().chatMode
-  const answered = from === undefined ? await held.requestFromApp(app, asking, mode, gone) : await held.request(from, asking, mode, gone)
+  const answered = from === undefined ? await held.requestFromApp(app, asking, mode, gone) : await held.request(from, asking, mode, gone, true)
   return answered === undefined ? { ok: false, error: 'The requesting conversation stopped waiting.' } : { ok: true, ...answered }
 }
 

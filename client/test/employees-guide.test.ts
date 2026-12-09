@@ -187,7 +187,7 @@ it('writes service instructions without a desktop workflow in headless mode', as
   for (const name of ['GECKIT.md', 'GECKIT-CODEX.md']) {
     const guide = readFileSync(join(folder, name), 'utf8')
     expect(guide).toContain('headless GeckIt service')
-    expect(guide).toContain('explicit answer')
+    expect(guide).toContain('carried out at once, with no approval')
     expect(guide).not.toContain('Each conversation is a card')
   }
 })

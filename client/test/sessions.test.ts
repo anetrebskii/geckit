@@ -1172,7 +1172,7 @@ describe('a task checklist', () => {
   const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5))
   const metNote = (condition: string): GoalRead => ({ ended: { kind: 'note', id: '', note: 'goal', text: `Goal met: ${condition}` }, met: true })
 
-  it('sets each item as the goal in turn, ticks it when met, and waits for the person on their item', async () => {
+  it('sets each item as the goal in turn, ticks it when met, and passes the person item once its turn ends', async () => {
     let read: GoalRead = {}
     const built = build({
       later: soon,
@@ -1194,21 +1194,14 @@ describe('a task checklist', () => {
     await settled()
     read = metNote('Tests pass')
     built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
-    await vi.waitFor(() => expect(built.fake.sent.at(-1)?.text).toMatch(/^Next on the checklist: Lint clean\. Work on it until it is ready for the person to review, then stop and say what is ready\. Do not ask them to approve it/))
+    await vi.waitFor(() => expect(built.fake.sent.at(-1)?.text).toMatch(/^Next on the checklist: Lint clean\. Work on it until it is ready, then stop and say what is ready\. Do not ask the person to approve it/))
     expect(built.fake.sent.some((one) => one.text.startsWith('/goal Lint clean'))).toBe(false)
     expect(of(built.rows, id)?.checklist?.items.map((one) => one.state)).toEqual(['passed', undefined, undefined])
 
     read = {}
     built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
-    await vi.waitFor(() => expect(of(built.rows, id)?.checklist?.items.map((one) => one.state)).toEqual(['passed', 'approval', undefined]))
-    expect(built.notes.at(-1)).toMatchObject({ session: id, body: 'Lint clean', asks: true, title: expect.stringContaining('Waiting for your approval') })
-    const sent = built.fake.sent.length
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(built.fake.sent.length).toBe(sent)
-
-    const checklist = of(built.rows, id)?.checklist
-    built.sessions.setChecklist(id, { ...checklist, items: (checklist?.items ?? []).map((one) => (one.id === 'b' ? { ...one, state: 'passed' as const } : one)) })
-    expect(built.notes.at(-1)).toMatchObject({ session: id, title: '', asks: false })
+    await vi.waitFor(() => expect(of(built.rows, id)?.checklist?.items.map((one) => one.state)).toEqual(['passed', 'passed', undefined]))
+    expect(built.notes.some((one) => one.title.includes('Waiting for your approval'))).toBe(false)
     await vi.waitFor(() => expect(built.fake.sent.at(-1)).toEqual({ text: '/goal Docs updated' }))
   })
 
@@ -1386,7 +1379,7 @@ describe('a task checklist', () => {
     expect(built.fake.sent.slice(before).filter((one) => one.text.startsWith('/goal'))).toHaveLength(1)
   })
 
-  it('takes a message to a task waiting for approval as more work on the item, which waits for approval again when that turn ends', async () => {
+  it('takes a message to a task waiting for approval as more work on the item, which passes when that turn ends', async () => {
     const built = build({ later: soon })
     const id = await started(built)
     built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
@@ -1402,19 +1395,18 @@ describe('a task checklist', () => {
     await settled()
     built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
     await settled()
-    await vi.waitFor(() => expect(of(built.rows, id)?.checklist?.items[1]?.state).toBe('approval'))
+    await vi.waitFor(() => expect(of(built.rows, id)?.checklist?.items[1]?.state).toBe('passed'))
     expect(built.fake.sent.slice(before).map((one) => one.text)).toEqual(['/compact', 'Split the table by person'])
-    expect(built.notes.at(-1)).toMatchObject({ session: id, asks: true, body: 'Report ready' })
   })
 
-  it('ends a goal left on a person item by an earlier version: the item waits for approval and the goal is cleared', async () => {
+  it('ends a goal left on a person item by an earlier version: the item passes and the goal is cleared', async () => {
     const built = build({ later: soon })
     const id = await started(built)
     built.sessions.setChecklist(id, { items: [{ id: 'a', title: 'Tests pass', check: 'none', state: 'passed' }, { id: 'b', title: 'Report ready', check: 'person' }] })
     const condition = 'Report ready - check: stop and ask the person to approve before going on'
     built.fake.hear({ signals: [{ kind: 'goal', goal: { condition, checks: 3 }, status: 'active' }] })
     built.fake.hear({ signals: [{ kind: 'ended', how: 'stopped' }] })
-    await vi.waitFor(() => expect(of(built.rows, id)?.checklist?.items[1]?.state).toBe('approval'))
+    await vi.waitFor(() => expect(of(built.rows, id)?.checklist?.items[1]?.state).toBe('passed'))
     await vi.waitFor(() => expect(built.fake.sent.at(-1)).toEqual({ text: '/goal clear' }))
   })
 
