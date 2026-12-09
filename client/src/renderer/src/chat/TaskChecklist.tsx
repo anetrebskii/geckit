@@ -97,7 +97,9 @@ export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onCle
   const latest = new Map(checklist.items.map((one) => [one.id, one.state]))
   const merged: readonly ChecklistItem[] = items.map((one) => {
     const mine = ticked.get(one.id)
-    const state = mine === undefined ? latest.get(one.id) ?? one.state : mine ? 'passed' : undefined
+    // An unchecked item has no state, even when the local copy was checked.
+    const saved = latest.has(one.id) ? latest.get(one.id) : one.state
+    const state = mine === undefined ? saved : mine ? 'passed' : undefined
     const { state: _state, ...rest } = one
     return state === undefined ? rest : { ...rest, state }
   })
