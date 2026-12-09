@@ -4574,12 +4574,23 @@ html.phone .request-foot .request-reply {
 
 /* The count on a parent's card opens the list of what it started, over the board. */
 .board-card-kids button {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  max-width: 100%;
   padding: 0;
+  text-align: left;
   font: inherit;
   color: inherit;
   background: none;
   border: 0;
   cursor: pointer;
+}
+
+.board-card-kids button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .board-card-kids button:hover {

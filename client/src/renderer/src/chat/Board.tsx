@@ -791,13 +791,14 @@ function Card({
         <div className="board-card-kids">
           <button
             type="button"
-            title="Show them"
+            title={`Show them: ${started}`}
             onClick={(event) => {
               event.stopPropagation()
               setKids(event.currentTarget.getBoundingClientRect())
             }}
           >
-            {started}
+            <Icon name="child" size={10} />
+            <span>{started}</span>
           </button>
         </div>
       )}

@@ -402,7 +402,10 @@ export function From({
   )
 }
 
-/** "Started 2 - 1 working, 1 in review": how the conversations one asked for stand, for its board card. */
+// What needs the person first, then what moves, then what rests.
+const STANDING = ['asking you', 'blocked', 'working', 'queued', 'in progress', 'to do', 'archived']
+
+/** "3/10 done · 1 asking you · 6 in progress": how the conversations one asked for stand, for its board card. */
 export function startedLine(sessions: readonly ChatSession[], id: string): string | undefined {
   const children = sessions.filter((one) => parentOf(one) === id)
   if (children.length === 0) return undefined
@@ -411,7 +414,8 @@ export function startedLine(sessions: readonly ChatSession[], id: string): strin
     const words = childSaid(child).words
     counts.set(words, (counts.get(words) ?? 0) + 1)
   }
-  return `Children ${String(children.length)} - ${[...counts].map(([words, count]) => `${String(count)} ${words}`).join(', ')}`
+  const rest = STANDING.flatMap((words) => ((count) => (count === undefined ? [] : [`${String(count)} ${words}`]))(counts.get(words)))
+  return [`${String(counts.get('done') ?? 0)}/${String(children.length)} done`, ...rest].join(' · ')
 }
 
 /** The list "Started 3" opens on the Mac, from the head or the board card: a row a conversation, pressed to open it. */
