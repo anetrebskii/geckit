@@ -33,6 +33,9 @@ export const WORKSPACE_PLACES: readonly PlaceItem[] = [
 
 const PLACE_IDS: readonly string[] = [...WORK_PLACES, ...PROMPT_PLACES, ...WORKSPACE_PLACES].map((one) => one.id).concat('settings')
 
+/** A place's name as the sidebar says it: "Quick chats". */
+export const placeName = (place: Place): string => [...WORK_PLACES, ...PROMPT_PLACES, ...WORKSPACE_PLACES].find((one) => one.id === place)?.name ?? 'Settings'
+
 /** Below this width the sidebar folds to its icons: the expanded sidebar (200), the list's sidebar at its default (264) and a conversation at its narrowest (420). */
 export const NAMES_FOLD = 884
 

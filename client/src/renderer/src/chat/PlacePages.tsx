@@ -306,7 +306,7 @@ export function PlacePage({
   }
   switch (place) {
     case 'manager':
-      return <ManagerPlace chat={chat} onSetUp={() => onTeam('manager')} onOpen={toTasks} />
+      return <ManagerPlace chat={chat} onSetUp={() => onTeam('manager')} onOpen={onOpenHere} />
     case 'questions':
       return <QuestionsPlace chat={chat} openId={openId} onAsk={onAsk} onOpen={onOpenHere} />
     case 'team':

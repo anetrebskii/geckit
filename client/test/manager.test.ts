@@ -2106,6 +2106,23 @@ describe('Manager session', () => {
     expect(changed.threads?.find((one) => one.id === 'main')?.model).toBe('library-model')
   })
 
+  it('keeps the name the person gave a thread over the title its channel sends, and gives the original back when cleared', async () => {
+    const f = await fixture(0)
+    const thread = f.manager.thread({ channel: 'telegram', place: 'Telegram', key: '7', title: 'Chat A' })
+    const titled = async (): Promise<Pick<ManagerThread, 'title' | 'named'> | undefined> => (await f.manager.view()).threads?.find((one) => one.id === thread)
+    expect(await titled()).toMatchObject({ title: 'Chat A' })
+    await f.manager.rename(thread, '  Launch   plan ')
+    expect(await titled()).toMatchObject({ title: 'Launch plan', named: true })
+    f.manager.thread({ channel: 'telegram', place: 'Telegram', key: '7', title: 'Chat B' })
+    expect(await titled()).toMatchObject({ title: 'Launch plan', named: true })
+    await f.manager.rename(thread, '')
+    expect(await titled()).toEqual(expect.objectContaining({ title: 'Chat B' }))
+    expect((await titled())?.named).toBeUndefined()
+    const main = (await f.manager.rename('main', 'Inbox')).threads?.find((one) => one.id === 'main')
+    expect(main).toMatchObject({ title: 'Inbox', named: true })
+    await expect(f.manager.rename('nowhere', 'X')).rejects.toThrow('does not exist')
+  })
+
   it('leaves no conversation behind when the assistant cannot start a new one, and the same message can be sent again', async () => {
     const plugin = library()
     const f = await fixture(0, { plugins: [plugin.provider] })

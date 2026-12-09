@@ -358,6 +358,7 @@ export function installGeckit(first: Link | undefined, boot: Boot, mac: string):
       pause: () => call('manager.pause'),
       stop: () => Promise.reject(new Error('Pair this phone again.')),
       setModel: () => Promise.reject(new Error('Pair this phone again.')),
+      rename: () => Promise.reject(new Error('Pair this phone again.')),
       resume: () => call('manager.resume'),
       retry: () => call('manager.retry'),
       history: (request) => call('manager.history', request),

@@ -407,6 +407,7 @@ export function application(runtime: CoreRuntime) {
     'manager:pause': (...args: Parameters<typeof manager.pause>) => manager.pause(...args),
     'manager:stop': (...args: Parameters<typeof manager.stop>) => manager.stop(...args),
     'manager:setModel': (...args: Parameters<typeof manager.setModel>) => manager.setModel(...args),
+    'manager:rename': (...args: Parameters<typeof manager.rename>) => manager.rename(...args),
     'manager:resume': (...args: Parameters<typeof manager.resume>) => manager.resume(...args),
     'manager:retry': (...args: Parameters<typeof manager.retry>) => manager.retry(...args),
     'manager:restart': (...args: Parameters<typeof manager.restart>) => manager.restart(...args),

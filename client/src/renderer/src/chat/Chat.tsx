@@ -19,7 +19,7 @@ import { movedOrder, ordered } from '../../../shared/order'
 import { CutOffDialog } from './CutOff'
 import { DeleteChats } from './DeleteChats'
 import { AppNav, PlacePage, useWidth } from './PlacePages'
-import { NAMES_FOLD, keptPlace, namesShown, togglesNames } from './places'
+import { NAMES_FOLD, keptPlace, namesShown, placeName, togglesNames } from './places'
 import type { Place } from './places'
 import { MANAGER_CHAT_EVENT } from './manager-chat-open'
 import { PhoneHome } from './PhoneHome'
@@ -930,8 +930,8 @@ export function Chat(): React.JSX.Element {
               <button
                 type="button"
                 className="icon-button no-drag"
-                title={raised ? 'Back to Questions (Esc)' : 'Back to the board (Esc)'}
-                aria-label={raised ? 'Back to Questions' : 'Back to the board'}
+                title={raised ? `Back to ${placeName(place)} (Esc)` : 'Back to the board (Esc)'}
+                aria-label={raised ? `Back to ${placeName(place)}` : 'Back to the board'}
                 onClick={() => chat.open({ kind: 'new' })}
               >
                 <Icon name="close" />

@@ -59,13 +59,14 @@ html:not(.framed) .app-nav:not(.over)::after {
 /* Every place's bar is the window's one row height, so its line meets the folded sidebar's. */
 .place-team .team-bar,
 .place-manager .manager-side-head,
+.place-manager .manager-work-head,
 .place-manager .manager-toolbar {
   box-sizing: border-box;
   block-size: 45px;
   padding-block: 0;
 }
 
-/* Two lines do not fit the 45 px bar, so the thread's name, where it is from and its tasks share one row, centred like the threads' bar beside it. */
+/* Two lines do not fit the 45 px bar, so the thread's name and where it is from share one row, centred like the threads' bar beside it. */
 html:not(.phone) .place-manager .manager-toolbar-title {
   flex-direction: row;
   gap: 10px;
@@ -79,11 +80,6 @@ html:not(.phone) .place-manager .manager-toolbar-title h3 {
 
 html:not(.phone) .place-manager .manager-toolbar-title p {
   flex: 0 1 auto;
-}
-
-html:not(.phone) .place-manager .manager-tasks {
-  block-size: 22px;
-  padding-block: 0;
 }
 
 html:not(.framed) .place-manager .manager-side-head {
@@ -595,6 +591,7 @@ html:not(.framed) .nav-toggle-hole {
 .place-team .team-bar,
 .place-dialog-host .shortcut-list-head,
 .place-manager .manager-toolbar,
+.place-manager .manager-work-head,
 .place-manager .manager-side-head {
   -webkit-app-region: drag;
 }

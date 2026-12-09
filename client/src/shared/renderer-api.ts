@@ -141,6 +141,7 @@ return {
     pause: (): Promise<ManagerView> => rendererTransport.invoke('manager:pause'),
     stop: (session: string): Promise<ManagerView> => rendererTransport.invoke('manager:stop', session),
     setModel: (thread: string, model: string): Promise<ManagerView> => rendererTransport.invoke('manager:setModel', thread, model),
+    rename: (thread: string, name: string): Promise<ManagerView> => rendererTransport.invoke('manager:rename', thread, name),
     resume: (): Promise<ManagerView> => rendererTransport.invoke('manager:resume'),
     retry: (): Promise<ManagerView> => rendererTransport.invoke('manager:retry'),
     restart: (): Promise<ManagerView> => rendererTransport.invoke('manager:restart'),

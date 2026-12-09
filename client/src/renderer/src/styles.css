@@ -9799,6 +9799,16 @@ html.phone .talk.over {
   white-space: nowrap;
 }
 
+/* Renaming on the phone: the title becomes a field of its size; under 16px iOS would zoom into it. */
+.phone-nav-title .manager-title-edit {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  margin: 0;
+  font-size: 17px;
+  text-align: center;
+}
+
 .phone-nav-title > span {
   display: block;
   overflow: hidden;
@@ -15596,6 +15606,49 @@ html.phone .phone-team-block .employee-section-head h3 {
   white-space: nowrap;
 }
 
+/* The thread's name reads as a title and is renamed in place: a quiet fill on hover, then a field at the same size and spot. */
+/* The heading steps back by the button's padding, so the name stays where it was and nothing is clipped. */
+.manager-toolbar-title h3.renamable {
+  display: flex;
+  margin-inline-start: -6px;
+}
+
+.manager-title-button {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  padding: 1px 6px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: text;
+}
+
+.manager-title-button:hover {
+  background: var(--bg-hover);
+}
+
+.manager-title-edit {
+  flex: 0 1 320px;
+  min-inline-size: 120px;
+  margin-inline-start: -7px;
+  padding: 1px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  -webkit-app-region: no-drag;
+}
+
 .manager-toolbar-actions {
   display: flex;
   flex: none;
@@ -15611,30 +15664,86 @@ html.phone .phone-team-block .employee-section-head h3 {
   background: var(--border);
 }
 
-.manager-tasks {
-  display: inline-flex;
+/* The open thread's tasks, on the right of its chat on the computer, as the threads are on its left: the same sunken column and row recipe. A task another one started sits under it, on a hairline down from its parent's dot. */
+.manager-work {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-inline-size: 200px;
+  max-inline-size: 480px;
+  min-block-size: 0;
+  border-inline-start: 1px solid var(--border);
+  background: var(--bg-sunken);
+}
+
+.manager-work-head {
+  display: flex;
   flex: none;
   align-items: center;
-  gap: 5px;
-  padding: 1px 8px;
-  border: 0;
+  gap: 8px;
+  block-size: 56px;
+  padding: 0 16px;
+  border-block-end: 1px solid var(--border);
+}
+
+.manager-work-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.manager-work-count {
+  min-inline-size: 18px;
+  padding: 1px 6px;
   border-radius: 999px;
   background: var(--fill);
   color: var(--text-dim);
-  font-size: 12px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
-.manager-tasks:hover,
-.manager-tasks[aria-expanded='true'] {
-  background: var(--bg-hover);
-  color: var(--text);
+.manager-work-list {
+  flex: 1;
+  min-block-size: 0;
+  padding: 8px;
+  overflow-y: auto;
 }
 
+.manager-work-list .manager-work-row {
+  position: relative;
+  min-inline-size: 0;
+}
+
+.manager-work-list .manager-work-row[data-nested]::before {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc((var(--depth) - 1) * 16px + 15px);
+  inline-size: 1px;
+  background: var(--border);
+  content: '';
+}
+
+.manager-work-list .manager-work-open {
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+
+.manager-work-list .manager-work-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.manager-work-list .manager-work-says {
+  font-size: 11px;
+}
+
+/* A task another one started is indented under it, in the panel and the phone's menu alike. */
 .manager-work-row {
   display: flex;
   align-items: center;
   gap: 4px;
+  padding-inline-start: calc(var(--depth, 0) * 16px);
 }
 
 .manager-work-row {
@@ -15649,8 +15758,8 @@ html.phone .phone-team-block .employee-section-head h3 {
   min-inline-size: 0;
 }
 
-.manager-work-open > .manager-thread-dot {
-  margin-block-start: 6px;
+.manager-work-open > .manager-work-state {
+  margin-block-start: 2px;
 }
 
 .manager-work-text {
@@ -15692,16 +15801,51 @@ html.phone .phone-team-block .employee-section-head h3 {
   font-size: 12px;
 }
 
+/* Only the phone has the button: on the computer a task is let go from its right-click menu. */
 .manager-work-stop {
   flex: none;
-  opacity: 0;
 }
 
-.manager-work-row:hover .manager-work-stop,
-.manager-work-row:has(:focus-visible) .manager-work-stop,
-.manager-work-stop.is-leaving,
-html.phone .manager-work-stop {
-  opacity: 1;
+.manager-work-row.is-leaving {
+  opacity: 0.5;
+  transition: opacity var(--quick) var(--ease);
+}
+
+/* How the task stands, in the icons and colours its request row uses. */
+.manager-work-state {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-faint);
+}
+
+.manager-work-state.said-working {
+  color: var(--accent);
+}
+
+.manager-work-state.said-asks {
+  color: var(--warning-text);
+}
+
+.manager-work-state.said-done {
+  color: var(--done-solid);
+}
+
+/* The checklist's ticked items of all, as the phone's rows count them. */
+.manager-work-checklist {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--text-dim);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+}
+
+/* A finished checklist drops the fill: the green on the grey would fall under 4.5:1 in the light theme. */
+.manager-work-checklist.met {
+  background: none;
+  color: var(--success-text);
 }
 
 .manager-work-error {
@@ -17144,7 +17288,9 @@ html.phone .task-checklist-phone .checklist-tick { margin-left: 4px; }
 .panel-grip { position: relative; z-index: 2; flex: none; width: 6px; margin: 0 -3px; cursor: col-resize; -webkit-app-region: no-drag; }
 .panel-grip::after { position: absolute; top: 0; bottom: 0; left: 2px; width: 2px; content: ''; transition: background-color var(--quick) var(--ease); }
 .panel-grip:hover::after { background: var(--accent); transition-delay: 200ms; }
-.panel-grip.on::after { background: var(--accent); }
+.panel-grip.on::after,
+.panel-grip:focus-visible::after { background: var(--accent); }
+.panel-grip:focus-visible { outline: none; }
 .talk-main.sizing, .talk-main.sizing * { cursor: col-resize; user-select: none; }
 .phone-row-tag.asks { color: var(--warning-text); background: var(--warning-bg); font-weight: 600; }
 
