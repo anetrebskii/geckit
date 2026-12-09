@@ -172,14 +172,18 @@ Environment=HOME=/home/geckit
 Environment=PATH=/home/geckit/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=/usr/bin/node /opt/geckit/service/service.js --data /var/lib/geckit
 UMask=0077
-Restart=no
+Restart=on-failure
+RestartSec=10
+OOMPolicy=continue
 TimeoutStopSec=60
 
 [Install]
 WantedBy=multi-user.target
 ```
 
-Enable with `sudo systemctl enable --now geckit`; inspect with `journalctl -u geckit`. Automatic crash recovery is deliberately not configured because stale ownership requires operator inspection. A clean `systemctl restart geckit` releases ownership normally. The template has not been installed or tested on a Linux VM in this task.
+Enable with `sudo systemctl enable --now geckit`; inspect with `journalctl -u geckit`. A clean `systemctl restart geckit` releases ownership normally. After a crash, `Restart=on-failure` starts it again and the new process takes over the stale `service-owner.json` and sockets once the recorded PID has exited. When that PID belongs to another process, for example after a reboot, the start refuses with "already running for this data directory": confirm no GeckIt process runs, remove `service-owner.json`, the sockets and `operator-token` in the data directory, then `systemctl reset-failed geckit` and start it. `OOMPolicy=continue` keeps the service running when the kernel kills one session's process; the default `stop` would end every channel and conversation with it.
+
+Conversations run builds and tests inside the service's cgroup. Size the machine for that work, add swap where the host has none, lower `workingAtOnce` to what memory allows (6 is too many for 8 GB with builds), and alert someone when the unit fails. The `configure-remote-geckit` skill's installation reference has the commands. The template has not been installed or tested on a Linux VM in this task.
 
 ## Verification
 
