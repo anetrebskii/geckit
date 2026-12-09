@@ -856,7 +856,7 @@ interface KeptTask {
 /** What Start will do about the checklist, said under the form. */
 const checklistHint = (goal: string, checklist: TaskChecklist, assistant: string): string => {
   if (goal === '') return `No checklist: it stops when ${assistant} is done`
-  return checklist.items.filter((one) => one.title.trim() !== '').length === 1 ? `${assistant} keeps working until this holds, then the card shows Goal reached` : `${assistant} works through these in order, then the card shows Goal reached`
+  return checklist.items.filter((one) => one.title.trim() !== '').length === 1 ? `${assistant} keeps working until this holds, then the card moves to Done` : `${assistant} works through these in order, then the card moves to Done`
 }
 
 /** A checklist in one line, for the phone's cell. */

@@ -15,7 +15,7 @@ import { letGo, taken } from '../lineup'
 import { LINK_KIND_NAMES, LINK_KINDS, START_LINK_KINDS, noteLinks, relinked, withLinked } from '../../shared/task-links'
 import type { KeptLinks, LinkKind, LinkRule, RefusedLink, StartLinksAnswered, TaskLink } from '../../shared/task-links'
 import type { ChecklistEdit, ChecklistItem, TaskChecklist } from '../../shared/checklists'
-import { awaitingApproval, checklistMet, currentItem, isPersonGoal, nextCondition, personTurn, taskChecklist } from '../../shared/checklists'
+import { awaitingApproval, checklistDone, checklistMet, currentItem, isPersonGoal, nextCondition, personTurn, taskChecklist } from '../../shared/checklists'
 import { importedNote } from '../session-migration'
 import type { Standing } from '../lineup'
 
@@ -924,8 +924,8 @@ export class Sessions {
   }
 
   /**
-   * A goal held, so the card says so and stays where it is: what is finished is the person's to decide. Given up
-   * on, it is for the person to unblock. A mark made by hand is left as it is - it says what they decided.
+   * A goal held, so the card says so; the last item of a checklist ticked, it goes to Done. A goal of its own leaves
+   * the card where it is. Given up on, it is for the person to unblock. A mark made by hand is left as it is.
    */
   #goalEnded(id: string, ended: 'met' | 'blocked', condition: string): void {
     if (ended === 'met') {
@@ -934,8 +934,14 @@ export class Sessions {
       this.#note(id, { goalMet: condition, ...(ticked === undefined ? {} : { checklist: ticked }) })
       const waiting = ticked === undefined ? undefined : currentItem(ticked)
       if (waiting?.state === 'approval') this.#askApproval(id, waiting.title)
+      if (ticked !== undefined && checklistDone(ticked)) this.#goalsMet(id)
       if (checklist !== undefined) (this.#deps.later ?? after)(() => this.#advance(id), pause())
     } else if (this.#deps.notes.all()[id]?.status === undefined) this.#note(id, { status: 'blocked' })
+  }
+
+  /** Every item of a task's checklist passed: it is finished, so it goes to Done, unless a mark already says where it stands. */
+  #goalsMet(id: string): void {
+    if (this.#deps.notes.all()[id]?.status === undefined) this.mark(id, 'done')
   }
 
   /** A person's item is reached: like a question, it waits on them, so they are told wherever they are. */
@@ -997,7 +1003,9 @@ export class Sessions {
     const checklist = note?.checklist
     const now = checklist === undefined ? undefined : currentItem(checklist)
     if (checklist === undefined || now === undefined || now.check !== 'person' || now.state !== undefined || note?.personItem !== now.id) return
-    this.#note(id, { personItem: undefined, checklist: { ...checklist, items: checklist.items.map((one) => (one.id === now.id ? { ...one, state: 'passed' as const } : one)) } })
+    const passed: TaskChecklist = { ...checklist, items: checklist.items.map((one) => (one.id === now.id ? { ...one, state: 'passed' as const } : one)) }
+    this.#note(id, { personItem: undefined, checklist: passed })
+    if (checklistDone(passed)) this.#goalsMet(id)
     const live = this.#live.get(id)
     if (live !== undefined) live.checklistPending = true
     this.#changed()
@@ -1018,6 +1026,7 @@ export class Sessions {
     const kept = taskChecklist(checklist)
     const before = this.#deps.notes.all()[id]?.checklist
     this.#note(id, { checklist: kept.items.length === 0 ? undefined : kept })
+    if (kept.items.length > 0 && checklistDone(kept) && (before === undefined || !checklistDone(before))) this.#goalsMet(id)
     if (before !== undefined && currentItem(before)?.state === 'approval' && (kept.items.length === 0 || currentItem(kept)?.state !== 'approval')) this.#deps.notify({ session: id, title: '', subtitle: '', body: '', asks: false })
     this.#changed()
     // The checklist saves as it is edited, so the goal follows only once the edits stop.

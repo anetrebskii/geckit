@@ -1272,6 +1272,17 @@ describe('a task checklist', () => {
     await vi.waitFor(() => expect(built.fake.sent.at(-1)).toEqual({ text: '/goal Page loads' }))
   })
 
+  it('moves the card to Done only once every item is passed', async () => {
+    const built = build({ later: soon })
+    const id = await started(built)
+    built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
+    const items = [{ id: 'a', title: 'Page loads', check: 'none' }, { id: 'b', title: 'Tests pass', check: 'none' }] as const
+    built.sessions.setChecklist(id, { items: [{ ...items[0], state: 'passed' }, items[1]] })
+    expect(of(built.rows, id)?.status).toBeUndefined()
+    built.sessions.setChecklist(id, { items: items.map((one) => ({ ...one, state: 'passed' as const })) })
+    expect(of(built.rows, id)?.status).toBe('done')
+  })
+
   it('starts the latest edit of an idle Codex checklist immediately when requested', async () => {
     const id = 'codex:checklist-start-now'
     const objective = 'Development build is published'
