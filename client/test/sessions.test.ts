@@ -16,7 +16,7 @@ import type { SessionNotice, SessionsDeps } from '../src/main/sessions'
 import type { BackgroundTask, ChatSession, ClaudeAccount, SessionItem, SessionItems, SessionMode, SessionProvider } from '../src/shared/api'
 import { letsGo } from '../src/shared/api'
 import { providerChange } from '../src/main/provider-changes'
-import { VPN_IP_UNAVAILABLE_ERROR } from '../src/shared/vpn-ip'
+import { VPN_IP_UNAVAILABLE_ERROR, vpnIpMismatchError } from '../src/shared/vpn-ip'
 
 vi.mock('../src/main/sessions/account', () => ({
   claudeAccount: async (): Promise<ClaudeAccount> => ({ here: true, signedIn: true, plan: 'Max' }),
@@ -4192,6 +4192,30 @@ describe('public IP dispatch guard', () => {
 describe('periodic active-session VPN protection', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => { vi.clearAllTimers(); vi.useRealTimers() })
+
+  it('keeps active work and its queue through a lookup outage, then stops on a verified mismatch', async () => {
+    let error: string | undefined
+    const built = build({
+      vpnMonitor: () => 'approved',
+      beforeSend: async () => { if (error !== undefined) throw new Error(error) },
+    })
+    const id = await started(built)
+    await built.sessions.send({ session: id, root: ROOT, mode: 'manual', text: 'follow-up' })
+
+    error = VPN_IP_UNAVAILABLE_ERROR
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(built.fake.stopped).toBe(0)
+    expect(of(built.rows, id)?.state).toBe('working')
+    expect(of(built.rows, id)?.heldSend).toBeUndefined()
+    expect(of(built.rows, id)?.queued?.map((one) => one.text)).toEqual(['follow-up'])
+
+    error = vpnIpMismatchError('8.8.8.8')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(built.fake.stopped).toBe(1)
+    expect(of(built.rows, id)?.heldSend).toBe(true)
+    expect(of(built.rows, id)?.queued?.map((one) => one.text)).toEqual(['follow-up'])
+    built.sessions.dispose()
+  })
 
   it('ignores replaced driver emissions after manual recovery', async () => {
     let policy: string | undefined = undefined

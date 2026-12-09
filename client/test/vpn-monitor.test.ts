@@ -73,16 +73,20 @@ describe('active session VPN monitor', () => {
     monitor.dispose()
   })
 
-  it('fails closed on an unavailable checker and bounds an unresolved check', async () => {
-    let active = true
-    const failed = vi.fn<(explanation: string) => void>(() => { active = false; monitor.refresh() })
-    const check = vi.fn(() => new Promise<void>(() => undefined))
-    const monitor = new VpnSessionMonitor({ beforeSend: check, vpnMonitor: () => 'approved', active: () => active, failed })
+  it('bounds an unresolved check and detects a mismatch on the next poll', async () => {
+    const mismatch = vpnIpMismatchError('8.8.8.8')
+    const failed = vi.fn<(explanation: string) => void>()
+    const check = vi.fn<() => Promise<void>>()
+      .mockImplementationOnce(() => new Promise<void>(() => undefined))
+      .mockRejectedValueOnce(new Error(mismatch))
+    const monitor = new VpnSessionMonitor({ beforeSend: check, vpnMonitor: () => 'approved', active: () => true, failed })
     monitor.refresh()
-    await vi.advanceTimersByTimeAsync(10_000)
-    expect(failed).toHaveBeenCalledWith(VPN_IP_UNAVAILABLE_ERROR)
-    await vi.advanceTimersByTimeAsync(30_000)
+    await vi.advanceTimersByTimeAsync(9_999)
     expect(check).toHaveBeenCalledTimes(1)
+    expect(failed).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(2)
+    expect(check).toHaveBeenCalledTimes(2)
+    expect(failed).toHaveBeenCalledExactlyOnceWith(mismatch)
     monitor.dispose()
   })
 

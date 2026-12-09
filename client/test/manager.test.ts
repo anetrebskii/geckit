@@ -1367,7 +1367,8 @@ describe('Manager automatic recovery', () => {
     expect(f.sent.some((one) => one.text.includes('Never deliver after cancellation'))).toBe(false)
   })
 
-  it.each([VPN_IP_UNAVAILABLE_ERROR, vpnIpMismatchError('8.8.8.8')])('reconciles an active turn paused by the VPN monitor without replaying the original input (%s)', async (guardError) => {
+  it('reconciles an active turn paused for a verified IP mismatch without replaying the original input', async () => {
+    const guardError = vpnIpMismatchError('8.8.8.8')
     let unavailable = false
     let policy: string | undefined
     const f = await fixture(0, { vpnMonitor: () => policy, beforeSend: () => { if (unavailable) throw new Error(guardError) } })
