@@ -27,6 +27,8 @@ export function checklistLabel(checklist: TaskChecklist): string {
   return now?.state === 'approval' ? `${count} · Approve: ${now.title}` : `${count} · ${now?.title ?? ''}`
 }
 
+const fromList = (checklist: TaskChecklist): readonly ChecklistItem[] => (checklist.items.length === 0 ? [newItem()] : checklist.items)
+
 const plain = (list: readonly ChecklistItem[]): string => JSON.stringify(list.filter((one) => one.title.trim() !== '').map(({ state: _state, ...one }) => ({ ...one, title: one.title.trim() })))
 
 /** How long an edit rests before it is saved: a pause in typing, not each key. */
@@ -36,7 +38,7 @@ export function canStartChecklistGoal(session: ChatSession): boolean {
   return (session.state === 'idle' || session.state === 'unread') && session.prepared !== true && session.goal === undefined && session.personItem === undefined && session.heldSend !== true && !session.queued?.length
 }
 
-/** The task's checklist, ticked as goals are met and edited by the person. Every change saves itself; ticks that land meanwhile are kept, and an edit made elsewhere shows when nothing here is waiting to save. */
+/** The task's checklist, ticked as goals are met and edited by the person. Every change saves itself; ticks that land meanwhile are kept, and an edit made elsewhere shows when nothing here is waiting to save and the caret is not in an item. */
 /** What saving a task's items as a checklist needs: the settings it goes into, and the task's title and folder for its name and place. */
 export interface SaveAs {
   readonly settings: Settings
@@ -63,7 +65,7 @@ export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onCle
   /** Drawn under the checklist in the panel. */
   readonly below?: React.ReactNode
 }): React.JSX.Element {
-  const [items, setItems] = useState<readonly ChecklistItem[]>(() => (checklist.items.length === 0 ? [newItem()] : checklist.items))
+  const [items, setItems] = useState<readonly ChecklistItem[]>(() => fromList(checklist))
   const [ticked, setTicked] = useState<ReadonlyMap<string, boolean>>(new Map())
   const [waiting, setWaiting] = useState(false)
   const [seen, setSeen] = useState(checklist)
@@ -72,12 +74,14 @@ export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onCle
   const [clearing, setClearing] = useState(false)
   const [saving, setSaving] = useState(false)
   const typing = useRef(false)
+  const [inItem, setInItem] = useState(false)
   const held = useRef(false)
   const addButton = useRef<HTMLButtonElement>(null)
   if (seen !== checklist) {
     setSeen(checklist)
     setTicked((was) => (was.size === 0 ? was : new Map([...was].filter(([id, passed]) => (checklist.items.find((one) => one.id === id)?.state === 'passed') !== passed))))
-    if (!waiting && plain(items) !== plain(checklist.items)) setItems(checklist.items.length === 0 ? [newItem()] : checklist.items)
+    // While the caret is in an item, a list sent before the last save would take that row away under it; it is read on leaving instead.
+    if (!waiting && !inItem && plain(items) !== plain(checklist.items)) setItems(fromList(checklist))
   }
   useEffect(() => {
     if (ON_PHONE || panel) return
@@ -121,8 +125,12 @@ export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onCle
   const typed = (event: React.FocusEvent): void => {
     if (!field(event.target) || (field(event.relatedTarget) && event.currentTarget.contains(event.relatedTarget as Node))) return
     typing.current = false
+    setInItem(false)
     const { draft: next, ready: some, waiting: unsaved } = pending.current
-    if (!unsaved && !held.current) return
+    if (!unsaved && !held.current) {
+      if (plain(items) !== plain(checklist.items)) setItems(fromList(checklist))
+      return
+    }
     held.current = false
     setWaiting(false)
     if (some) onSave(next, false)
@@ -144,7 +152,7 @@ export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onCle
   }
   const body = (
     <>
-      <div className="task-checklist-items" onFocus={(event) => { if (field(event.target)) typing.current = true }} onBlur={typed}>
+      <div className="task-checklist-items" onFocus={(event) => { if (!field(event.target)) return; typing.current = true; setInItem(true) }} onBlur={typed}>
         <ChecklistItems
           items={merged}
           current={now?.id}
