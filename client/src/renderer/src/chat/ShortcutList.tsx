@@ -10,11 +10,13 @@ import { saveShortcut } from '../../../shared/shortcut-save'
 import { useShortcutRuns } from './ShortcutDestinations'
 import { Icon } from '../ui/Icon'
 import { Picker } from '../ui/Menu'
-import { projectLabel } from './project'
+import { projectLabel, tint } from './project'
 import { FIRST_CRON, NEW_LABEL, PromptEditor } from './PromptEditor'
 import type { ShortcutChat } from './PromptEditor'
 import { assigneeSearch, PromptRow, WhoMark } from './PromptRow'
 import { ScheduledCalendar } from './ScheduledCalendar'
+import { keepDraft, keptDrafts } from './prompt-drafts'
+import { projectColor } from '../../../shared/project-color'
 import './scheduled.css'
 
 export type { Repeats, ShortcutChat } from './PromptEditor'
@@ -49,6 +51,12 @@ function countBy(list: readonly Shortcut[], key: (one: Shortcut) => string): Rea
   const counts = new Map<string, number>()
   for (const one of list) counts.set(key(one), (counts.get(key(one)) ?? 0) + 1)
   return counts
+}
+
+function byFolder(list: readonly Shortcut[]): Map<string, Shortcut[]> {
+  const groups = new Map<string, Shortcut[]>()
+  for (const one of list) groups.set(one.root, [...groups.get(one.root) ?? [], one])
+  return groups
 }
 
 /** The prompts of one kind, in the order the page lists them. */
@@ -118,6 +126,7 @@ export function ShortcutList({
   const [runningId, setRunningId] = useState<string>()
   const [deleted, setDeleted] = useState<Shortcut>()
   const [later, setLater] = useState<{ readonly id: string; readonly at: number }>()
+  const [, redraw] = useState(0)
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const tick = setInterval(() => setNow(Date.now()), 20_000)
@@ -125,7 +134,7 @@ export function ShortcutList({
   }, [])
   useEffect(() => {
     if (deleted === undefined) return
-    const timer = setTimeout(() => { window.geckit.shortcuts.remove(deleted.id); setDeleted(undefined) }, UNDO_FOR)
+    const timer = setTimeout(() => { window.geckit.shortcuts.remove(deleted.id); keepDraft(deleted.id, undefined); setDeleted(undefined) }, UNDO_FOR)
     return () => clearTimeout(timer)
   }, [deleted])
   const flushing = useRef<Shortcut | undefined>(undefined)
@@ -189,34 +198,61 @@ export function ShortcutList({
     <div className="undo-row" role="status">{`Deleted ${deleted.name}.`}<button type="button" onClick={() => setDeleted(undefined)}>Undo</button></div>
   )
 
-  const rows = (
-    <div className="shortcut-rows">
-      {found.map((one) => (
-        <PromptRow
-          key={one.id}
-          chat={chat}
-          prompt={one}
-          now={now}
-          run={lastRuns.get(one.id)}
-          running={busy(chat, one.lastSession)}
-          starting={runningId === one.id}
-          archived={employeeOf(one)?.archived === true}
-          hit={false}
-          rowRef={(node) => { if (node === null) rowButtons.current.delete(one.id); else rowButtons.current.set(one.id, node) }}
-          onEdit={() => edit(one)}
-          onRun={() => run(one)}
-          onOpen={(session) => { chat.goTo(session); onClose() }}
-          onDuplicate={() => setEditing(duplicateDraft(one, Date.now(), zone))}
-          onDelete={() => remove(one)}
-          onPostpone={(at) => { void window.geckit.shortcuts.postpone(one.id, at).catch(() => setRunError('Pick a time from now on.')) }}
-          onRunLater={(at) => {
-            void saveShortcut(window.geckit.shortcuts, chat.settings, { ...runLaterDraft(one, Date.now(), zone), at }).then(() => setLater({ id: one.id, at })).catch(() => setRunError('Pick a time from now on.'))
-          }}
-          note={later?.id === one.id ? <div className="row-note" role="status">{`Scheduled for ${scheduledLead(later.at, now, zone)}.`}{onShowScheduled === undefined ? null : <button type="button" onClick={onShowScheduled}>Show</button>}</div> : undefined}
-        />
-      ))}
-      {undoRow}
+  const drafts = keptDrafts()
+  const rowOf = (one: Shortcut, folderShown: boolean): React.JSX.Element => (
+    <PromptRow
+      key={one.id}
+      chat={chat}
+      prompt={one}
+      now={now}
+      run={lastRuns.get(one.id)}
+      running={busy(chat, one.lastSession)}
+      starting={runningId === one.id}
+      archived={employeeOf(one)?.archived === true}
+      hit={false}
+      drafted={drafts[one.id] !== undefined}
+      folderShown={folderShown}
+      rowRef={(node) => { if (node === null) rowButtons.current.delete(one.id); else rowButtons.current.set(one.id, node) }}
+      onEdit={() => edit(one)}
+      onRun={() => run(one)}
+      onOpen={(session) => { chat.goTo(session); onClose() }}
+      onDuplicate={() => setEditing(duplicateDraft(one, Date.now(), zone))}
+      onDelete={() => remove(one)}
+      onPostpone={(at) => { void window.geckit.shortcuts.postpone(one.id, at).catch(() => setRunError('Pick a time from now on.')) }}
+      onRunLater={(at) => {
+        void saveShortcut(window.geckit.shortcuts, chat.settings, { ...runLaterDraft(one, Date.now(), zone), at }).then(() => setLater({ id: one.id, at })).catch(() => setRunError('Pick a time from now on.'))
+      }}
+      note={later?.id === one.id ? <div className="row-note" role="status">{`Scheduled for ${scheduledLead(later.at, now, zone)}.`}{onShowScheduled === undefined ? null : <button type="button" onClick={onShowScheduled}>Show</button>}</div> : undefined}
+    />
+  )
+  // Repeating and Shortcuts read by folder; Scheduled keeps its time order.
+  const grouped = kind !== 'scheduled' && folderFilter === '' && new Set(found.map((one) => one.root)).size > 1
+  const groups: readonly (readonly [string, readonly Shortcut[]])[] = grouped
+    ? [...byFolder(found)].sort(([a], [b]) => projectLabel(a).localeCompare(projectLabel(b)))
+    : [['', found]]
+  const newDraft = canAdd && query === '' ? drafts[`new:${kind}`] : undefined
+  const draftRow = newDraft === undefined ? null : (
+    <div className="shortcut-rows draft-rows">
+      <div className="undo-row" role="status">
+        <span className="shortcut-chip draft">Draft</span>
+        <span className="draft-name">{newDraft.draft.name.trim() || newDraft.draft.prompt.trim().split('\n')[0] || `Untitled ${NEW_LABEL[kind].toLowerCase().replace('new ', '')}`}</span>
+        <span className="spacer" />
+        <button type="button" onClick={() => setEditing(blank())}>Continue</button>
+        <button type="button" className="draft-discard" onClick={() => { keepDraft(`new:${kind}`, undefined); redraw((was) => was + 1) }}>Discard</button>
+      </div>
     </div>
+  )
+  const rows = (
+    <>
+      {draftRow}
+      {groups.map(([root, list]) => (
+        <section key={root} className="shortcut-folder" aria-label={grouped ? projectLabel(root) : undefined}>
+          {grouped ? <h3 className="shortcut-group"><span className="tinted" style={tint(projectColor(root, chat.settings))}>{projectLabel(root)}</span><span className="employee-count">{list.length}</span></h3> : null}
+          <div className="shortcut-rows">{list.map((one) => rowOf(one, !grouped))}</div>
+        </section>
+      ))}
+      {undoRow === null ? null : <div className="shortcut-rows">{undoRow}</div>}
+    </>
   )
 
   const [emptyTitle, emptyLine] = EMPTY[kind]

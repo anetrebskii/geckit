@@ -119,6 +119,8 @@ export function PromptRow({
   starting,
   archived,
   hit,
+  drafted = false,
+  folderShown = true,
   note,
   onEdit,
   onRun,
@@ -137,6 +139,10 @@ export function PromptRow({
   readonly starting: boolean
   readonly archived: boolean
   readonly hit: boolean
+  /** Has an unsaved draft. */
+  readonly drafted?: boolean
+  /** False under a folder heading, which already names it. */
+  readonly folderShown?: boolean
   readonly note?: React.ReactNode
   readonly onEdit: () => void
   readonly onRun: () => void
@@ -196,14 +202,15 @@ export function PromptRow({
           </span>
         ) : null}
         <WhoMark chat={chat} prompt={prompt} size={32} />
-        <button type="button" className="shortcut-text" title="Edit" ref={rowRef} onClick={onEdit}>
+        <button type="button" className="shortcut-text" title={prompt.prompt} ref={rowRef} onClick={onEdit}>
           <span className="shortcut-title-line">
             <span className="shortcut-name">{prompt.name}</span>
+            {drafted ? <span className="shortcut-chip draft" title="Has changes not saved yet. Runs use the saved version.">Unsaved changes</span> : null}
           </span>
           <span className="shortcut-when">
             {problem ? <span className="trouble">{problemLine(prompt)}</span> : <>
               <span className="who">{who.name}</span>
-              {folder}
+              {folderShown ? folder : null}
               {model === undefined ? null : <span>{model}</span>}
               {available ? null : <span className="trouble">Assistant unavailable</span>}
               {kind === 'scheduled' && prompt.postponedFrom !== undefined ? <span className="moved">{`Postponed from ${scheduledLead(prompt.postponedFrom, now, zone)}`}</span> : null}
@@ -211,7 +218,6 @@ export function PromptRow({
               {prompt.destination === undefined ? null : <span className="shortcut-to" title={`Result goes to ${destinationFull(prompt.destination)}`}>{`to ${destinationSummary(prompt.destination).replace(/ · (?:.* \/ )?/, ' ')}`}</span>}
             </>}
           </span>
-          <span className="shortcut-prompt">{prompt.prompt}</span>
           {delivery === '' ? null : <span className={`shortcut-status${deliveryProblem ? ' problem' : ''}`}>{delivery}</span>}
         </button>
         <span className="shortcut-actions">
