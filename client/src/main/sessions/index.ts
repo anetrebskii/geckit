@@ -3010,7 +3010,8 @@ export class Sessions {
     }
     live.messages += 1
     live.goalStatus = undefined
-    if (this.#deps.notes.all()[live.id]?.status !== undefined) this.mark(live.id, undefined)
+    // Clearing a goal is no new work, so a Done task stays Done.
+    if (this.#deps.notes.all()[live.id]?.status !== undefined && goalSent(message.text) !== '') this.mark(live.id, undefined)
     // Written by the person, it is theirs again to be sent; a message waits behind the ones already queued, and for a slot.
     if (!go) live.parked = false
     if (busy || held) {
@@ -3865,6 +3866,14 @@ export class Sessions {
     this.#deps.notes.set(id, status === undefined ? { ...note, ...(cut === undefined ? {} : { cut }) } : { ...note, status }, attribution)
     this.#changed()
     if (status === undefined && checklistStopped(was)) this.#advance(id, true)
+    if (checklistStopped(status) && !checklistStopped(was)) this.#stopGoal(id)
+  }
+
+  /** A task closed as Done or Archived works toward nothing: its goal is cleared, and sent again if it goes back into progress. */
+  #stopGoal(id: string): void {
+    const live = this.#live.get(id)
+    if (live?.goal !== undefined) void this.send({ session: id, root: live.root, mode: live.mode, text: '/goal clear', ...(live.chosen === undefined ? {} : { model: live.chosen }) }, true).catch(() => undefined)
+    else if (this.#deps.notes.all()[id]?.goal !== undefined) this.#note(id, { goal: undefined })
   }
 
   /** The conversations whose turn was running when GeckIt last closed, newest first. */

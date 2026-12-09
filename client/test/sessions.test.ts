@@ -1367,6 +1367,20 @@ describe('a task checklist', () => {
     } finally { built.sessions.dispose() }
   })
 
+  it.each(['done', 'archived'] as const)('clears the goal when a task is moved to %s, and keeps it there', async (status) => {
+    const built = build({ later: soon, disk: { list: async () => [], read: async () => undefined, has: async () => false, goal: async () => ({ goal: { condition: 'Page loads', checks: 0 } }) } })
+    try {
+      const id = await started(built)
+      built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
+      await built.sessions.send({ session: id, root: ROOT, mode: 'manual', text: '/goal Page loads' })
+      built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
+      await settled()
+      built.sessions.mark(id, status)
+      await vi.waitFor(() => expect(built.fake.sent.at(-1)?.text).toBe('/goal clear'))
+      expect(of(built.rows, id)?.status).toBe(status)
+    } finally { built.sessions.dispose() }
+  })
+
   it('uses the latest settled edit when the working turn finishes', async () => {
     const built = build({ later: soon })
     try {
