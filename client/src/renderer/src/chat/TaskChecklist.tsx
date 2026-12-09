@@ -18,11 +18,12 @@ export function shownChecklist(checklist: TaskChecklist | undefined, goal: strin
 }
 
 /** What the composer's control says about a task's checklist. */
-export function checklistLabel(checklist: TaskChecklist): string {
+export function checklistLabel(checklist: TaskChecklist, stopped = false): string {
   const { passed, all } = checklistProgress(checklist)
   if (all === 0) return 'Checklist'
   const count = `${String(passed)}/${String(all)}`
   if (checklistDone(checklist)) return `${count} · Done`
+  if (stopped) return `${count} · ${String(all - passed)} skipped`
   const now = currentItem(checklist)
   return now?.state === 'approval' ? `${count} · Approve: ${now.title}` : `${count} · ${now?.title ?? ''}`
 }
@@ -47,7 +48,7 @@ export interface SaveAs {
   readonly root: string | undefined
 }
 
-export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onClear, onClose, panel = false, canStart = false, saveAs, above, below }: {
+export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onClear, onClose, panel = false, canStart = false, stopped = false, saveAs, above, below }: {
   readonly checklist: TaskChecklist
   /** The conversation's goal now, so the item it was set from stands out. */
   readonly goal?: string | undefined
@@ -59,6 +60,8 @@ export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onCle
   /** Beside the conversation on the desktop, shown and hidden from the header. */
   readonly panel?: boolean
   readonly canStart?: boolean
+  /** Done or Archived: no next goal is set, and the items not passed are skipped. */
+  readonly stopped?: boolean
   readonly saveAs?: SaveAs | undefined
   /** What the panel shows over the checklist: the task's tags. */
   readonly above?: React.ReactNode
@@ -156,6 +159,7 @@ export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onCle
         <ChecklistItems
           items={merged}
           current={now?.id}
+          skipped={stopped}
           active={now !== undefined && (now.check === 'person' ? now.state === undefined && personItem === now.id : goal !== undefined && itemCondition(now) === goal.trim())}
           focus={focus}
           onChange={edit}
@@ -170,7 +174,7 @@ export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onCle
           <Icon name="plus" size={11} />
           Add an item
         </button>
-        {canStart && now?.check !== 'person' && nextCondition(draft) !== undefined ? (
+        {canStart && !stopped && now?.check !== 'person' && nextCondition(draft) !== undefined ? (
           <button type="button" className="primary" onClick={() => {
             held.current = false
             setWaiting(false)
@@ -180,7 +184,7 @@ export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onCle
         ) : null}
       </div>
       <ChecklistNotes checklist={draft} />
-      <p className="checklist-hint task-checklist-hint">Changes save as you make them. Each item becomes the goal in turn; when its goal is met, GeckIt ticks it and sets the next.</p>
+      <p className="checklist-hint task-checklist-hint">{stopped && !checklistDone(draft) ? 'This task is closed, so the items not passed are skipped. Move it back to In progress to work through them.' : 'Changes save as you make them. Each item becomes the goal in turn; when its goal is met, GeckIt ticks it and sets the next.'}</p>
     </>
   )
   const { passed, all } = checklistProgress(draft)
@@ -203,7 +207,7 @@ export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onCle
       <header className="task-checklist-panel-head">
         <div className="task-checklist-panel-title">
           <h3>{title}</h3>
-          {all === 0 ? null : <span>{checklistDone(draft) ? 'All done' : `${String(passed)} of ${String(all)} done`}</span>}
+          {all === 0 ? null : <span>{checklistDone(draft) ? 'All done' : `${String(passed)} of ${String(all)} done${stopped ? `, ${String(all - passed)} skipped` : ''}`}</span>}
         </div>
         {checklist.items.length === 0 && !canSaveAs ? null : (
           <button type="button" className="icon-button" aria-label="Checklist actions" aria-haspopup="menu" title="More" onClick={(event) => setMore(event.currentTarget.getBoundingClientRect())}>
@@ -239,7 +243,7 @@ export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onCle
   if (ON_PHONE) return (
     <FullSheet title={title} saved onClose={onClose}>
       <div className="task-checklist-phone">
-        {all === 0 ? null : <div className="phone-head">{checklistDone(draft) ? 'All done' : `${String(passed)} of ${String(all)} done`}</div>}
+        {all === 0 ? null : <div className="phone-head">{checklistDone(draft) ? 'All done' : `${String(passed)} of ${String(all)} done${stopped ? `, ${String(all - passed)} skipped` : ''}`}</div>}
         {body}
         {checklist.items.length === 0 && !canSaveAs ? null : (
           <div className="phone-group">

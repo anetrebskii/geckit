@@ -15,7 +15,7 @@ import { letGo, taken } from '../lineup'
 import { LINK_KIND_NAMES, LINK_KINDS, START_LINK_KINDS, noteLinks, relinked, withLinked } from '../../shared/task-links'
 import type { KeptLinks, LinkKind, LinkRule, RefusedLink, StartLinksAnswered, TaskLink } from '../../shared/task-links'
 import type { ChecklistEdit, ChecklistItem, TaskChecklist } from '../../shared/checklists'
-import { awaitingApproval, checklistDone, checklistMet, currentItem, isPersonGoal, nextCondition, personTurn, taskChecklist } from '../../shared/checklists'
+import { awaitingApproval, checklistDone, checklistMet, checklistStopped, currentItem, isPersonGoal, nextCondition, personTurn, taskChecklist } from '../../shared/checklists'
 import { importedNote } from '../session-migration'
 import type { Standing } from '../lineup'
 
@@ -953,10 +953,10 @@ export class Sessions {
   }
 
   /** A checklist moves on by itself: once a conversation rests, the next item not passed becomes its goal. */
-  #advance(id: string): void {
+  #advance(id: string, again = false): void {
     const note = this.#deps.notes.all()[id]
     const checklist = note?.checklist
-    if (checklist === undefined || note?.prepared !== undefined || this.#settling.has(id) || this.#settingChecklistGoal.has(id)) return
+    if (checklist === undefined || checklistStopped(note?.status) || note?.prepared !== undefined || this.#settling.has(id) || this.#settingChecklistGoal.has(id)) return
     const live = this.#live.get(id)
     if (live !== undefined && (live.state === 'working' || live.state === 'asks' || live.queued.length > 0)) {
       live.checklistPending = true
@@ -965,11 +965,12 @@ export class Sessions {
     if (live !== undefined) live.checklistPending = false
     const now = currentItem(checklist)
     if (now?.check === 'person') {
-      if (now.state === undefined && note?.personItem !== now.id) void this.#sendPerson(id, now).catch(() => undefined)
+      if (now.state === undefined && (again || note?.personItem !== now.id)) void this.#sendPerson(id, now).catch(() => undefined)
       return
     }
     const next = nextCondition(checklist)
-    if (next === undefined || (live?.goal ?? note?.goal)?.condition === next && note?.goalMet !== next) return
+    // Back from Done or Archived (`again`), the goal left set is sent once more, so the work starts again.
+    if (next === undefined || !again && (live?.goal ?? note?.goal)?.condition === next && note?.goalMet !== next) return
     this.#settingChecklistGoal.add(id)
     void this.#sendGoal(id, next).catch(() => undefined).finally(() => {
       this.#settingChecklistGoal.delete(id)
@@ -3859,10 +3860,11 @@ export class Sessions {
   /** Marked in review, blocked or done; nothing takes the mark off. */
   mark(id: string, status: SessionStatus | undefined, attribution?: StatusAttribution): void {
     if (status !== undefined && !SESSION_STATUSES.some((one) => one.status === status)) throw new Error('Invalid task status.')
-    const { status: _was, cut, ...note } = this.#deps.notes.all()[id] ?? {}
+    const { status: was, cut, ...note } = this.#deps.notes.all()[id] ?? {}
     // Marked, it is dealt with, and no longer waits to be continued; put back into progress, it still does.
     this.#deps.notes.set(id, status === undefined ? { ...note, ...(cut === undefined ? {} : { cut }) } : { ...note, status }, attribution)
     this.#changed()
+    if (status === undefined && checklistStopped(was)) this.#advance(id, true)
   }
 
   /** The conversations whose turn was running when GeckIt last closed, newest first. */

@@ -24,7 +24,7 @@ import { KeptRecording, PhoneDictationStatus, useDictation } from './MessageCont
 import { ChecklistField } from './ChecklistField'
 import { checklistLabel } from './TaskChecklist'
 import type { TaskChecklist } from '../../../shared/checklists'
-import { checklistDone, checklistGoal, copyChecklist, defaultChecklist, newItem } from '../../../shared/checklists'
+import { checklistDone, checklistGoal, checklistStopped, copyChecklist, defaultChecklist, newItem } from '../../../shared/checklists'
 import { PhoneProject } from './PhoneProject'
 import { PhoneRecord } from './PhoneRecord'
 import { Preview } from './Preview'
@@ -772,9 +772,9 @@ function Card({
         />
       )}
       {session.checklist !== undefined && session.checklist.items.length > 0 ? (
-        <div className={`board-card-goal${checklistDone(session.checklist) ? ' met' : ''}`} title={session.checklist.items.map((one, at) => `${one.state === 'passed' ? '✓' : String(at + 1)} ${one.title}`).join('\n')}>
+        <div className={`board-card-goal${checklistDone(session.checklist) ? ' met' : ''}`} title={session.checklist.items.map((one, at) => `${one.state === 'passed' ? '✓' : String(at + 1)} ${one.title}${one.state !== 'passed' && checklistStopped(session.status) ? ' (skipped)' : ''}`).join('\n')}>
           <Icon name={checklistDone(session.checklist) ? 'done' : 'goal'} size={10} />
-          <span>{checklistLabel(session.checklist)}</span>
+          <span>{checklistLabel(session.checklist, checklistStopped(session.status))}</span>
         </div>
       ) : goal === undefined ? null : (
         <div className={`board-card-goal${goalMet(session) ? ' met' : ''}`} title={goalMet(session) ? `Goal reached: ${goal}` : goal}>

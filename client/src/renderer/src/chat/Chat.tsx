@@ -2,6 +2,7 @@ import { canStartChecklistGoal, shownChecklist, TaskChecklistEditor } from './Ta
 import { Servers } from '../remote/Servers'
 import { readSignIn } from '../../../shared/live-view'
 import type { SignInLink } from '../../../shared/live-view'
+import { checklistStopped } from '../../../shared/checklists'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { DEFAULT_SETTINGS, homeOf, inProgress, providerOf, SESSION_STATUSES, shownProjects } from '../../../shared/api'
@@ -1046,6 +1047,7 @@ export function Chat(): React.JSX.Element {
               key={chat.session.id}
               panel
               canStart={canStartChecklistGoal(chat.session)}
+              stopped={checklistStopped(chat.session.status)}
               checklist={shownChecklist(chat.session.checklist, chat.session.goal?.condition, chat.session.goalMet)}
               goal={chat.session.goal?.state === undefined ? chat.session.goal?.condition : undefined}
               personItem={chat.session.personItem}

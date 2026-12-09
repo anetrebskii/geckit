@@ -17,7 +17,7 @@ const CHECK_HINT: Readonly<Record<ChecklistCheck, string>> = {
 }
 
 /** The items of a checklist, edited in place: Enter adds the next, Backspace on an empty one removes it, Alt+Up and Alt+Down move it. */
-export function ChecklistItems({ items, onChange, disabled = false, focus, current, active = false, onTick }: {
+export function ChecklistItems({ items, onChange, disabled = false, focus, current, active = false, skipped = false, onTick }: {
   readonly items: readonly ChecklistItem[]
   readonly onChange: (items: readonly ChecklistItem[]) => void
   readonly disabled?: boolean
@@ -27,6 +27,8 @@ export function ChecklistItems({ items, onChange, disabled = false, focus, curre
   readonly current?: string | undefined
   /** The current item is the conversation's goal right now, not only the next one up. */
   readonly active?: boolean
+  /** The task is closed: items not passed are skipped, and none is the goal or next. */
+  readonly skipped?: boolean
   readonly onTick?: ((id: string, passed: boolean) => void) | undefined
 }): React.JSX.Element {
   const [open, setOpen] = useState<string | undefined>()
@@ -70,10 +72,11 @@ export function ChecklistItems({ items, onChange, disabled = false, focus, curre
         const detailsId = `checklist-details-${item.id}`
         // Reminders shows only an info button on a row; the check it names is read in the details.
         const bare = ON_PHONE || (item.check === 'none' && (item.description ?? '').trim() === '')
+        const skip = skipped && onTick !== undefined && item.state !== 'passed' && item.title.trim() !== ''
         return (
           <li
             key={item.id}
-            className={`checklist-item${expanded ? ' open' : ''}${item.state === 'passed' ? ' passed' : ''}${current === item.id ? (active ? ' current goal' : ' current') : ''}${dragged === at ? ' dragged' : ''}${over === at && dragged !== undefined && dragged !== at ? (dragged < at ? ' drop-after' : ' drop-before') : ''}`}
+            className={`checklist-item${expanded ? ' open' : ''}${item.state === 'passed' ? ' passed' : ''}${skip ? ' skipped' : current === item.id ? (active ? ' current goal' : ' current') : ''}${dragged === at ? ' dragged' : ''}${over === at && dragged !== undefined && dragged !== at ? (dragged < at ? ' drop-after' : ' drop-before') : ''}`}
             onDragOver={(event) => {
               if (dragged === undefined) return
               event.preventDefault()
@@ -138,7 +141,7 @@ export function ChecklistItems({ items, onChange, disabled = false, focus, curre
                   }
                 }}
               />
-              {item.state === 'approval' && onTick !== undefined ? (
+              {skip ? <span className="checklist-now checklist-skipped">Skipped</span> : item.state === 'approval' && onTick !== undefined ? (
                 <button type="button" className="checklist-approve" disabled={disabled} onClick={() => onTick(item.id, true)}>
                   Approve
                 </button>

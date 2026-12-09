@@ -13,7 +13,7 @@ import { Icon } from '../ui/Icon'
 import { Menu, Picker } from '../ui/Menu'
 import { Sheet } from '../ui/Sheet'
 import { canStartChecklistGoal, checklistLabel, shownChecklist, TaskChecklistEditor } from './TaskChecklist'
-import { awaitingApproval, currentItem } from '../../../shared/checklists'
+import { awaitingApproval, checklistStopped, currentItem } from '../../../shared/checklists'
 import { MOD } from '../ui/Shortcuts'
 import { hostOf, isRemote } from '../../../shared/hosts'
 import { Chrome } from './Chrome'
@@ -430,6 +430,7 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
       {chat.session !== undefined && editingGoal === chat.session.id ? (
         <TaskChecklistEditor
           canStart={!cannot && canStartChecklistGoal(chat.session)}
+          stopped={checklistStopped(chat.session.status)}
           checklist={taskList}
           goal={goalState === undefined ? goal?.condition : undefined}
           personItem={chat.session.personItem}
@@ -938,11 +939,11 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
             <button
               type="button"
               className={`${goalPicker}${currentItem(taskList)?.state === 'approval' ? ' approval' : ''}`}
-              title={goal === undefined ? checklistLabel(taskList) : goalState === undefined ? `Now: ${goal.condition.replace(/[.\s]+$/, '')}. ${checked}` : `${goalState}: ${goal.condition}`}
+              title={goal === undefined ? checklistLabel(taskList, checklistStopped(chat.session?.status)) : goalState === undefined ? `Now: ${goal.condition.replace(/[.\s]+$/, '')}. ${checked}` : `${goalState}: ${goal.condition}`}
               aria-expanded={onChecklist === undefined ? undefined : checklistShown} onClick={() => { if (onChecklist !== undefined) onChecklist(); else setEditingGoal(chat.session?.id) }}
             >
               {goalState !== undefined ? <span className="goal-state">{goalState}</span> : goal === undefined ? null : <span className="remote-dot" />}
-              <span className="goal-text">{goalState === undefined ? '' : '· '}{checklistLabel(taskList)}</span>
+              <span className="goal-text">{goalState === undefined ? '' : '· '}{checklistLabel(taskList, checklistStopped(chat.session?.status))}</span>
               <Icon name="down" size={11} />
             </button>
           )}

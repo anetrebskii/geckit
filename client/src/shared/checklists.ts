@@ -220,6 +220,9 @@ export const awaitingApproval = (checklist: TaskChecklist | undefined): Checklis
   return now?.state === 'approval' ? now : undefined
 }
 
+/** Done and Archived end a task's checklist: no next goal is set, and the items it did not reach show as skipped until it goes back to In progress. */
+export const checklistStopped = (status: string | undefined): boolean => status === 'done' || status === 'archived'
+
 export const checklistDone = (checklist: TaskChecklist): boolean => filled(checklist.items).length > 0 && currentItem(checklist) === undefined && nextCondition(checklist) === undefined
 
 /** How far a task is: passed items of all. */

@@ -1351,6 +1351,22 @@ describe('a task checklist', () => {
     } finally { built.sessions.dispose() }
   })
 
+  it.each(['done', 'archived'] as const)('sets no next goal while a task is %s, and starts it again back in progress', async (status) => {
+    const built = build({ later: soon })
+    try {
+      const id = await started(built)
+      built.sessions.setChecklist(id, { items: [{ id: 'a', title: 'Page loads', check: 'none' }] })
+      await settled()
+      built.sessions.mark(id, status)
+      built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
+      await settled()
+      expect(built.fake.sent.some((one) => one.text.startsWith('/goal'))).toBe(false)
+
+      built.sessions.mark(id, undefined)
+      await vi.waitFor(() => expect(built.fake.sent.at(-1)?.text).toBe('/goal Page loads'))
+    } finally { built.sessions.dispose() }
+  })
+
   it('uses the latest settled edit when the working turn finishes', async () => {
     const built = build({ later: soon })
     try {
