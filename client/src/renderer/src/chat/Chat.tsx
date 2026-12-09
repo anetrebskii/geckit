@@ -987,6 +987,7 @@ export function Chat(): React.JSX.Element {
                 onBackground={chat.toBackground}
                 onContinue={proceed}
                 onRetry={chat.retry}
+                vpnStartAll={chat.session?.vpnHeld === true && chat.vpnHeld > 1 ? { count: chat.vpnHeld, go: chat.startVpnHeld } : undefined}
                 checkingIp={chat.checkingIp}
                 retrying={chat.retrying}
                 queued={chat.session?.queued}

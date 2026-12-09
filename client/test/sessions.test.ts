@@ -3808,6 +3808,30 @@ describe('public IP dispatch guard', () => {
     expect(built.fake.sent.at(-1)?.before?.join('\n')).toContain('changes')
   })
 
+  it('holds VPN-blocked conversations under one notice and puts them back in line with Start all', async () => {
+    let allowed = true
+    const waits: (() => void)[] = []
+    const built = build({ limit: () => 1, later: (run) => { waits.push(run); return () => undefined }, beforeSend: async () => { if (!allowed) throw new Error(VPN_IP_UNAVAILABLE_ERROR) } })
+    const id = await started(built)
+    await built.sessions.send({ session: id, root: ROOT, mode: 'manual', text: 'next' })
+    allowed = false
+    built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
+    built.sessions.carryOn(id)
+    await vi.waitFor(() => expect(of(built.rows, id)?.heldSend).toBe(true))
+    expect(built.notes.filter((one) => one.session === id && one.title.startsWith('Not sent'))).toEqual([])
+    expect(of(built.rows, id)?.vpnHeld).toBe(true)
+    await expect(built.sessions.retryVpn()).rejects.toThrow(VPN_IP_UNAVAILABLE_ERROR)
+    expect(of(built.rows, id)?.heldSend).toBe(true)
+    allowed = true
+    const sent = built.fake.sent.length
+    expect(await built.sessions.retryVpn()).toBe(1)
+    expect(of(built.rows, id)?.vpnHeld).toBeUndefined()
+    expect(of(built.rows, id)?.heldSend).toBeUndefined()
+    expect(built.fake.sent.length).toBe(sent)
+    waits.splice(0).forEach((run) => run())
+    await vi.waitFor(() => expect(built.fake.sent.at(-1)?.text).toBe('next'))
+  })
+
   it('returns an explained remote-control refusal and preserves retry', async () => {
     let allowed = true
     const built = build({ beforeSend: async () => { if (!allowed) throw new Error('Not sent: VPN required.') } })

@@ -345,6 +345,7 @@ export function application(runtime: CoreRuntime) {
     'chat:links': (...args: Parameters<Sessions['links']>) => sessions.links(...args),
     'chat:steer': (...args: Parameters<Sessions['steer']>) => sessions.steer(...args),
     'chat:retry': (...args: Parameters<Sessions['retry']>) => sessions.retry(...args),
+    'chat:retryVpn': () => sessions.retryVpn(),
     'chat:send': async (message: SessionMessage) => sessions.send(await followUp(message, exportDeps())),
     'chat:answer': (...args: Parameters<Sessions['answer']>) => sessions.answer(...args),
     'chat:answerRequest': (...args: Parameters<Sessions['answerRequest']>) => sessions.answerRequest(...args),

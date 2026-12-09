@@ -304,6 +304,8 @@ return {
     /** Conversations in one project, or in every one offered, with a message holding every word. Nothing asked readies the index. */
     search: (asked: string, root?: string): Promise<ChatFound[]> => rendererTransport.invoke('chat:search', asked, root),
     retry: (id: string): Promise<string | undefined> => rendererTransport.invoke('chat:retry', id),
+    /** Tries again every conversation the VPN IP check paused; how many went. */
+    retryVpn: (): Promise<number> => rendererTransport.invoke('chat:retryVpn'),
     send: (message: SessionMessage): Promise<string> => rendererTransport.invoke('chat:send', message),
     /** A command typed after `!`, run in the project; says which conversation it is in. */
     shell: (command: ShellCommand): Promise<string> => rendererTransport.invoke('chat:shell', command),

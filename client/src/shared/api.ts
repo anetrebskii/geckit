@@ -480,6 +480,8 @@ export interface ChatSession {
   readonly queued?: readonly QueuedMessage[]
   readonly checkingIp?: true
   readonly heldSend?: true
+  /** Paused by the VPN IP check, so the VPN notice's Start all puts it back in line. */
+  readonly vpnHeld?: true
   readonly canInject?: true
   readonly canStopTasks?: true
   readonly injecting?: QueuedMessage['id']

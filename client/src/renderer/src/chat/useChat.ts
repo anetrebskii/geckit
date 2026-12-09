@@ -139,6 +139,9 @@ export interface Chat {
   readonly checkingIp: boolean
   readonly retrying: boolean
   readonly retry: () => void
+  /** Conversations the VPN IP check paused, and Start all for them through the queue. */
+  readonly vpnHeld: number
+  readonly startVpnHeld: () => void
   /** Said when something was pasted that cannot be sent. */
   readonly trouble: string
   /** A file dropped on a conversation on a host is still being copied there: the message waits for its path. */
@@ -933,6 +936,8 @@ export function useChat(): Chat {
     [open, setDraft],
   )
 
+  const vpnHeld = useMemo(() => sessions.filter((one) => one.vpnHeld === true).length, [sessions])
+  const startVpnHeld = useCallback(() => { setTrouble(''); void window.geckit.chat.retryVpn().catch((error: Error) => setTrouble(error.message)) }, [])
   const retrying = useRef(new Set<string>())
   const [retryingSessions, setRetryingSessions] = useState<ReadonlySet<string>>(new Set())
   const retry = useCallback(() => {
@@ -1242,6 +1247,8 @@ export function useChat(): Chat {
     show,
     goTo,
     dismiss,
+    vpnHeld,
+    startVpnHeld,
     startNew,
     setDraft,
     addFiles,

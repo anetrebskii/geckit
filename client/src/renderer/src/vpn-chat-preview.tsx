@@ -78,7 +78,7 @@ function Preview(): React.JSX.Element {
     }, 1500)
   }
   const chat: Chat = {
-    employees: [], employeesById: new Map(), tagsOf: () => [],
+    employees: [], employeesById: new Map(), tagsOf: () => [], vpnHeld: scenario === 'paused' ? 3 : 0, startVpnHeld: () => undefined,
     settings: { ...DEFAULT_SETTINGS, phrases: [], chatView: 'list', vpnIpCheck: true, vpnAllowedIps: ['8.8.8.8'] }, hosts: [], prompts: [], lineup: { working: scenario === 'queued-retry' ? 1 : 0, limit: 6 }, full: false, change: noop,
     root: session.root, scope: session.root, sessions: [session], listed: true, listLoading: false, listProblem: undefined, listStatus: [], everyone: [session], questions: [], waiting: [], notices: [], shown: { kind: 'session', id: session.id }, session,
     items, itemsFor: session.id, loadingTranscript: false, earlier: 0, showEarlier: () => Promise.resolve(), loadSteps: noop, draft, pictures, trouble: '', checkingIp, retrying, retry, uploading: false,

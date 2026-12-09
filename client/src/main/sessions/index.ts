@@ -1539,6 +1539,7 @@ export class Sessions {
         ...(live?.driver?.control === undefined ? {} : { canStopTasks: true as const }),
         ...(live?.checkingIp === true ? { checkingIp: true as const } : {}),
         ...(live?.heldOperation === undefined ? {} : { heldSend: true as const }),
+        ...(this.#vpnHeldNote(id, note) ? { vpnHeld: true as const } : {}),
         ...(live?.injecting === undefined ? {} : { injecting: live.injecting }),
         ...(live !== undefined && this.#waiting(live) ? { waits: true } : {}),
         ...(live?.driver === undefined ? {} : { held: true as const }),
@@ -2550,7 +2551,8 @@ export class Sessions {
     this.#note(live.id, { heldOperation: operation, guardError: text, guardItems: [...live.items.values()].filter((one) => one.id === item.id || (one.kind === 'mine' && one.unsent === true)), vpnPaused: live.vpnPaused ? true : undefined, vpnGoalPaused: live.vpnGoalPaused ? true : undefined, here: true, ...(live.begun ? {} : { unborn: live.root, title: live.title, mode: live.mode }) })
     this.#tellItems({ id: live.id, items: [item] })
     this.#changed()
-    this.#tell(live, live.vpnPaused ? 'Paused by VPN IP check' : 'Not sent', text, false)
+    // One VPN notice stands for all of them, drawn from the rows.
+    if (!retryableVpnIpError(text)) this.#tell(live, 'Not sent', text, false)
   }
 
   async #check(live?: Live, attempt?: GuardAttempt): Promise<void> {
@@ -2631,6 +2633,44 @@ export class Sessions {
     const delivery = this.#beginDelivery(id, 'retry')
     try { return await this.#retry(id, undefined, delivery) }
     catch (error) { this.#finishDelivery(delivery, id, 'failed', { reason: error instanceof Error ? error.message : String(error) }); throw error }
+  }
+
+  /** Conversations the VPN IP check holds that Start all can put back in line, read from their notes so a restart keeps them: a message or a continue. */
+  #vpnHeld(): string[] {
+    return Object.entries(this.#deps.notes.all()).filter(([id, note]) => this.#vpnHeldNote(id, note)).map(([id]) => id)
+  }
+
+  #vpnHeldNote(id: string, note: SessionNote | undefined): boolean {
+    const operation = note?.heldOperation
+    return note !== undefined && note.hidden !== true && note.status !== 'done' && note.status !== 'archived' && !this.isManager(id) && retryableVpnIpError(note.guardError) && (operation?.kind === 'continue' || (operation?.kind === 'message' && operation.delegateFrom === undefined))
+  }
+
+  /** Start all, from the VPN notice: the IP is checked once, then each held conversation waits for a slot like any queued message. */
+  async retryVpn(): Promise<number> {
+    if (this.#vpnHeld().length === 0) return 0
+    await this.#deps.beforeSend?.()
+    const held = this.#vpnHeld().flatMap((id) => { const live = this.#live.get(id) ?? this.#adopt(id); return live === undefined ? [] : [live] })
+    for (const live of held) {
+      const operation = live.heldOperation
+      if (live.vpnGoalPause !== undefined) await live.vpnGoalPause
+      if (live.driver !== undefined && live.state !== 'working' && live.state !== 'asks') {
+        clearTimeout(live.stopping)
+        live.stopping = undefined
+        const driver = live.driver
+        live.driver = undefined
+        this.#expireAsks(live)
+        live.closing = driver.end().catch(() => undefined).finally(() => { live.closing = undefined })
+        await live.closing
+      }
+      if (operation === undefined || live.heldOperation !== operation) continue
+      const message: SessionMessage = operation.kind === 'message' ? operation.message : { session: live.id, root: live.root, mode: live.mode, text: 'continue', ...(live.chosen === undefined ? {} : { model: live.chosen }), ...(live.reasoning === undefined ? {} : { reasoning: live.reasoning }) }
+      const queued = operation.kind === 'message' ? operation.queued : undefined
+      this.#clearGuard(live)
+      live.parked = false
+      if (queued === undefined || !live.queued.some((one) => one.id === queued)) this.#queue(live, [{ id: `queued:${randomUUID()}`, message, at: this.#now() }, ...live.queued])
+    }
+    this.again()
+    return held.length
   }
 
   async retryManager(id: string, reconciliation: string): Promise<boolean> {

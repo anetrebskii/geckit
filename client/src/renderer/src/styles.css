@@ -3759,6 +3759,13 @@ html.phone .find-bar .icon-button {
   margin-bottom: 1px;
 }
 
+/* Try again, and Start all when the VPN IP check paused others too: separate buttons, not one joined bar. */
+.turn.retry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .turn.step + .turn:not(.step) {
   margin-top: 12px;
 }

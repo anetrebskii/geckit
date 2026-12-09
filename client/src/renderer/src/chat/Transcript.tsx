@@ -553,6 +553,7 @@ export const Transcript = memo(function Transcript({
   onBackground,
   onContinue,
   onRetry,
+  vpnStartAll,
   checkingIp = false,
   retrying = false,
   queued,
@@ -584,6 +585,8 @@ export const Transcript = memo(function Transcript({
   /** Sends "continue", offered under a Stop that is the last thing said. */
   readonly onContinue: () => void
   readonly onRetry: () => void
+  /** Start all, beside Try again, when the VPN IP check paused this conversation and others. */
+  readonly vpnStartAll?: { readonly count: number; readonly go: () => void } | undefined
   readonly checkingIp?: boolean
   readonly retrying?: boolean
   readonly queued?: ChatSession['queued']
@@ -1051,8 +1054,9 @@ export const Transcript = memo(function Transcript({
         })}
 
         {!readOnly && !manager && retryable ? (
-          <div className="turn">
+          <div className="turn retry-actions">
             <button type="button" className="quiet retry" disabled={retrying} onClick={onRetry}>Try again</button>
+            {vpnStartAll === undefined ? null : <button type="button" className="quiet retry" disabled={retrying} onClick={vpnStartAll.go}>Start all {vpnStartAll.count} paused</button>}
           </div>
         ) : null}
 
