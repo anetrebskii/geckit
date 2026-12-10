@@ -269,11 +269,36 @@ function showHeld(): void {
   if (id !== undefined) installed?.show(id)
 }
 
-// Pressed: the conversation it is about, on the Mac it came from.
+// A conversation a notification opened on a paired computer, taken by that computer's workspace once it is open; kept across the reload that switches computers.
+const SHOW_ON = 'geckit-show-on'
+const takeShow = (server: string): string | undefined => {
+  const held = ((): { server?: unknown; session?: unknown } | null => {
+    try { return JSON.parse(localStorage.getItem(SHOW_ON) ?? 'null') as { server?: unknown; session?: unknown } | null } catch { return null }
+  })()
+  if (held?.server !== server || typeof held.session !== 'string') return undefined
+  localStorage.removeItem(SHOW_ON)
+  return held.session
+}
+;(window as { geckitTakeShow?: typeof takeShow }).geckitTakeShow = takeShow
+
+// Pressed: the conversation it is about, on the computer it came from.
 void PushNotifications.addListener('pushNotificationActionPerformed', ({ notification }) => {
   const { room, session } = notification.data as { room?: unknown; session?: unknown }
   if (typeof session !== 'string') return
   void (async () => {
+    const servers = await savedServers().catch(() => [])
+    const serverRooms = await Promise.all(servers.map((one) => roomOf(one.key)))
+    const to = servers[serverRooms.indexOf(typeof room === 'string' ? room : '')]?.server.id
+    if (to !== undefined) {
+      localStorage.setItem(SHOW_ON, JSON.stringify({ server: to, session }))
+      localStorage.setItem(LAST, to)
+      if (openServer === to) {
+        // An open workspace not yet mounted takes it itself when it is.
+        const phone = (document.querySelector('iframe')?.contentWindow as { geckitPhone?: PhoneCalls } | null | undefined)?.geckitPhone
+        if (phone?.show !== undefined) phone.show(takeShow(to) ?? session)
+      } else if (serverMounted) void serverView('', true)
+      return
+    }
     const macs = keptMacs()
     const rooms = await Promise.all(macs.map((mac) => roomOf(readPairing(mac.link)?.key ?? '')))
     const from = macs[rooms.indexOf(typeof room === 'string' ? room : '')]
