@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/anetrebskii/geckit/broker/clean"
 	"github.com/anetrebskii/geckit/broker/proxy"
 	"github.com/anetrebskii/geckit/broker/secrets"
 	"github.com/anetrebskii/geckit/broker/sshagent"
@@ -54,7 +55,14 @@ func Run(ctx context.Context, m *secrets.Manager, req Request, emit Emit) (int, 
 	if len(req.Argv) == 0 {
 		return -1, &secrets.Refusal{Code: "unknown", Say: "Nothing to run."}
 	}
+	c, release, err := m.Cleaner()
+	if err != nil {
+		return -1, err
+	}
+	defer release()
 	s := &session{m: m, req: req, leases: map[string]*secrets.Lease{}, hosts: map[string]bool{}}
+	success := false
+	defer func() { s.done(success) }()
 	env := os.Environ()
 	var httpNames, sshNames []string
 	add := func(name string) error {
@@ -95,7 +103,6 @@ func Run(ctx context.Context, m *secrets.Manager, req Request, emit Emit) (int, 
 		case "command":
 			l, err := s.acquire(name, "command", req.Argv[0])
 			if err != nil {
-				s.done(false)
 				return -1, err
 			}
 			env = append(env, k+"="+string(l.Value.Bytes()))
@@ -110,7 +117,6 @@ func Run(ctx context.Context, m *secrets.Manager, req Request, emit Emit) (int, 
 	}
 	for _, name := range httpNames {
 		if _, err := s.acquire(name, "http", ""); err != nil {
-			s.done(false)
 			return -1, err
 		}
 	}
@@ -118,7 +124,6 @@ func Run(ctx context.Context, m *secrets.Manager, req Request, emit Emit) (int, 
 	for _, name := range sshNames {
 		l, err := s.acquire(name, "ssh", "")
 		if err != nil {
-			s.done(false)
 			return -1, err
 		}
 		keys = append(keys, l.Value.Bytes())
@@ -126,7 +131,6 @@ func Run(ctx context.Context, m *secrets.Manager, req Request, emit Emit) (int, 
 	if len(httpNames) > 0 {
 		p, err := proxy.Start(s.resolve)
 		if err != nil {
-			s.done(false)
 			return -1, err
 		}
 		defer p.Close()
@@ -141,14 +145,16 @@ func Run(ctx context.Context, m *secrets.Manager, req Request, emit Emit) (int, 
 	if len(keys) > 0 {
 		a, err := sshagent.Start(keys)
 		if err != nil {
-			s.done(false)
 			return -1, err
 		}
 		defer a.Close()
 		env = append(env, "SSH_AUTH_SOCK="+a.Sock())
 	}
-	code, err := execute(ctx, m, req, env, emit)
-	s.done(err == nil && code == 0)
+	if err := m.CheckCleaner(c); err != nil {
+		return -1, err
+	}
+	code, err := execute(ctx, c, req, env, emit)
+	success = err == nil && code == 0
 	return code, err
 }
 
@@ -160,10 +166,18 @@ func (s *session) resolve(name, host string) ([]byte, error) {
 	if !secrets.MatchPlace("http", l.Places, host) {
 		return nil, errors.New(name + " is not allowed for " + host)
 	}
-	return append([]byte(nil), l.Value.Bytes()...), nil
+	l.Value.RLock()
+	defer l.Value.RUnlock()
+	value := l.Value.Bytes()
+	if len(value) == 0 {
+		return nil, errors.New("the secret is no longer available")
+	}
+	return append([]byte(nil), value...), nil
 }
 
-func execute(ctx context.Context, m *secrets.Manager, req Request, env []string, emit Emit) (int, error) {
+func execute(ctx context.Context, c *clean.Cleaner, req Request, env []string, emit Emit) (int, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	cmd := exec.CommandContext(ctx, req.Argv[0], req.Argv[1:]...)
 	cmd.Dir, cmd.Env = req.Cwd, env
 	stdout, err := cmd.StdoutPipe()
@@ -177,9 +191,30 @@ func execute(ctx context.Context, m *secrets.Manager, req Request, env []string,
 	if err := cmd.Start(); err != nil {
 		return -1, &secrets.Refusal{Code: "unknown", Say: fmt.Sprintf("Could not start %s.", req.Argv[0])}
 	}
-	c := m.Cleaner()
+	stopClosing := context.AfterFunc(ctx, func() {
+		// Descendants can keep inherited output handles open after the command dies.
+		_ = stdout.Close()
+		_ = stderr.Close()
+	})
+	defer stopClosing()
 	var mu sync.Mutex
 	var wg sync.WaitGroup
+	var redactionErr error
+	send := func(stream string, out []byte, err error) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if err != nil {
+			redactionErr = err
+			cancel()
+		}
+		if redactionErr != nil {
+			return false
+		}
+		if len(out) > 0 {
+			emit(stream, out)
+		}
+		return true
+	}
 	pump := func(r io.Reader, stream string) {
 		defer wg.Done()
 		st := c.Stream()
@@ -187,27 +222,29 @@ func execute(ctx context.Context, m *secrets.Manager, req Request, env []string,
 		for {
 			n, err := r.Read(buf)
 			if n > 0 {
-				if out := st.Write(buf[:n]); len(out) > 0 {
-					mu.Lock()
-					emit(stream, out)
-					mu.Unlock()
+				out, cleanErr := st.Write(buf[:n])
+				if !send(stream, out, cleanErr) {
+					return
 				}
 			}
 			if err != nil {
 				break
 			}
 		}
-		if out := st.Flush(); len(out) > 0 {
-			mu.Lock()
-			emit(stream, out)
-			mu.Unlock()
-		}
+		out, err := st.Flush()
+		send(stream, out, err)
 	}
 	wg.Add(2)
 	go pump(stdout, "out")
 	go pump(stderr, "err")
 	wg.Wait()
 	err = cmd.Wait()
+	if redactionErr != nil {
+		return -1, redactionErr
+	}
+	if ctx.Err() != nil {
+		return -1, ctx.Err()
+	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		return exit.ExitCode(), nil

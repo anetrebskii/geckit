@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import type { SecretKind, SecretLifetime, SecretMetadata, SecretUse } from '../shared/secrets'
 
 export const BROKER_PROTOCOL = 1
+const RUN_IDLE_TIMEOUT_MS = 120_000
 
 export type { SecretKind, SecretLifetime, SecretMetadata, SecretUse } from '../shared/secrets'
 
@@ -91,7 +92,7 @@ export function brokerOps(endpoint: () => BrokerEndpoint): BrokerOps & { run(req
     fill: (request) => call('fill', request),
     clean: (request) => call('clean', request),
     status: () => call('status'),
-    run: (request, onChunk) => brokerCall(endpoint(), 'run', request, onChunk, 0) as Promise<{ exit: number }>,
+    run: (request, onChunk) => brokerCall(endpoint(), 'run', request, onChunk, RUN_IDLE_TIMEOUT_MS) as Promise<{ exit: number }>,
   }
 }
 

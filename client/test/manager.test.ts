@@ -1,4 +1,5 @@
 import { ShortcutRuns } from '../src/main/shortcut-runs'
+import { noteLinks } from '../src/shared/task-links'
 import { restoreTelegramManager } from '../src/main/channels/telegram-record'
 import type { ChannelFileReceipt, ChannelFileSender } from '../src/main/channels/channel-files'
 import { Employees } from '../src/main/employees'
@@ -216,7 +217,7 @@ describe('Manager exact-session deletion', () => {
 
   it.each(['false', 'throw'] as const)('returns an explicit unconfirmed receipt and keeps favorites/subscriptions: %s', async (failure) => {
     const remove = vi.fn<NonNullable<NonNullable<SessionsDeps['disk']>['delete']>>(async () => { if (failure === 'throw') throw new Error('Offline'); return false })
-    const f = await fixture(0, { disk: { list: async () => [], read: async () => undefined, has: async () => false, delete: remove } })
+    const f = await fixture(0, { disk: { list: async () => [], read: async () => undefined, has: async () => true, delete: remove } })
     const managerId = (await f.manager.configure({ enabled: true })).session?.id
     const worker = await f.sessions.startManaged({ root: f.root, mode: 'manual', text: 'Worker' }, 'manager', 'managed')
     f.set({ favorites: [worker] })
@@ -1366,7 +1367,8 @@ describe('Manager automatic recovery', () => {
     expect(f.sent.some((one) => one.text.includes('Never deliver after cancellation'))).toBe(false)
   })
 
-  it.each([VPN_IP_UNAVAILABLE_ERROR, vpnIpMismatchError('8.8.8.8')])('reconciles an active turn paused by the VPN monitor without replaying the original input (%s)', async (guardError) => {
+  it('reconciles an active turn paused for a verified IP mismatch without replaying the original input', async () => {
+    const guardError = vpnIpMismatchError('8.8.8.8')
     let unavailable = false
     let policy: string | undefined
     const f = await fixture(0, { vpnMonitor: () => policy, beforeSend: () => { if (unavailable) throw new Error(guardError) } })
@@ -1530,7 +1532,7 @@ describe('Manager session inspection', () => {
 describe('Manager task lifecycle', () => {
   const operationsFor = (f: Awaited<ReturnType<typeof fixture>>): ManagerOperations => new ManagerOperations({ sessions: f.sessions, notes: f.notes, settings: f.settings, saveSettings: () => f.settings(), owner: 'manager', managed: () => true, managerSession: () => 'manager' })
 
-  it('keeps a worker open until its checklist is approved and its background command ends', async () => {
+  it('passes a person item without approval and keeps a worker open until its background command ends', async () => {
     const f = await fixture()
     const ops = operationsFor(f)
     const checklist = { items: [{ id: 'review', title: 'Approve the result', check: 'person' as const }] }
@@ -1538,12 +1540,10 @@ describe('Manager task lifecycle', () => {
     const mark = ['sessions', 'mark', '--id', worker, '--status', 'done']
     f.finish(worker, 'Ready for approval')
     const before = f.notes.all()[worker]?.moves
-    await expect(ops.run(mark, 'early-goal')).rejects.toThrow('goal or checklist is incomplete')
-    expect(f.notes.all()[worker]?.moves).toEqual(before)
+    expect(f.notes.all()[worker]?.checklist?.items[0]?.state).toBe('passed')
 
     const command = { id: 'search', kind: 'local_bash', what: 'Search', started: 1 }
     f.hear(worker, { items: [], gone: [], signals: [{ kind: 'task', task: { ...command, status: 'running' } }] })
-    expect(f.sessions.approveItem(worker, 'review')).toBe(true)
     await expect(ops.run(mark, 'early-background')).rejects.toThrow('Background work has not finished')
     expect(f.notes.all()[worker]?.moves).toEqual(before)
 
@@ -1653,7 +1653,7 @@ describe('Manager session', () => {
     expect(f.sent[0]?.input).toMatch(/Honor the user's explicit direction to continue a specific session/)
     expect(f.sent[0]?.input).not.toContain('Use ordinary Send for separate later work.')
     expect(f.sent[0]?.input).toContain('A runtime ending, Goal reached badge, ticked checklist or worker claim alone is not proof.')
-    expect(f.sent[0]?.input).toContain('when waitsForPerson is true, tell the user which item needs approval and in which task, then wait; never approve it or work around it')
+    expect(f.sent[0]?.input).toContain('An item with check person passes when the worker\'s turn on it ends, with no approval.')
     expect(f.sent[0]?.input).toContain('checklists edit changes the saved template and later tasks only, never running ones')
     expect(f.sent[0]?.input).toContain('Once the full goal is confirmed, move that worker to Done yourself')
     expect(f.sent[0]?.input).toContain('keep incomplete or unverified work open')
@@ -2106,6 +2106,23 @@ describe('Manager session', () => {
     expect(changed.threads?.find((one) => one.id === 'main')?.model).toBe('library-model')
   })
 
+  it('keeps the name the person gave a thread over the title its channel sends, and gives the original back when cleared', async () => {
+    const f = await fixture(0)
+    const thread = f.manager.thread({ channel: 'telegram', place: 'Telegram', key: '7', title: 'Chat A' })
+    const titled = async (): Promise<Pick<ManagerThread, 'title' | 'named'> | undefined> => (await f.manager.view()).threads?.find((one) => one.id === thread)
+    expect(await titled()).toMatchObject({ title: 'Chat A' })
+    await f.manager.rename(thread, '  Launch   plan ')
+    expect(await titled()).toMatchObject({ title: 'Launch plan', named: true })
+    f.manager.thread({ channel: 'telegram', place: 'Telegram', key: '7', title: 'Chat B' })
+    expect(await titled()).toMatchObject({ title: 'Launch plan', named: true })
+    await f.manager.rename(thread, '')
+    expect(await titled()).toEqual(expect.objectContaining({ title: 'Chat B' }))
+    expect((await titled())?.named).toBeUndefined()
+    const main = (await f.manager.rename('main', 'Inbox')).threads?.find((one) => one.id === 'main')
+    expect(main).toMatchObject({ title: 'Inbox', named: true })
+    await expect(f.manager.rename('nowhere', 'X')).rejects.toThrow('does not exist')
+  })
+
   it('leaves no conversation behind when the assistant cannot start a new one, and the same message can be sent again', async () => {
     const plugin = library()
     const f = await fixture(0, { plugins: [plugin.provider] })
@@ -2383,7 +2400,7 @@ describe('Manager session', () => {
     await vi.waitFor(() => expect(f.sent).toHaveLength(1))
     f.finish(id, f.command('profile-worker', ['sessions', 'start', '--project', hiddenRoot, '--text', 'Investigate the issue', '--goal', 'Evidence found']))
     await vi.waitFor(async () => expect((await f.manager.view()).workers[0]?.root).toBe(hiddenRoot))
-    expect(f.notes.all()[(await f.manager.view()).workers[0]?.id ?? '']?.parent).toBe(id)
+    expect(noteLinks(f.notes.all()[(await f.manager.view()).workers[0]?.id ?? '']).find((one) => one.kind === 'from')?.to).toBe(id)
     expect((await f.manager.view()).activity[0]?.state).toBe('done')
   })
 })

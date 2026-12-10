@@ -1,4 +1,5 @@
 import { open, readdir, realpath, rm, stat } from 'node:fs/promises'
+import type { Stats } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -6,6 +7,7 @@ import type { BackgroundTask, SessionGoal, SessionItem, SessionSpend, WorkItem }
 import type { Link } from '../../shared/links'
 import { linksInText, workItemsInText } from '../../shared/links'
 import { visibleWork } from '../../shared/work-items'
+import { collapse } from '../../shared/steps'
 import { costOf, goalOf, lastContext, lastSaid, replayClaude, saidIn, STILL_GOING, tasksOf, typed } from './claude-read'
 import type { GoalRead } from './claude-read'
 import { firstLine } from './wording'
@@ -164,11 +166,30 @@ export async function deleteClaude(root: string, id: string): Promise<boolean> {
   return true
 }
 
-interface Kept {
+interface Kept extends Pick<Stats, 'size' | 'ctimeMs' | 'ino' | 'dev'> {
   readonly id: string
   readonly path: string
   readonly at: number
-  readonly size: number
+}
+
+const SUMMARY_CACHE_SIZE = 4_096
+const summaries = new Map<string, { readonly file: Kept; readonly row: Found | undefined }>()
+
+async function summaryOf(file: Kept): Promise<Found | undefined> {
+  const held = summaries.get(file.path)
+  if (held !== undefined && held.file.at === file.at && held.file.size === file.size && held.file.ctimeMs === file.ctimeMs && held.file.ino === file.ino && held.file.dev === file.dev) {
+    summaries.delete(file.path)
+    summaries.set(file.path, held)
+    return held.row
+  }
+  const edgesRead = await edges(file.path, file.size).catch(() => undefined)
+  if (edgesRead === undefined) return undefined
+  const row = rowFrom(file, edgesRead)
+  summaries.delete(file.path)
+  summaries.set(file.path, { file, row })
+  const oldest = summaries.keys().next().value
+  if (oldest !== undefined && summaries.size > SUMMARY_CACHE_SIZE) summaries.delete(oldest)
+  return row
 }
 
 async function filesIn(folder: string): Promise<Kept[]> {
@@ -178,7 +199,7 @@ async function filesIn(folder: string): Promise<Kept[]> {
     const path = join(folder, name)
     const found = await stat(path).catch(() => undefined)
     if (found?.isFile() !== true || found.size === 0) continue
-    files.push({ id: name.slice(0, -'.jsonl'.length), path, at: found.mtimeMs, size: found.size })
+    files.push({ id: name.slice(0, -'.jsonl'.length), path, at: found.mtimeMs, size: found.size, ctimeMs: found.ctimeMs, ino: found.ino, dev: found.dev })
   }
   return files
 }
@@ -230,7 +251,7 @@ async function rowsOf<File extends Kept>(files: File[], kept: (row: Found, file:
   const found: Found[] = []
   for (const file of files) {
     if (found.length >= most) break
-    const row = rowFrom(file, await edges(file.path, file.size).catch(() => ({ head: [], tail: [], cut: '' })))
+    const row = await summaryOf(file)
     if (row !== undefined && kept(row, file)) found.push(row)
   }
   return found
@@ -330,6 +351,35 @@ export interface Conversation extends Pick<SessionSpend, 'window' | 'currency' |
 /** The last conversations read, by file, reused while the file is as it was; a hundred megabytes takes a quarter of a second to read again. */
 const kept = new Map<string, { readonly size: number; readonly written: number; readonly conversation: Conversation }>()
 const KEEP = 8
+const RECENT_SCAN_LIMIT = 4 * 1024 * 1024
+
+/** Read a bounded suffix while the canonical transcript is loaded separately. */
+export async function readRecentClaudeSession(root: string, id: string, count: number): Promise<SessionItem[] | undefined> {
+  const path = await claudeFile(root, id)
+  if (path === undefined) return undefined
+  const file = await open(path, 'r')
+  try {
+    const { size, mtimeMs } = await file.stat()
+    const was = kept.get(path)
+    if (size <= EDGE || (was?.size === size && was.written === mtimeMs)) return undefined
+    const quietFor = Date.now() - mtimeMs
+    const limit = Math.min(size, RECENT_SCAN_LIMIT)
+    for (let length = EDGE; length < size; length = Math.min(length * 2, limit)) {
+      const from = size - length
+      const { buffer, bytesRead } = await file.read(Buffer.alloc(length), 0, length, from)
+      if (bytesRead !== length) return undefined
+      const entries = linesIn(buffer, from, size, () => undefined)
+      // Start at a prompt so a tool result cannot be replayed without its call.
+      const start = entries.findIndex((entry) => typed(entry) !== '')
+      const items = start === -1 ? [] : replayClaude(root, entries.slice(start), quietFor)
+      if (collapse(items).length > count) return items
+      if (length === limit) break
+    }
+    return undefined
+  } finally {
+    await file.close()
+  }
+}
 
 export async function readClaudeSession(root: string, id: string): Promise<Conversation | undefined> {
   const path = await claudeFile(root, id)

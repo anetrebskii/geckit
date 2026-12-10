@@ -90,6 +90,8 @@ LICENSE
 
 Every installed library is exposed as its own assistant identity and enabled independently alongside builtin assistants. The existing `claude-tmux` manifest keeps `family: claude` and `transport: tmux` for compatibility with its provider implementation; GeckIt exposes it as `plugin:claude-tmux`, with its own assistant and session IDs, and implements Claude account, model and native-history operations from its own copy of GeckIt's Claude code, and plan limits from `/usage` in its own tmux session. It does not replace builtin Claude.
 
+Claude Code (tmux) supports an optional second `list(roots, include)` argument. Apply `include(nativeId)` before reading summaries. When the host supplies it, return the eligible summaries promptly and implement `listBackgroundTasks(rows)` so the host can request background-task status in batches after listing. That method returns native IDs with task arrays. An empty array confirms there are no tasks and an omitted ID keeps the previous observation. Calls without `include` retain the original inline behavior for older hosts.
+
 Legacy manifests with `family: codex` and `replaces: codex` are also normalized to their own `plugin:<slug>` assistant identity. The field no longer replaces builtin Codex. New libraries should use a matching `plugin:<slug>` id and family.
 
 ## Public contract
@@ -131,11 +133,13 @@ Use event names and diagnostic counts/status/timing. Do not log prompts, answers
 | Identity | `LlmProviderInfo`, manifest fields above |
 | Capabilities | `available`, `localOnly`, `subscriptionOnly`, `images`, `remoteControl`, `nativeGoals`, `idleMs`, `waitForExit`, optional `compacts` |
 | Account/catalog | `account`, `program`, `models`, `limits` |
-| History | `list`, `search`, `hidden`, `has`, `read`, `links`, `delete` |
+| History | `list`, `search`, `hidden`, `has`, `read`, optional `recent`, `links`, `delete` |
 | Conversations | `create`, `fork`, `hold`, `rename`, `remote` |
 | Goals | `goal`, `setGoal`, `clearGoal` |
 | Tools | `mcp`, `browsers`, `correct` |
 | Instructions/lifecycle | `setInstructions`, `dispose` |
+
+A library may offer `recent(root, id, count)` so desktop Chat can display recent items while `read` loads the full transcript. Return items in transcript order for GeckIt to fold and limit to `count` display rows. Return `undefined` when there is no separate recent page.
 
 Implement every method. Unsupported optional features return `undefined`, empty lists or the contract's empty result; advertise only supported capabilities. `subscriptionOnly` controls GeckIt's API-key guard. `hold` returns a `Driver` with `send`, `answer`, `stop`, `end` and optional live permission/control/detach operations.
 

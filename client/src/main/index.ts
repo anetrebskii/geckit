@@ -86,8 +86,8 @@ let phoneKey = ''
 let phoneState: { readonly count: number; readonly trouble?: string } = { count: 0 }
 const AWAY_AFTER = 60
 let phoneCode: { readonly code: string; readonly qr: string; readonly made: number } | undefined
-// A code works once and for five minutes; the one shown is replaced after a minute, while Settings asks.
-const CODE_SHOWN = 60_000
+// A code works once and for five minutes; Settings asks for a new one each minute while it is shown.
+const CODE_TTL = 5 * 60_000
 let shownDisplay: string | undefined
 let awake: number | undefined
 let watched: string | undefined
@@ -393,7 +393,7 @@ function openTerminal(root: string, run: string): void {
 }
 
 
-/** The phone's window is there while the switch is on, and starts over with a new code. */
+/** The phone's window is there while a device is connected or a code is shown, and starts over with a new screen key. */
 function keepPhone(on: boolean, key: string): void {
   if (on === phoneOn && key === phoneKey) return
   phoneOn = on
@@ -420,19 +420,22 @@ function keepPeer(): void {
 }
 
 
-/** What Settings shows: the connection code `geckit pair` prints, as text and as a QR code that also carries the old link's key for the screen. */
+/** What Settings shows: the devices connected, and on request the connection code `geckit pair` prints, as text and as a QR code that also carries the old link's key for the screen. */
 async function phoneView(fresh = false): Promise<PhoneView> {
-  if (!phoneOn) return { count: 0 }
-  if (fresh || phoneCode === undefined || Date.now() - phoneCode.made > CODE_SHOWN) {
+  let trouble: string | undefined
+  if (fresh) {
     try {
       const { code } = await invoke('remote:pair')
       const link = `${code.startsWith('geckit://') ? code : invitationLink(code, SIGNAL)}&screen=${getSettings().phoneKey}`
       phoneCode = { code, qr: await QRCode.toDataURL(link, { margin: 1, width: 400 }), made: Date.now() }
     } catch (error) {
-      return { ...phoneState, trouble: error instanceof Error ? error.message : String(error) }
+      trouble = error instanceof Error ? error.message : String(error)
     }
   }
-  return { qr: phoneCode.qr, code: phoneCode.code, ...phoneState }
+  const devices = ((await invoke('remote:devices').catch(() => undefined)) ?? []).filter((one) => one.revoked === undefined).map(({ id, name, created, seen, live }) => ({ id, name, created, live, ...(seen === undefined ? {} : { seen }) }))
+  const shown = phoneCode !== undefined && Date.now() - phoneCode.made < CODE_TTL ? phoneCode : undefined
+  keepPhone(devices.length > 0 || shown !== undefined, getSettings().phoneKey)
+  return { ...phoneState, devices, ...(shown === undefined ? {} : { qr: shown.qr, code: shown.code }), ...(trouble === undefined ? {} : { trouble }) }
 }
 
 function notice(notice: SessionNotice): void {
@@ -556,7 +559,7 @@ function applySnapshot(next: ServiceSnapshot): void {
   if (watched !== undefined) void invoke('chat:items', watched).then((items) => shownPeer()?.webContents.send('peer:tell', 'chat:items', { id: watched ?? '', items })).catch(report)
 }
 
-const CORE_CHANNELS = ["secrets:list", "secrets:history", "secrets:revoke", "secrets:status", "secrets:prepare", "secrets:save", "secrets:update", "hosts:list", "hosts:known", "hosts:check", "hosts:update", "hosts:forget", "hosts:remove", "hosts:connect", "hosts:reconnect", "hosts:disconnect", "hosts:folders", "hosts:addFolder", "hosts:addFolderSaying", "hosts:prompts", "hosts:answer", "hosts:install", "hosts:trustNewKey", "hosts:running", "hosts:working", "hosts:conversations", "hosts:resumeLine", "employees:list", "employees:save", "employees:archive", "employees:restore", "employees:retryInstructions", "employees:memory", "chat:assignEmployee", "chat:tag", "tags:edit", "tags:delete", "manager:history", "manager:view", "manager:configure", "manager:pause", "manager:stop", "manager:setModel", "manager:resume", "manager:retry", "manager:restart", "manager:compact", "manager:sendApp", "manager:receipt", "manager:answerApp", "manager:answerCard", "manager:unfollow", "channels:view", "channels:screen", "channels:request", "channels:install", "channels:configure", "channels:remove", "channels:inspect", "channels:checkUpdates", "settings:get", "correct", "transcribe", "speech:model", "speech:fetch", "browser:state", "browser:fetchModel", "browser:deleteModel", "browser:openTest", "browser:deleteTest", "browser:account", "browser:updateTest", "browser:locationSettings", "browser:viewStart", "browser:viewInput", "browser:viewEnd", "voice:video", "voice:videoPart", "chat:account", "chat:installProvider", "chat:reinstallProvider", "chat:uninstallProvider", "chat:applyProviderUpdate", "chat:checkProviderUpdates", "chat:providerPluginFailures", "chat:models", "chat:plan", "chat:plans", "chat:git", "chat:forgetProject", "chat:rememberProject", "chat:hidden", "chat:bring", "chat:list", "chat:listStatus", "chat:search", "chat:delete", "chat:items", "chat:firstAsked", "chat:exportConversation", "chat:continueConversation", "chat:copyConversation", "chat:schedule", "chat:preparedDraft", "chat:savePreparedDraft", "chat:links", "chat:waiting", "chat:cutOff", "chat:proceed", "chat:retry", "chat:send", "chat:answer", "chat:answerRequest", "chat:startAll", "chat:answerTeamRequest", "chat:stop", "lineup:state", "chat:unqueue", "chat:injectQueued", "chat:queuedPicture", "chat:requeue", "chat:reorderQueued", "chat:delegate", "chat:mode", "chat:transport", "chat:rename", "chat:setChecklist", "chat:mark", "chat:hide", "chat:keep", "chat:read", "chat:remote", "chat:mcp", "chat:browsers", "chat:handOver", "chat:upload", "chat:shell", "chat:stopShell", "chat:typeShell", "chat:toBackground", "chat:stopTask", "chat:clearTask", "chat:taskOutput", "chat:exists", "chat:file", "chat:repo", "chat:files", "chat:commands", "shortcuts:save", "shortcuts:remove", "shortcuts:postpone", "shortcuts:hold", "shortcuts:run", "shortcuts:destinations", "shortcuts:runs"] as const satisfies readonly (keyof ServiceMethods)[]
+const CORE_CHANNELS = ["secrets:list", "secrets:history", "secrets:revoke", "secrets:status", "secrets:prepare", "secrets:save", "secrets:update", "hosts:list", "hosts:known", "hosts:check", "hosts:update", "hosts:forget", "hosts:remove", "hosts:connect", "hosts:reconnect", "hosts:disconnect", "hosts:folders", "hosts:addFolder", "hosts:addFolderSaying", "hosts:prompts", "hosts:answer", "hosts:install", "hosts:trustNewKey", "hosts:running", "hosts:working", "hosts:conversations", "hosts:resumeLine", "employees:list", "employees:save", "employees:archive", "employees:restore", "employees:retryInstructions", "employees:memory", "chat:assignEmployee", "chat:tag", "chat:link", "tags:edit", "tags:delete", "manager:history", "manager:view", "manager:configure", "manager:pause", "manager:stop", "manager:setModel", "manager:rename", "manager:resume", "manager:retry", "manager:restart", "manager:compact", "manager:sendApp", "manager:receipt", "manager:answerApp", "manager:answerCard", "manager:unfollow", "channels:view", "channels:screen", "channels:request", "channels:install", "channels:configure", "channels:remove", "channels:inspect", "channels:checkUpdates", "settings:get", "correct", "transcribe", "speech:model", "speech:fetch", "browser:state", "browser:fetchModel", "browser:deleteModel", "browser:openTest", "browser:deleteTest", "browser:account", "browser:updateTest", "browser:locationSettings", "browser:proxySettings", "browser:viewStart", "browser:viewInput", "browser:viewEnd", "voice:video", "voice:videoPart", "chat:account", "chat:installProvider", "chat:reinstallProvider", "chat:uninstallProvider", "chat:applyProviderUpdate", "chat:checkProviderUpdates", "chat:providerPluginFailures", "chat:models", "chat:plan", "chat:plans", "chat:git", "chat:forgetProject", "chat:rememberProject", "chat:hidden", "chat:bring", "chat:list", "chat:listStatus", "chat:search", "chat:delete", "chat:items", "chat:firstAsked", "chat:exportConversation", "chat:continueConversation", "chat:copyConversation", "chat:schedule", "chat:preparedDraft", "chat:savePreparedDraft", "chat:links", "chat:waiting", "chat:cutOff", "chat:proceed", "chat:retry", "chat:retryVpn", "chat:send", "chat:answer", "chat:answerRequest", "chat:startAll", "chat:answerTeamRequest", "chat:stop", "lineup:state", "chat:unqueue", "chat:injectQueued", "chat:queuedPicture", "chat:requeue", "chat:reorderQueued", "chat:delegate", "chat:mode", "chat:transport", "chat:rename", "chat:setChecklist", "chat:mark", "chat:hide", "chat:keep", "chat:followParent", "chat:read", "chat:remote", "chat:mcp", "chat:browsers", "chat:handOver", "chat:upload", "chat:shell", "chat:stopShell", "chat:typeShell", "chat:toBackground", "chat:stopTask", "chat:clearTask", "chat:taskOutput", "chat:exists", "chat:file", "chat:repo", "chat:files", "chat:commands", "shortcuts:save", "shortcuts:remove", "shortcuts:postpone", "shortcuts:hold", "shortcuts:run", "shortcuts:destinations", "shortcuts:runs"] as const satisfies readonly (keyof ServiceMethods)[]
 
 const COUNTED: Partial<Record<typeof CORE_CHANNELS[number], EventName>> = {
   correct: 'correct',
@@ -632,6 +635,16 @@ function wire(): void {
   ipcMain.handle('manager:inspect', (event, id: string) => {
     if (event.sender !== shownChat()?.webContents) throw new Error('Inspect Manager from the Desktop chat window.')
     return invoke('manager:inspect', id)
+  })
+
+  ipcMain.handle('chat:cachedTurns', (event, id: string) => {
+    if (!isChatPage(event.sender)) return undefined
+    return ownViews.get(event.sender)?.cachedTurns(id) ?? chatView.cachedTurns(id)
+  })
+
+  ipcMain.handle('chat:recentTurns', (event, id: string) => {
+    if (!isChatPage(event.sender)) return undefined
+    return invoke('chat:viewRecentItems', id)
   })
 
   ipcMain.handle('manager:voice-memos', async (event, action?: 'privacy') => {
@@ -800,6 +813,8 @@ function wire(): void {
   ipcMain.handle('phone:state', () => phoneView())
 
   ipcMain.on('phone:newCode', () => void phoneView(true).then((view) => tell('phone:state', view)))
+  ipcMain.on('phone:hideCode', () => { phoneCode = undefined; void phoneView().then((view) => tell('phone:state', view)) })
+  ipcMain.on('phone:remove', (_event, id: string) => void invoke('remote:revoke', id).catch(report).then(() => phoneView()).then((view) => tell('phone:state', view)))
 
   // Only the phone's own window may speak for the phone.
   ipcMain.handle('peer:pairing', (event) =>
@@ -858,7 +873,7 @@ function wire(): void {
   })
   onSettings((settings) => {
     nativeTheme.themeSource = settings.theme
-    keepPhone(settings.phone, settings.phoneKey)
+    keepPhone(phoneOn, settings.phoneKey)
     keepShortcuts(settings.anywhereOff)
     follow(settings.updateChannel)
     for (const window of everyWindow()) window.webContents.send('settings:changed', settings)
@@ -897,6 +912,7 @@ const PHONE_CALLS = {
   'employees.retryInstructions': (...args: Parameters<ServiceMethods['employees:retryInstructions']>) => invoke('employees:retryInstructions', ...args),
   'chat.assignEmployee': (...args: Parameters<ServiceMethods['chat:assignEmployee']>) => invoke('chat:assignEmployee', ...args),
   'chat.tag': (...args: Parameters<ServiceMethods['chat:tag']>) => invoke('chat:tag', ...args),
+  'chat.link': (...args: Parameters<ServiceMethods['chat:link']>) => invoke('chat:link', ...args),
   'tags.edit': (...args: Parameters<ServiceMethods['tags:edit']>) => invoke('tags:edit', ...args),
   'tags.delete': (...args: Parameters<ServiceMethods['tags:delete']>) => invoke('tags:delete', ...args),
   'settings.get': (...args: Parameters<ServiceMethods['phone:settings']>) => invoke('phone:settings', ...args),
@@ -942,6 +958,7 @@ const PHONE_CALLS = {
   'chat.waiting': (...args: Parameters<ServiceMethods['chat:waiting']>) => invoke('chat:waiting', ...args),
   'chat.search': (...args: Parameters<ServiceMethods['phone:search']>) => invoke('phone:search', ...args),
   'chat.retry': (...args: Parameters<ServiceMethods['chat:retry']>) => invoke('chat:retry', ...args),
+  'chat.retryVpn': () => invoke('chat:retryVpn'),
   'chat.send': (...args: Parameters<ServiceMethods['chat:send']>) => invoke('chat:send', ...args),
   'chat.shell': (...args: Parameters<ServiceMethods['chat:shell']>) => invoke('chat:shell', ...args),
   'chat.stopShell': (...args: Parameters<ServiceMethods['chat:stopShell']>) => invoke('chat:stopShell', ...args),
@@ -969,6 +986,7 @@ const PHONE_CALLS = {
   'chat.mark': (id: string, status: Parameters<ServiceMethods['chat:markPhone']>[1]) => invoke('chat:markPhone', id, status),
   'chat.hide': (...args: Parameters<ServiceMethods['chat:hide']>) => invoke('chat:hide', ...args),
   'chat.keep': (...args: Parameters<ServiceMethods['chat:keep']>) => invoke('chat:keep', ...args),
+  'chat.followParent': (...args: Parameters<ServiceMethods['chat:followParent']>) => invoke('chat:followParent', ...args),
   'chat.remove': (...args: Parameters<ServiceMethods['chat:delete']>) => invoke('chat:delete', ...args),
   'chat.read': (...args: Parameters<ServiceMethods['chat:read']>) => invoke('chat:read', ...args),
   'chat.remote': (...args: Parameters<ServiceMethods['chat:remote']>) => invoke('chat:remote', ...args),
@@ -1076,7 +1094,7 @@ else {
     countActive()
     app.on('browser-window-focus', () => countActive())
     nativeTheme.themeSource = getSettings().theme
-    keepPhone(getSettings().phone, getSettings().phoneKey)
+    void phoneView()
     openChat()
     startTray({
       openChat,

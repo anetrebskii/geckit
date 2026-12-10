@@ -11,7 +11,9 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 import { connectRpc, listenRpc, rpcEndpoint } from '../src/core/rpc'
 import type { RpcEvent } from '../src/core/rpc'
-import type { SessionItems } from '../src/shared/api'
+import { sessionListUpdates } from '../src/core/session-list-sync'
+import type { SessionListChange } from '../src/core/session-list-sync'
+import type { ChatSession, SessionItems } from '../src/shared/api'
 
 interface Methods {
   echo(value: { bytes: Buffer; view: Uint8Array; absent: undefined }): Promise<{ bytes: Buffer; view: Uint8Array; absent: undefined }>
@@ -147,22 +149,79 @@ it('accepts byte-split headers and bodies followed by multiple frames in one pac
 it('rejects pending calls on disconnect without replaying them after reconnect', async () => {
   const path = await directory()
   const table = methods()
-  const server = listenRpc<Methods, Events>(path, 'secret', table)
+  const wait = vi.spyOn(table, 'wait')
+  const onSocketClose = vi.fn()
+  const server = listenRpc<Methods, Events>(path, 'secret', table, { observeCloseAfter: 'increment', onSocketClose })
   cleanup.push(server.close)
   await server.ready
   const client = await connectRpc<Methods, Events>(path, 'secret')
   expect(await client.call('increment')).toBe(1)
   const pending = expect(client.call('wait')).rejects.toThrow('disconnected')
+  await vi.waitFor(() => expect(wait).toHaveBeenCalledTimes(1))
   client.close()
   await pending
-  await client.closed
+  await expect(client.closed).resolves.toEqual({ reason: 'local-close' })
+  await vi.waitFor(() => expect(onSocketClose).toHaveBeenCalledWith({ reason: 'peer-closed' }))
   await expect(client.call('increment')).rejects.toThrow('disconnected')
   const next = await connectRpc<Methods, Events>(path, 'secret')
   expect(await next.call('increment')).toBe(2)
   const disconnected = expect(next.call('wait')).rejects.toThrow('disconnected')
+  await vi.waitFor(() => expect(wait).toHaveBeenCalledTimes(2))
   await server.close()
   await disconnected
-  await next.closed
+  await expect(next.closed).resolves.toEqual({ reason: 'peer-closed' })
+  await vi.waitFor(() => expect(onSocketClose).toHaveBeenCalledWith({ reason: 'service-shutdown' }))
+})
+
+it('keeps the desktop socket open through a burst of changes to a 1503-conversation list', async () => {
+  interface ListEvents {
+    'chat:sessions'(rows: readonly ChatSession[]): void
+    'desktop:sessionsChanged'(change: SessionListChange): void
+  }
+  const path = await directory()
+  const server = listenRpc<Methods, ListEvents>(path, 'secret', methods())
+  cleanup.push(server.close)
+  await server.ready
+  const rows: ChatSession[] = Array.from({ length: 1503 }, (_, index) => ({
+    id: String(index), root: '/project', title: `Conversation ${index}`, stands: String(index).padEnd(1150, 'x'),
+    state: 'idle', at: 1503 - index, here: true, mode: 'manual',
+  }))
+  const legacy = vi.fn()
+  const old = await connectRpc<Methods, ListEvents>(path, 'secret', legacy)
+  cleanup.push(async () => { old.close(); await old.closed })
+  const deltas: SessionListChange[] = []
+  const desktop = await connectRpc<Methods, ListEvents>(path, 'secret', (event) => {
+    if (event.name === 'desktop:sessionsChanged') deltas.push(event.args[0])
+    else throw new Error('Desktop received an unsolicited full list.')
+  }, 'session-deltas')
+  cleanup.push(async () => { desktop.close(); await desktop.closed })
+  const update = sessionListUpdates(rows)
+  server.broadcastTo('legacy', 'chat:sessions', rows)
+  await old.call('increment')
+  expect(legacy).toHaveBeenCalledExactlyOnceWith({ name: 'chat:sessions', args: [rows] })
+  old.close()
+  await old.closed
+  await vi.waitFor(() => expect(server.connections).toBe(1))
+
+  let legacyBytes = 0
+  let deltaBytes = 0
+  for (let revision = 1; revision <= 45; revision++) {
+    rows[0] = { ...rows[0]!, title: `Active chat at step ${revision}` }
+    // Runtime publishes a fresh, complete snapshot even when a single row changes.
+    const sessions = [...rows]
+    const change = update(sessions, revision)
+    if (change === undefined) throw new Error('Missing session delta.')
+    legacyBytes += serialize({ kind: 'event', name: 'chat:sessions', args: [sessions] }).length + 4
+    deltaBytes += serialize({ kind: 'event', name: 'desktop:sessionsChanged', args: [change] }).length + 4
+    server.broadcastTo('legacy', 'chat:sessions', sessions)
+    server.broadcastTo('session-deltas', 'desktop:sessionsChanged', change)
+  }
+  expect(legacyBytes).toBeGreaterThan(64 * 1024 * 1024)
+  expect(deltaBytes).toBeLessThan(64 * 1024)
+  expect(await desktop.call('increment')).toBe(2)
+  expect(deltas).toHaveLength(45)
+  expect(deltas.every((delta) => delta.changed.length === 1 && delta.gone.length === 0 && delta.order === undefined)).toBe(true)
+  expect(deltas.at(-1)?.changed).toEqual([rows[0]])
 })
 
 it('rejects an oversized reply without disconnecting other calls', async () => {
@@ -182,13 +241,16 @@ it('rejects an oversized reply without disconnecting other calls', async () => {
 
 it('rejects malformed and oversized frames and accepts split frames on another connection', async () => {
   const path = await directory()
-  const server = listenRpc<Methods, Events>(path, 'secret', methods())
+  const onSocketClose = vi.fn()
+  const server = listenRpc<Methods, Events>(path, 'secret', methods(), { onSocketClose })
   cleanup.push(server.close)
   await server.ready
   for (const bytes of [Buffer.from([0, 0, 0, 1, 0]), Buffer.from([4, 0, 0, 1])]) {
     const socket = connect(rpcEndpoint(path))
     socket.on('error', () => undefined)
     await once(socket, 'connect')
+    send(socket, { kind: 'hello', version: 1, token: 'secret' })
+    await once(socket, 'data')
     socket.write(bytes)
     await once(socket, 'close')
   }
@@ -208,6 +270,7 @@ it('rejects malformed and oversized frames and accepts split frames on another c
   expect(await client.call('increment')).toBe(1)
   client.close()
   await client.closed
+  expect(onSocketClose.mock.calls).toEqual([[{ reason: 'invalid-frame' }], [{ reason: 'invalid-frame' }]])
 })
 
 it('delivers the final large streamed message without disconnecting a slow reader', async () => {
@@ -244,6 +307,41 @@ it('delivers the final large streamed message without disconnecting a slow reade
   expect(events.length).toBeLessThan(10)
   expect(events.at(-1)?.args?.[0]?.items[0]?.text).toBe(`${text}999`)
   expect(messages.at(-1)).toMatchObject({ kind: 'result', value: 1 })
+})
+
+it('keeps a slow reader connected through a burst of whole Manager views, sending it the last', async () => {
+  const path = await directory()
+  interface ViewEvents { 'manager:view'(value: { text: string }): void }
+  const server = listenRpc<Methods, ViewEvents>(path, 'secret', methods())
+  cleanup.push(server.close)
+  await server.ready
+  const socket = connect(rpcEndpoint(path))
+  socket.on('error', () => undefined)
+  cleanup.push(async () => { socket.destroy() })
+  await once(socket, 'connect')
+  send(socket, { kind: 'hello', version: 1, token: 'secret' })
+  await once(socket, 'data')
+  socket.pause()
+  const messages: { kind: string; args?: { text: string }[]; value?: number }[] = []
+  let rest: Buffer = Buffer.alloc(0)
+  socket.on('data', (part: Buffer) => {
+    rest = Buffer.concat([rest, part])
+    while (rest.length >= 4 && rest.length >= rest.readUInt32BE() + 4) {
+      const length = rest.readUInt32BE()
+      messages.push(deserialize(rest.subarray(4, length + 4)) as typeof messages[number])
+      rest = rest.subarray(length + 4)
+    }
+  })
+  // 100 MB of views, past the 64 MB queue that closed the desktop's socket.
+  const text = 'x'.repeat(1_000_000)
+  for (let i = 0; i < 100; i++) server.broadcast('manager:view', { text: `${text}${i}` })
+  send(socket, { kind: 'request', id: 1, name: 'increment', args: [] })
+  socket.resume()
+  await expect.poll(() => messages.some((message) => message.kind === 'result' && message.value === 1)).toBe(true)
+  expect(socket.destroyed).toBe(false)
+  const events = messages.filter((message) => message.kind === 'event')
+  expect(events.length).toBeLessThan(10)
+  expect(events.at(-1)?.args?.[0]?.text).toBe(`${text}99`)
 })
 
 it('preserves deletions, permission cards, independent sessions and payload snapshots while coalescing', async () => {

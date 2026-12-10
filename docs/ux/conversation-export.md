@@ -1,6 +1,6 @@
 ---
 type: spec
-status: approved scope
+status: superseded by follow-up-task.md (2026-12-03)
 owner: Alex
 created: 2026-10-29
 ---

@@ -1,13 +1,17 @@
 /** What `geckit start` sends and prints, apart from the socket, so it can be tested. */
 
 import type { RequestTask, SessionProvider } from '../shared/api'
+import { LINK_KINDS, LINK_USAGE, START_LINK_KINDS, linkFlag } from '../shared/task-links'
+import type { RefusedLink, StartLinksAnswered, StartLinksSaid } from '../shared/task-links'
 
 export type Task = Pick<RequestTask, 'project' | 'text' | 'goal' | 'provider'> & Partial<Pick<RequestTask, 'title'>> & {
   /** A saved checklist's id or name, turned into the goal by GeckIt. */
   readonly checklist?: string
   /** Items typed for this task alone. */
   readonly items?: unknown
-}
+} & StartLinksSaid
+
+
 
 export function requestingSession(env: NodeJS.ProcessEnv = process.env): string | undefined {
   const thread = env['CODEX_THREAD_ID']?.trim()
@@ -29,7 +33,7 @@ export const requestedProvider = (value: string): SessionProvider | undefined =>
 export interface Answer {
   readonly ok: boolean
   readonly error?: string
-  readonly tasks?: readonly { readonly answer: 'started' | 'queued' | 'refused'; readonly id?: string; readonly note?: string }[]
+  readonly tasks?: readonly ({ readonly answer: 'started' | 'queued' | 'refused'; readonly id?: string; readonly number?: number; readonly note?: string; readonly refused?: readonly RefusedLink[] } & StartLinksAnswered)[]
   readonly reply?: string
 }
 
@@ -39,7 +43,7 @@ export function tasksFrom(args: readonly string[], read: (file: string) => strin
   const words: string[] = []
   for (let at = 0; at < args.length; at++) {
     const one = args[at] ?? ''
-    if (['--project', '--goal', '--checklist', '--items', '--title', '--conversations', '--tasks', '--provider', '--app'].includes(one)) {
+    if (['--project', '--goal', '--checklist', '--items', '--title', '--conversations', '--tasks', '--provider', '--app', ...START_LINK_KINDS.map(linkFlag)].includes(one)) {
       flags.set(one, args[at + 1] ?? '')
       at++
     } else if (one !== '--json') words.push(one)
@@ -56,13 +60,17 @@ export function tasksFrom(args: readonly string[], read: (file: string) => strin
     if (!Array.isArray(tasks)) return `${named} is not a JSON array of conversations.`
   } else {
     const project = flags.get('--project')
-    if (project === undefined || project === '') return 'geckit start --project <name> [--title <title>] [--goal <condition>|--checklist <name>|--items <JSON array>] <text>'
+    if (project === undefined || project === '') return `geckit start --project <name> [--title <title>] [--goal <condition>|--checklist <name>|--items <JSON array>] ${LINK_USAGE} <text>`
     const itemsSaid = flags.get('--items')
     let items: unknown
     if (itemsSaid !== undefined) {
       try { items = JSON.parse(itemsSaid) } catch { return '--items is not a JSON array of items.' }
     }
-    tasks = [{ project, text: words.join(' '), title: flags.get('--title'), goal: flags.get('--goal'), checklist: flags.get('--checklist'), items, provider: flags.get('--provider') }]
+    const linksSaid = Object.fromEntries(START_LINK_KINDS.flatMap((kind) => {
+      const said = flags.get(linkFlag(kind))?.split(',').map((one) => one.trim()).filter((one) => one !== '')
+      return said === undefined ? [] : [[kind, said]]
+    })) as StartLinksSaid
+    tasks = [{ project, text: words.join(' '), title: flags.get('--title'), goal: flags.get('--goal'), checklist: flags.get('--checklist'), items, provider: flags.get('--provider'), ...linksSaid }]
   }
   const list = tasks as readonly Task[]
   if (list.length === 0) return 'Conversation 1 has no text.'
@@ -79,7 +87,16 @@ export function tasksFrom(args: readonly string[], read: (file: string) => strin
     if (choice !== undefined && provider === undefined) return `Conversation ${String(index + 1)}: unsupported provider ${choice}.`
     const checklist = said(task.checklist)
     if ([goal, checklist, task.items].filter((one) => one !== undefined).length > 1) return `Conversation ${String(index + 1)}: give one of goal, checklist or items.`
-    out.push({ project: said(task.project) ?? '', text, ...(title === undefined ? {} : { title }), ...(goal === undefined ? {} : { goal }), ...(checklist === undefined ? {} : { checklist }), ...(task.items === undefined ? {} : { items: task.items }), ...(provider === undefined ? {} : { provider }) })
+    const links: { -readonly [Kind in keyof StartLinksSaid]: StartLinksSaid[Kind] } = {}
+    for (const kind of START_LINK_KINDS) {
+      const linked: unknown = task[kind]
+      if (linked === undefined) continue
+      if (!Array.isArray(linked) || linked.some((one) => typeof one !== 'string' && typeof one !== 'number')) return `Conversation ${String(index + 1)}: ${kind} is a list of tasks, T-140 or the number of an earlier conversation.`
+      const earlier = (linked as readonly (string | number)[]).find((one) => typeof one === 'number' && (!Number.isInteger(one) || one < 1 || one > index))
+      if (earlier !== undefined) return `Conversation ${String(index + 1)}: ${kind} ${String(earlier)} must name an earlier conversation.`
+      links[kind] = linked as readonly (string | number)[]
+    }
+    out.push({ project: said(task.project) ?? '', text, ...(title === undefined ? {} : { title }), ...(goal === undefined ? {} : { goal }), ...(checklist === undefined ? {} : { checklist }), ...(task.items === undefined ? {} : { items: task.items }), ...(provider === undefined ? {} : { provider }), ...links })
   }
   return out
 }
@@ -95,13 +112,18 @@ export function answerLines(answer: Answer, json: boolean): string {
     )
   }
   return [
-    ...tasks.map((one, index) =>
-      one.answer === 'started'
-        ? `${String(index + 1)} Started ${one.id ?? ''}${one.note === undefined ? '' : `: ${one.note}`}`
-        : one.answer === 'queued'
-          ? `${String(index + 1)} Queued ${one.id ?? ''}${one.note === undefined ? '' : `: ${one.note}`}`
-          : `${String(index + 1)} Refused`,
-    ),
+    ...tasks.map((one, index) => {
+      if (one.answer === 'refused') return `${String(index + 1)} Refused`
+      const named = [one.number === undefined ? undefined : `T-${String(one.number)}`, one.id].filter((part) => part !== undefined).join(' ')
+      const linked = START_LINK_KINDS.map((kind) => ((to) => (to === undefined || to.length === 0 ? '' : `, ${LINK_KINDS[kind].out.toLowerCase()} ${to.join(', ')}`))(one[kind])).join('')
+      const refused = START_LINK_KINDS.map((kind) => {
+        const tasks = (one.refused ?? []).filter((link) => link.kind === kind).map((link) => String(link.task))
+        if (tasks.length === 0) return ''
+        const which = `${tasks.join(', ')}, which ${tasks.length === 1 ? 'was' : 'were'} refused`
+        return LINK_KINDS[kind].waits ? `, no longer waits for ${which}` : `, not ${LINK_KINDS[kind].out.toLowerCase()} ${which}`
+      }).join('')
+      return `${String(index + 1)} ${one.answer === 'started' ? 'Started' : 'Queued'} ${named}${linked}${refused}${one.note === undefined ? '' : `: ${one.note}`}`
+    }),
     ...(answer.reply === undefined ? [] : [`Reply: ${answer.reply}`]),
   ].join('\n')
 }

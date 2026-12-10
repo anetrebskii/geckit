@@ -1,4 +1,8 @@
 import { app } from 'electron'
+import { execFile } from 'node:child_process'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { updatingMarker } from '../cli/browser'
 import updater from 'electron-updater'
 
 import type { UpdateChannel, UpdateView } from '../shared/api'
@@ -122,10 +126,28 @@ async function installUpdate(): Promise<void> {
   restarting = true
   try {
     await beforeRestart?.()
+    if (process.platform === 'win32') await freeInstallFolder()
     autoUpdater.quitAndInstall(true, true)
   } catch (error) {
+    if (process.platform === 'win32') rmSync(updatingMarker(), { force: true })
     tell({ state: 'failed', message: `Could not restart to update: ${error instanceof Error ? error.message : String(error)}`, waitingFor: [] })
   } finally { restarting = false }
+}
+
+/**
+ * The old version's uninstaller gives up with code 2 when a file in the install folder is busy.
+ * Chrome would start the browser host from there again within 30 s, so the marker stops it;
+ * the installer stops the app's own processes, but not llama-server or whisper left running by a host it killed.
+ */
+async function freeInstallFolder(): Promise<void> {
+  const marker = updatingMarker()
+  mkdirSync(dirname(marker), { recursive: true })
+  writeFileSync(marker, '')
+  const script = "Get-CimInstance Win32_Process | ? { $_.Path -and $_.Path -ne $env:GECKIT_APP -and $_.Path.StartsWith($env:GECKIT_INSTALL_DIR + '\\', 'CurrentCultureIgnoreCase') } | % { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+  // Where PowerShell is blocked this does nothing, and the installer's own check is all there is.
+  await new Promise<void>((resolve) => {
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 15_000, env: { ...process.env, GECKIT_INSTALL_DIR: dirname(process.execPath), GECKIT_APP: process.execPath } }, () => { resolve() })
+  })
 }
 
 /** Read this channel from now on, and look at once, because the person is looking at the menu they changed it in. */

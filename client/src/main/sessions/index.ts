@@ -8,10 +8,14 @@ import { MANAGER_CHAT_GUIDANCE } from '../../shared/manager'
 import { stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename } from 'node:path'
+import { setImmediate as nextTurn } from 'node:timers/promises'
+import { isDeepStrictEqual } from 'node:util'
 
 import { letGo, taken } from '../lineup'
+import { LINK_KIND_NAMES, LINK_KINDS, START_LINK_KINDS, noteLinks, relinked, withLinked } from '../../shared/task-links'
+import type { KeptLinks, LinkKind, LinkRule, RefusedLink, StartLinksAnswered, TaskLink } from '../../shared/task-links'
 import type { ChecklistEdit, ChecklistItem, TaskChecklist } from '../../shared/checklists'
-import { awaitingApproval, checklistMet, currentItem, isPersonGoal, nextCondition, personTurn, taskChecklist } from '../../shared/checklists'
+import { awaitingApproval, checklistDone, checklistMet, checklistStopped, currentItem, isPersonGoal, nextCondition, personTurn, taskChecklist } from '../../shared/checklists'
 import { importedNote } from '../session-migration'
 import type { Standing } from '../lineup'
 
@@ -60,8 +64,9 @@ import type {
   ShellCommand,
   TaskOutput,
   WorkItem,
+  TaskRef,
 } from '../../shared/api'
-import { SESSION_STATUSES, providerOf, sessionMode } from '../../shared/api'
+import { SESSION_STATUSES, numberAsked, providerOf, sessionMode, taskNumber } from '../../shared/api'
 import { VPN_IP_CANCELLED_ERROR, VPN_IP_UNAVAILABLE_ERROR, retryableVpnIpError, vpnIpPausedError } from '../../shared/vpn-ip'
 import { VpnSessionMonitor } from './vpn-monitor'
 import { HOOK_BLOCKED } from './claude-read'
@@ -84,7 +89,7 @@ import type { McpChange } from './mcp'
 import { llmProvider } from './provider'
 import { nativeSessionGoal, stoppedCodexGoal } from './codex-protocol'
 import { ProviderMeasurements } from './provider-usage'
-import type { LlmProvider } from './provider'
+import type { LlmProvider, ProviderRow } from './provider'
 import type { SessionListStatus } from '../../shared/session-list'
 import { elicitationAnswer } from '../../shared/elicitation'
 import type { Wanted } from './rule'
@@ -114,10 +119,14 @@ import {
  * cannot say back: mode, transport, display state, and pending answers.
  */
 
-export interface SessionNote {
+export interface SessionNote extends KeptLinks {
   readonly employeeId?: Employee['id']
   /** The person's tags on it, by id, in the order added. */
   readonly tags?: readonly string[]
+  /** Its number on the board, given once and never again. */
+  readonly number?: number
+  /** Deleted by the person, kept only so its number is not given again and tasks waiting for it can say so. */
+  readonly deleted?: true
   readonly employeeRoot?: ChatSession['root']
   readonly prepared?: Pick<SessionMessage, 'text'>
   readonly preparedDestination?: ChatSession['id']
@@ -132,6 +141,8 @@ export interface SessionNote {
   readonly managerRequestSource?: ManagerRequestSource
   /** Its tracking thread let it go, so no thread gets its updates until one follows it. */
   readonly managerUntracked?: true
+  /** It reports to the conversation that started it; off unless turned on. */
+  readonly parentFollowed?: true
   /** What the channel that started it says about it. */
   readonly labels?: ManagerLabels
   readonly managerOperation?: string
@@ -183,8 +194,6 @@ readonly vpnGoalPaused?: true | undefined
   readonly stays?: boolean
   /** What a general question last said, its second line in the menu after a restart. */
   readonly stands?: string
-  /** The conversation that asked for this one with `geckit start`. */
-  readonly parent?: string
   /** What it asked for with `geckit start` and how each was answered, which the tool's own file has no place for. */
   readonly requests?: readonly Kept[]
 }
@@ -256,7 +265,7 @@ export interface SessionsDeps {
   readonly validateEmployee?: (id: Employee['id']) => void
   readonly beforeSend?: () => Promise<void> | void
   readonly vpnMonitor?: () => string | undefined
-  readonly codex?: Pick<CodexSessions, 'account' | 'models' | 'create' | 'list' | 'read' | 'turns' | 'search' | 'delete' | 'rename' | 'hold' | 'dispose' | 'goal' | 'setGoal' | 'clearGoal' | 'correct'> & Partial<Pick<CodexSessions, 'pauseGoal' | 'resumeGoal'>>
+  readonly codex?: Pick<CodexSessions, 'account' | 'models' | 'create' | 'list' | 'read' | 'turns' | 'search' | 'delete' | 'rename' | 'hold' | 'dispose' | 'goal' | 'setGoal' | 'clearGoal' | 'correct'> & Partial<Pick<CodexSessions, 'pauseGoal' | 'resumeGoal' | 'repairList' | 'recent'>>
   readonly notes: NotesStore
   readonly changed: (sessions: readonly ChatSession[]) => void
   readonly listStatus?: (status: readonly SessionListStatus[]) => void
@@ -286,6 +295,7 @@ export interface SessionsDeps {
   readonly disk?: {
     list(root: string): Promise<readonly (Omit<Row, 'root' | 'project'> & { readonly below?: string })[]>
     read(root: string, id: string): Promise<Conversation | undefined>
+    recent?(root: string, id: string, count: number): Promise<SessionItem[] | undefined>
     has(root: string, id: string): Promise<boolean>
     delete?(root: string, id: string): Promise<boolean>
     goal?(root: string, id: string): Promise<GoalRead>
@@ -445,11 +455,15 @@ function goalSent(text: string): string | undefined {
 /** How long an idle session keeps its process. */
 const QUIET = 10 * 60_000
 const KEPT_LIST_FOR = 30_000
+const BACKGROUND_LIST_BATCH = 8
 
 /** How long a general question is kept once it has gone quiet. */
 const QUESTION_KEPT = 24 * 60 * 60_000
 /** A job done, the queue is looked at after a pause somewhere in here, so a conversation answered straight away keeps going. Approved tasks start this far apart too. */
 const PAUSE = { least: 3_000, most: 10_000 }
+
+/** How long "Don't wait" can be undone before the task's messages go (the composer note keeps Undo this long). */
+const UNDO_WAIT = 5_000
 
 const pause = (): number => PAUSE.least + Math.random() * (PAUSE.most - PAUSE.least)
 
@@ -531,9 +545,19 @@ export interface Asking extends RequestTask {
   readonly root: string
 }
 
+/** How one task in a request was answered: what it became, its number, and what it was linked to, as `T-<n>` under each kind. */
+export type RequestTaskAnswered = {
+  readonly answer: 'started' | 'queued' | 'refused'
+  readonly id?: string
+  readonly number?: number
+  readonly note?: string
+  /** Earlier tasks of the request it was to be linked to that the person refused: it is not linked to them. */
+  readonly refused?: readonly RefusedLink[]
+} & StartLinksAnswered
+
 /** How each task in a request was answered, in the order asked, and what the person said back. */
 export interface RequestAnswered {
-  readonly tasks: readonly { readonly answer: 'started' | 'queued' | 'refused'; readonly id?: string; readonly note?: string }[]
+  readonly tasks: readonly RequestTaskAnswered[]
   readonly reply?: string
 }
 
@@ -593,6 +617,8 @@ export class Sessions {
   readonly #readAt = new Map<string, number>()
   readonly #providerLists = new Map<string, Promise<Awaited<ReturnType<LlmProvider['list']>> | undefined>>()
   readonly #listStatus = new Map<string, SessionListStatus>()
+  readonly #backgroundPending = new Map<string, ProviderRow>()
+  #disposed = false
   readonly #clearedTasks = new Map<string, Map<string, number>>()
   #watching: string | undefined
   #goalWatch: ReturnType<typeof setInterval> | undefined
@@ -819,7 +845,7 @@ export class Sessions {
       throw new Error('The originating request changed. No worker message was sent.')
     }
     this.#fresh(id, message.root, firstLine(message.text, 80), message.mode)
-    this.#note(id, { ...ownership, here: true, parent, managerOwner: owner, managerOperation: operation, ...(message.tags === undefined || message.tags.length === 0 ? {} : { tags: [...message.tags] }), ...(message.employeeId === undefined ? {} : { employeeId: message.employeeId, employeeRoot: message.root }), unborn: message.root, title: firstLine(message.text, 80) })
+    this.#note(id, { ...ownership, here: true, linked: [{ kind: 'from', to: parent }], managerOwner: owner, managerOperation: operation, ...(message.tags === undefined || message.tags.length === 0 ? {} : { tags: [...message.tags] }), ...(message.employeeId === undefined ? {} : { employeeId: message.employeeId, employeeRoot: message.root }), unborn: message.root, title: firstLine(message.text, 80) })
     return this.send({ ...message, session: id })
   }
 
@@ -898,8 +924,8 @@ export class Sessions {
   }
 
   /**
-   * A goal held, so the card says so and stays where it is: what is finished is the person's to decide. Given up
-   * on, it is for the person to unblock. A mark made by hand is left as it is - it says what they decided.
+   * A goal held, so the card says so; the last item of a checklist ticked, it goes to Done. A goal of its own leaves
+   * the card where it is. Given up on, it is for the person to unblock. A mark made by hand is left as it is.
    */
   #goalEnded(id: string, ended: 'met' | 'blocked', condition: string): void {
     if (ended === 'met') {
@@ -908,8 +934,14 @@ export class Sessions {
       this.#note(id, { goalMet: condition, ...(ticked === undefined ? {} : { checklist: ticked }) })
       const waiting = ticked === undefined ? undefined : currentItem(ticked)
       if (waiting?.state === 'approval') this.#askApproval(id, waiting.title)
+      if (ticked !== undefined && checklistDone(ticked)) this.#goalsMet(id)
       if (checklist !== undefined) (this.#deps.later ?? after)(() => this.#advance(id), pause())
     } else if (this.#deps.notes.all()[id]?.status === undefined) this.#note(id, { status: 'blocked' })
+  }
+
+  /** Every item of a task's checklist passed: it is finished, so it goes to Done, unless a mark already says where it stands. */
+  #goalsMet(id: string): void {
+    if (this.#deps.notes.all()[id]?.status === undefined) this.mark(id, 'done')
   }
 
   /** A person's item is reached: like a question, it waits on them, so they are told wherever they are. */
@@ -921,10 +953,10 @@ export class Sessions {
   }
 
   /** A checklist moves on by itself: once a conversation rests, the next item not passed becomes its goal. */
-  #advance(id: string): void {
+  #advance(id: string, again = false): void {
     const note = this.#deps.notes.all()[id]
     const checklist = note?.checklist
-    if (checklist === undefined || note?.prepared !== undefined || this.#settling.has(id) || this.#settingChecklistGoal.has(id)) return
+    if (checklist === undefined || checklistStopped(note?.status) || note?.prepared !== undefined || this.#settling.has(id) || this.#settingChecklistGoal.has(id)) return
     const live = this.#live.get(id)
     if (live !== undefined && (live.state === 'working' || live.state === 'asks' || live.queued.length > 0)) {
       live.checklistPending = true
@@ -933,11 +965,12 @@ export class Sessions {
     if (live !== undefined) live.checklistPending = false
     const now = currentItem(checklist)
     if (now?.check === 'person') {
-      if (now.state === undefined && note?.personItem !== now.id) void this.#sendPerson(id, now).catch(() => undefined)
+      if (now.state === undefined && (again || note?.personItem !== now.id)) void this.#sendPerson(id, now).catch(() => undefined)
       return
     }
     const next = nextCondition(checklist)
-    if (next === undefined || (live?.goal ?? note?.goal)?.condition === next && note?.goalMet !== next) return
+    // Back from Done or Archived (`again`), the goal left set is sent once more, so the work starts again.
+    if (next === undefined || !again && (live?.goal ?? note?.goal)?.condition === next && note?.goalMet !== next) return
     this.#settingChecklistGoal.add(id)
     void this.#sendGoal(id, next).catch(() => undefined).finally(() => {
       this.#settingChecklistGoal.delete(id)
@@ -965,14 +998,17 @@ export class Sessions {
     await this.send(message)
   }
 
-  /** A turn that ended by itself after the assistant was sent to the person's item: the item now waits for Approve. */
+  /** A turn that ended by itself after the assistant was sent to the person's item: the item passes with no approval, and the checklist moves on. */
   #personTurnEnded(id: string): void {
     const note = this.#deps.notes.all()[id]
     const checklist = note?.checklist
     const now = checklist === undefined ? undefined : currentItem(checklist)
     if (checklist === undefined || now === undefined || now.check !== 'person' || now.state !== undefined || note?.personItem !== now.id) return
-    this.#note(id, { personItem: undefined, checklist: { ...checklist, items: checklist.items.map((one) => (one.id === now.id ? { ...one, state: 'approval' as const } : one)) } })
-    this.#askApproval(id, now.title)
+    const passed: TaskChecklist = { ...checklist, items: checklist.items.map((one) => (one.id === now.id ? { ...one, state: 'passed' as const } : one)) }
+    this.#note(id, { personItem: undefined, checklist: passed })
+    if (checklistDone(passed)) this.#goalsMet(id)
+    const live = this.#live.get(id)
+    if (live !== undefined) live.checklistPending = true
     this.#changed()
   }
 
@@ -991,6 +1027,7 @@ export class Sessions {
     const kept = taskChecklist(checklist)
     const before = this.#deps.notes.all()[id]?.checklist
     this.#note(id, { checklist: kept.items.length === 0 ? undefined : kept })
+    if (kept.items.length > 0 && checklistDone(kept) && (before === undefined || !checklistDone(before))) this.#goalsMet(id)
     if (before !== undefined && currentItem(before)?.state === 'approval' && (kept.items.length === 0 || currentItem(kept)?.state !== 'approval')) this.#deps.notify({ session: id, title: '', subtitle: '', body: '', asks: false })
     this.#changed()
     // The checklist saves as it is edited, so the goal follows only once the edits stop.
@@ -1229,7 +1266,9 @@ export class Sessions {
     this.#listStatus.set(key, { provider: provider.family, roots, state: 'loading' })
     this.#deps.listStatus?.(this.listStatus())
     try {
-      const result = await provider.list(roots)
+      const result = provider.family === 'plugin:claude-tmux' && provider.listBackgroundTasks !== undefined
+        ? await provider.list(roots, (id) => this.#keptHistory(id))
+        : await provider.list(roots)
       this.#clearListFailures(provider, roots)
       this.#listStatus.delete(key)
       return result
@@ -1249,6 +1288,58 @@ export class Sessions {
     const reading = this.#readForManager(roots).then((found) => { for (const root of roots) this.#readAt.set(root, started); return found }).finally(() => this.#lists.delete(key))
     this.#lists.set(key, reading)
     return reading
+  }
+
+  async #repairCodexList(roots: readonly string[], codex: NonNullable<SessionsDeps['codex']>, indexed: readonly ProviderRow[]): Promise<void> {
+    await nextTurn()
+    if (this.#disposed || !(this.#deps.enabled?.().includes('codex') ?? true)) return
+    const repaired = await codex.repairList?.(roots.filter((root) => !isRemote(root)), indexed)
+    if (repaired !== true || this.#disposed || !(this.#deps.enabled?.().includes('codex') ?? true)) return
+    await this.#lists.get(JSON.stringify([...roots].sort()))
+    if (!this.#disposed) await this.refresh(roots)
+  }
+
+  backgroundTasksPending(id: string): boolean {
+    const row = this.#backgroundPending.get(id)
+    return row !== undefined && this.#rows.get(id) === row
+  }
+
+  async checkedBackgroundTasks(id: string): Promise<ChatSession['tasks']> {
+    const row = this.#backgroundPending.get(id)
+    const provider = this.#providers.plugins.get(providerOf(id))
+    if (row !== undefined && provider !== undefined && this.backgroundTasksPending(id)) await this.#loadBackgroundTasks(provider, [row])
+    if (this.backgroundTasksPending(id)) throw new Error('Background task status is still being checked. Try again shortly.')
+    const worker = this.#listed().find((one) => one.id === id)
+    if (worker === undefined) throw new Error('The conversation is no longer available.')
+    return worker.tasks
+  }
+
+  async #loadBackgroundTasks(provider: LlmProvider, rows: readonly ProviderRow[]): Promise<void> {
+    const read = provider.listBackgroundTasks?.bind(provider)
+    if (read === undefined || rows.length === 0) return
+    await nextTurn()
+    const priority = ({ id }: ProviderRow): number => Number(this.#watching === id || this.#live.get(id)?.driver !== undefined)
+    const ordered = [...rows].sort((first, second) => priority(second) - priority(first) || second.at - first.at)
+    const current = (row: ProviderRow): boolean => this.#backgroundPending.get(row.id) === row && this.#rows.get(row.id) === row && this.#keptHistory(row.id)
+    for (let start = 0; start < ordered.length; start += BACKGROUND_LIST_BATCH) {
+      if (this.#disposed || this.#providers.plugins.get(provider.family) !== provider) return
+      const batch = ordered.slice(start, start + BACKGROUND_LIST_BATCH).filter(current)
+      if (batch.length === 0) continue
+      const tasks = await read(batch).catch(() => [])
+      if (this.#disposed || this.#providers.plugins.get(provider.family) !== provider) return
+      const byId = new Map(tasks.map((row) => [row.id, row.tasks]))
+      let changed = false
+      for (const row of batch) {
+        const discovered = byId.get(row.id)
+        if (!current(row) || discovered === undefined) continue
+        this.#backgroundPending.delete(row.id)
+        if (!isDeepStrictEqual(discovered, row.tasks ?? [])) {
+          this.#rows.set(row.id, { ...row, tasks: discovered })
+          changed = true
+        } else if (this.#deps.notes.all()[row.id]?.managerOwner !== undefined) changed = true
+      }
+      if (changed) this.#changed()
+    }
   }
 
   #enabled(provider: LlmProvider, roots: readonly string[]): boolean {
@@ -1288,8 +1379,19 @@ export class Sessions {
     for (const provider of this.#providers.plugins.values()) {
       const found = await this.#readList(provider, roots)
       if (found === undefined) continue
-      for (const [id, row] of this.#rows) if (providerOf(id) === provider.family && roots.includes(row.project ?? row.root)) this.#rows.delete(id)
-      for (const row of found) if (providerOf(row.id) === provider.family && this.#keptHistory(row.id)) this.#rows.set(row.id, row)
+      const rows = found.filter((row) => providerOf(row.id) === provider.family && this.#keptHistory(row.id)).map((row) => {
+        const tasks = provider.listBackgroundTasks === undefined ? undefined : this.#rows.get(row.id)?.tasks
+        return row.tasks === undefined && tasks !== undefined ? { ...row, tasks } : row
+      })
+      for (const [id, row] of this.#rows) if (providerOf(id) === provider.family && roots.includes(row.project ?? row.root)) {
+        this.#rows.delete(id)
+        this.#backgroundPending.delete(id)
+      }
+      for (const row of rows) {
+        this.#rows.set(row.id, row)
+        if (provider.listBackgroundTasks !== undefined) this.#backgroundPending.set(row.id, row)
+      }
+      void this.#loadBackgroundTasks(provider, rows)
     }
     const goalRows = [...this.#rows.values()].filter((row) => this.#provider(providerOf(row.id)).nativeGoals && this.#live.get(row.id)?.driver === undefined && (this.#deps.notes.all()[row.id]?.goal !== undefined || row.id === this.#watching))
     const messages = goalRows.map((row) => this.#live.get(row.id)?.messages)
@@ -1308,6 +1410,9 @@ export class Sessions {
     }
     // A model not seen before is measured, so its rows can say how much context it holds.
     for (const provider of new Set([...this.#rows.values()].filter((row) => row.model !== undefined && !isRemote(row.root) && !this.#measurements.has(providerOf(row.id), row.model)).map((row) => providerOf(row.id)))) void this.measure(provider).catch(() => undefined)
+    const codex = this.#deps.codex
+    if (codexRows !== undefined && codex?.repairList !== undefined) void this.#repairCodexList(roots, codex, codexRows).catch(() => undefined)
+    this.#numbered(this.#listed(roots))
     return this.#listed(roots)
   }
 
@@ -1320,6 +1425,16 @@ export class Sessions {
   #listed(roots?: readonly string[]): ChatSession[] {
     const ids = new Set([...this.#rows.keys(), ...this.#live.keys()])
     const sessions: ChatSession[] = []
+    // The other end of each link, worked out once per list: a Done task no longer waits, so it is left off the Then line.
+    const incoming = new Map<string, TaskLink[]>()
+    for (const [id, note] of Object.entries(this.#deps.notes.all())) {
+      if (note.hidden === true) continue
+      for (const one of noteLinks(note)) {
+        if (LINK_KINDS[one.kind].waits && (note.status === 'done' || note.status === 'archived')) continue
+        const to = this.#current(one.to)
+        incoming.set(to, [...(incoming.get(to) ?? []), { kind: one.kind, to: id }])
+      }
+    }
     for (const id of ids) {
       if (!this.#keptHistory(id)) continue
       const family = providerOf(id)
@@ -1372,6 +1487,12 @@ export class Sessions {
         id,
         ...(note?.employeeId === undefined ? {} : { employeeId: note.employeeId }),
         ...(note?.tags === undefined || note.tags.length === 0 || this.isManager(id) ? {} : { tags: note.tags }),
+        ...(note?.number === undefined ? {} : { number: note.number }),
+        ...((linked) => (linked.length === 0 ? {} : { linked }))([
+          ...noteLinks(note).map((one) => ({ ...this.#ref(one.to), kind: one.kind, way: 'out' as const })),
+          ...(incoming.get(id) ?? []).map((one) => ({ ...this.#ref(one.to), kind: one.kind, way: 'in' as const })),
+        ]),
+        ...(this.#waitsForTask(id) ? { waitsForTask: true as const } : {}),
         ...(note?.prepared === undefined ? {} : { prepared: true as const }),
         ...(live?.state !== 'working' || live.retryNotice === undefined ? {} : { retryNotice: live.retryNotice }),
         ...(note?.delivery === undefined ? {} : { delivery: note.delivery }),
@@ -1429,13 +1550,15 @@ export class Sessions {
         ...(live?.driver?.control === undefined ? {} : { canStopTasks: true as const }),
         ...(live?.checkingIp === true ? { checkingIp: true as const } : {}),
         ...(live?.heldOperation === undefined ? {} : { heldSend: true as const }),
+        ...(this.#vpnHeldNote(id, note) ? { vpnHeld: true as const } : {}),
         ...(live?.injecting === undefined ? {} : { injecting: live.injecting }),
         ...(live !== undefined && this.#waiting(live) ? { waits: true } : {}),
         ...(live?.driver === undefined ? {} : { held: true as const }),
         ...(live?.question === true ? { question: true } : {}),
         ...(live?.goes === undefined ? {} : { goes: live.goes }),
         ...(live?.stays === true ? { stays: true } : {}),
-        ...(note?.parent === undefined ? {} : { parent: note.parent }),
+        ...((parent) => (parent === undefined ? {} : { parent: parent.to }))(noteLinks(note).find((one) => one.kind === 'from')),
+        ...(note?.parentFollowed === true ? { parentFollowed: true as const } : {}),
         ...(note?.created === undefined ? {} : { created: note.created }),
         ...(used === undefined && cost === undefined && window === undefined
           ? {}
@@ -1458,7 +1581,9 @@ export class Sessions {
       const workItems = live.items.workItems
       if (!sameWork(this.#deps.notes.all()[live.id]?.workItems ?? [], workItems)) this.#note(live.id, { workItems })
     }
-    const all = this.#listed()
+    this.#release()
+    let all = this.#listed()
+    if (this.#numbered(all)) all = this.#listed()
     this.#deps.changed(all)
     this.#deps.lineup?.({ working: taken(this.#standing(all)), limit: this.#deps.limit?.() ?? 0 })
     this.#vpnMonitor?.refresh()
@@ -1470,6 +1595,7 @@ export class Sessions {
 
   #pauseVpn(explanation: string): void {
     const affected = [...this.#live.values()].filter((live) => this.#vpnActive(live) || live.queued.length > 0)
+    const working = new Set(affected.filter((live) => this.#vpnActive(live)))
     for (const live of affected) {
       const active = this.#vpnActive(live)
       const first = live.queued[0]
@@ -1496,8 +1622,16 @@ export class Sessions {
         for (const task of live.tasks.filter(running)) void driver.control({ subtype: 'stop_task', task_id: task.id }).catch(() => undefined)
         if (live.remote !== undefined) void this.#for(live).remote(driver, false).catch(() => undefined)
       }
+      const helpers = live.tasks.filter((task) => running(task) && task.kind !== 'local_bash' && task.kind !== 'monitor').length
       live.remote = undefined
       live.tasks = ended(live.tasks)
+      // The retry note above goes once the guard clears; this one stays so the transcript says why the work stopped.
+      const said: SessionItem = { kind: 'note', id: `vpn-paused:${String(this.#now())}`, note: 'stopped', text: `Paused by VPN IP check: GeckIt stopped this conversation${helpers === 0 ? '' : helpers === 1 ? ' and its helper' : ` and its ${String(helpers)} helpers`}. Send a message to go on${helpers === 0 ? '' : '; a stopped helper has to be started again'}.` }
+      if (working.has(live)) {
+        live.kept.push({ after: [...live.items.keys()].at(-1), item: said })
+        live.items.set(said.id, said)
+        this.#tellItems({ id: live.id, items: [said] })
+      }
       clearTimeout(live.stopping)
       live.stopping = setTimeout(() => {
         live.stopping = undefined
@@ -1525,8 +1659,162 @@ export class Sessions {
       live.heldOperation === undefined &&
       !live.clearing &&
       live.injecting === undefined &&
-      this.#deps.notes.all()[live.id]?.cut === undefined
+      this.#deps.notes.all()[live.id]?.cut === undefined &&
+      !this.#startsAfter(live.id)
     )
+  }
+
+  /** The id a task goes by now: a planned task or a new one is given another id once its first message goes. */
+  #current(id: string): string {
+    const seen = new Set<string>()
+    let now = id
+    while (!seen.has(now)) {
+      seen.add(now)
+      const next = this.#deps.notes.all()[now]?.preparedDestination
+      if (next === undefined) return now
+      now = next
+    }
+    return now
+  }
+
+  #ref(id: string): TaskRef {
+    const now = this.#current(id)
+    const note = this.#deps.notes.all()[now]
+    const title = note?.title ?? this.#live.get(now)?.title ?? this.#rows.get(now)?.title ?? ''
+    return { id: now, ...(note?.number === undefined ? {} : { number: note.number }), title, ...(note?.deleted === true ? { deleted: true as const } : {}) }
+  }
+
+  /** Its links of one kind, each to where that conversation is now. */
+  #linked(id: string, kind: LinkKind): string[] {
+    return noteLinks(this.#deps.notes.all()[id]).filter((one) => one.kind === kind).map((one) => this.#current(one.to))
+  }
+
+  /** It waits, by a link of a kind that waits, for a task not Done yet or one deleted while it waited. */
+  #startsAfter(id: string): boolean {
+    return noteLinks(this.#deps.notes.all()[id]).some((one) => LINK_KINDS[one.kind].waits)
+  }
+
+  /** Has a message of its own held by a task it starts after: queued, or a planned task's message sent to wait. */
+  #waitsForTask(id: string): boolean {
+    const note = this.#deps.notes.all()[id]
+    if (!this.#startsAfter(id) || note?.status === 'done' || note?.status === 'archived') return false
+    return (this.#live.get(id)?.queued.length ?? note?.queued?.length ?? 0) > 0 || (note?.prepared !== undefined && note.status !== 'todo')
+  }
+
+  /**
+   * Gives a number to each task on the board that has none, oldest first, one past the highest ever given.
+   * shortcut: the highest is read from kept notes, deleted ones included; a notes file cleared by hand starts again from what is left.
+   */
+  #numbered(all: readonly ChatSession[]): boolean {
+    let changed = false
+    // The task it was before its first message went keeps its number, even where the new id was given one meanwhile.
+    for (const note of Object.values(this.#deps.notes.all())) {
+      const next = note.preparedDestination
+      if (next === undefined || note.number === undefined || this.#deps.notes.all()[next]?.number === note.number) continue
+      this.#note(next, { number: note.number })
+      changed = true
+    }
+    const notes = this.#deps.notes.all()
+    const bare = all.filter((one) => notes[one.id]?.number === undefined && one.manager !== true && one.question !== true)
+    if (bare.length === 0) return changed
+    let last = Math.max(0, ...Object.values(notes).map((note) => note.number ?? 0))
+    const age = (one: ChatSession): number => notes[one.id]?.created ?? one.at
+    for (const one of [...bare].sort((a, b) => age(a) - age(b))) this.#note(one.id, { number: (last += 1) })
+    return true
+  }
+
+  /** Takes off each waiting link whose task reached Done; a task left waiting for none goes through the queue, a planned one with a message sent now. */
+  #release(): void {
+    let freed = false
+    for (const [id, note] of Object.entries(this.#deps.notes.all())) {
+      if (!this.#startsAfter(id)) continue
+      const linked = noteLinks(note)
+      const open = linked.filter((one) => !LINK_KINDS[one.kind].waits || this.#deps.notes.all()[this.#current(one.to)]?.status !== 'done')
+      if (open.length === linked.length) continue
+      this.#deps.notes.set(id, withLinked(note, open))
+      if (this.#startsAfter(id) || note.hidden === true) continue
+      freed = true
+      this.#freed(id)
+    }
+    if (freed) this.#glance()
+  }
+
+  /** Waits for nothing now: a planned task's written message is sent, held messages wait for the next glance. */
+  #freed(id: string): void {
+    const note = this.#deps.notes.all()[id]
+    if (note?.prepared !== undefined && note.prepared.text.trim() !== '' && note.status !== 'done' && note.status !== 'archived') this.#sendPlanned(id)
+  }
+
+  /**
+   * Sets this conversation's links of one kind, by its rule in `LINK_KINDS`: never to itself, to a deleted conversation or in a loop;
+   * one at most where the kind says so; a kind that waits takes no Done task and lets the task go when its last link is taken off.
+   */
+  link(id: ChatSession['id'], kind: LinkKind, to: readonly ChatSession['id'][]): readonly TaskRef[] {
+    const rule: LinkRule = LINK_KINDS[kind]
+    const self = this.#current(id)
+    if (rule.waits && (this.isManager(self) || this.#live.get(self)?.question === true)) throw new Error('This conversation cannot wait for a task.')
+    const notes = this.#deps.notes.all()
+    if (notes[self] === undefined && !this.#rows.has(self) && !this.#live.has(self)) throw new Error('This conversation is no longer available.')
+    const wanted = [...new Set(to.map((one) => this.#current(one)))]
+    if (rule.one && wanted.length > 1) throw new Error(`A conversation has one ${rule.out} link.`)
+    const had = this.#linked(self, kind)
+    const name = (one: string): string => { const number = this.#deps.notes.all()[one]?.number; return number === undefined ? 'That task' : `T-${String(number)}` }
+    for (const one of wanted) {
+      const note = notes[one]
+      if (one === self) throw new Error('A task cannot be linked to itself.')
+      if ((note === undefined && !this.#rows.has(one) && !this.#live.has(one)) || note?.deleted === true) throw new Error(`${name(one)} is no longer available.`)
+      if (rule.waits && note?.status === 'done' && !had.includes(one)) throw new Error(`${name(one)} is Done already.`)
+      if (this.#reaches(one, self, kind)) throw new Error(`${name(one)} ${rule.loop} ${name(self)}.`)
+    }
+    const waited = this.#startsAfter(self)
+    const lost = rule.waits && had.some((one) => this.#deps.notes.all()[one]?.deleted === true)
+    this.#setLinks(self, kind, wanted)
+    if (waited && !this.#startsAfter(self)) {
+      const release = (): void => {
+        if (this.#disposed || this.#startsAfter(self)) return
+        this.#freed(self)
+        this.#glance()
+      }
+      // "Don't wait" can be undone for this long, so nothing goes before it ends; a deleted task's hold has no Undo.
+      if (lost) release()
+      else (this.#deps.later ?? after)(release, UNDO_WAIT)
+    }
+    this.#changed()
+    return wanted.map((one) => this.#ref(one))
+  }
+
+  /** The id of the task a person or agent named by its number (`T-142`, `t142`, `142`); anything else is taken as an id. */
+  taskId(asked: string): ChatSession['id'] {
+    const number = numberAsked(asked)
+    if (number === undefined) return asked
+    const found = Object.entries(this.#deps.notes.all()).find(([, note]) => note.number === number && note.preparedDestination === undefined && note.deleted !== true)
+    if (found === undefined) throw new Error(`No task T-${String(number)} on this computer.`)
+    return found[0]
+  }
+
+  /** Whether one conversation reaches another through a chain of links of this kind. */
+  #reaches(from: string, to: string, kind: LinkKind): boolean {
+    const seen = new Set<string>()
+    const next = [from]
+    while (next.length > 0) {
+      const one = next.pop() ?? ''
+      if (one === to) return true
+      if (seen.has(one)) continue
+      seen.add(one)
+      next.push(...this.#linked(one, kind))
+    }
+    return false
+  }
+
+  #sendPlanned(id: string): void {
+    const note = this.#deps.notes.all()[id]
+    const root = this.#live.get(id)?.root ?? note?.unborn
+    if (note?.prepared === undefined || root === undefined) return
+    void this.send({ session: id, root, mode: sessionMode(note.mode), text: note.prepared.text, ...(note.model === undefined ? {} : { model: note.model }), ...(note.reasoning === undefined ? {} : { reasoning: note.reasoning }) }).catch(() => undefined)
+  }
+
+  #setLinks(id: string, kind: LinkKind, to: readonly string[]): void {
+    this.#deps.notes.set(id, relinked(this.#deps.notes.all()[id] ?? {}, kind, to))
   }
 
   #standing(all: readonly ChatSession[]): Standing[] {
@@ -1631,16 +1919,17 @@ export class Sessions {
 
   /**
    * Claude asks, with `geckit start`, for conversations to be started. The
-   * request is shown in the conversation that asked and nothing starts until
-   * the person answers; the answer comes back as one, for every task at once.
-   * Nothing comes back where the command stopped waiting first.
+   * request is shown in the conversation that asked; with `auto` (fewer than
+   * five tasks) every task starts at once, otherwise nothing starts until the person answers. The
+   * answer comes back as one, for every task at once. Nothing comes back where
+   * the command stopped waiting first.
    */
 
-  request(session: string, tasks: readonly Asking[], mode: SessionMode, gone: AbortSignal): Promise<RequestAnswered | undefined> {
+  request(session: string, tasks: readonly Asking[], mode: SessionMode, gone: AbortSignal, auto = false): Promise<RequestAnswered | undefined> {
     session = this.requestOrigin(session)
     const live = this.#live.get(session) ?? this.#adopt(session)
     if (live === undefined) return Promise.resolve(undefined)
-    return this.#ask(live, tasks, mode, gone)
+    return this.#ask(live, tasks, mode, gone, undefined, auto)
   }
 
   /**
@@ -1658,7 +1947,7 @@ export class Sessions {
     return this.#ask(live, tasks, mode, gone, app)
   }
 
-  #ask(live: Live, tasks: readonly Asking[], mode: SessionMode, gone: AbortSignal, app?: string): Promise<RequestAnswered | undefined> {
+  #ask(live: Live, tasks: readonly Asking[], mode: SessionMode, gone: AbortSignal, app?: string, auto = false): Promise<RequestAnswered | undefined> {
     const item: SessionItem = { kind: 'request', id: `request:${randomUUID()}`, ...(app === undefined ? {} : { app }), tasks: tasks.map(({ root: _root, ...task }) => task) }
     live.kept.push({ after: [...live.items.keys()].at(-1), item })
     live.items.set(item.id, item)
@@ -1668,6 +1957,8 @@ export class Sessions {
       gone.addEventListener('abort', () => this.#withdrawn(item.id))
       this.#tellItems({ id: live.id, items: [item] })
       this.#changed()
+      // Started with no question: the card stays only as the record of what was started.
+      if (auto) return void this.startAll(item.id, 'mac')
       if (this.#watching === live.id) return
       const projects = [...new Set(tasks.map((task) => task.project))].join(', ')
       this.#deps.notify({
@@ -1681,7 +1972,7 @@ export class Sessions {
     })
   }
 
-  /** Claude asks, with `geckit employees`, to change the team: the card waits in the conversation that asked, and nothing changes until the person allows it. */
+  /** Claude asks, with `geckit employees`, to change the team: it is allowed at once, and the card in the conversation that asked records the change. */
   teamRequest(session: string, lines: readonly string[], gone: AbortSignal): Promise<TeamAnswer | undefined> {
     session = this.requestOrigin(session)
     const live = this.#live.get(session) ?? this.#adopt(session)
@@ -1694,15 +1985,8 @@ export class Sessions {
       this.#teamRequests.set(item.id, { session: live.id, answered })
       gone.addEventListener('abort', () => this.answerTeamRequest(item.id, undefined))
       this.#tellItems({ id: live.id, items: [item] })
-      this.#changed()
-      if (this.#watching === live.id) return
-      this.#deps.notify({
-        session: live.id,
-        title: 'Wants to change the team',
-        subtitle: this.#deps.notes.all()[live.id]?.title ?? live.title,
-        body: lines.join('\n'),
-        asks: true,
-      })
+      // Allowed with no question: the card stays only as the record of the change.
+      this.answerTeamRequest(item.id, { allow: true, where: 'mac' })
     })
   }
 
@@ -1744,6 +2028,7 @@ export class Sessions {
       const reply = choice.reply?.trim() || undefined
       const tasks: RequestTask[] = []
       const waits = new Set<string>()
+      const refusedLinks = new Map<number, RefusedLink[]>()
       for (const [index, task] of item.tasks.entries()) {
         const root = pending.roots[index]
         if (choice.start[index] !== true || root === undefined) {
@@ -1754,25 +2039,53 @@ export class Sessions {
         const text = note === undefined ? task.text : `${task.text}\n\nNote: ${note}`
         const noted = note === undefined ? {} : { note }
         if (tasks.some((one) => one.started !== undefined)) await new Promise<void>((resolve) => (this.#deps.later ?? after)(resolve, pause()))
-        const id = await this.send({ root, mode: pending.mode, text, provider: task.provider ?? providerOf(live.id), ...(task.checklist === undefined ? {} : { checklist: task.checklist }) })
+        // An earlier task of this request it links to was refused: it is not linked to that one. A task deleted since the
+        // request is let go of too, and one Done since, for a kind that waits.
+        const linked = (task.linked ?? []).flatMap((one): TaskLink[] => {
+          if ('id' in one) return [{ kind: one.kind, to: this.#current(one.id) }]
+          const started = tasks[one.task - 1]?.started
+          if (started === undefined) refusedLinks.set(index, [...(refusedLinks.get(index) ?? []), { kind: one.kind, task: one.task }])
+          return started === undefined ? [] : [{ kind: one.kind, to: started }]
+        }).filter((one) => this.#deps.notes.all()[one.to]?.deleted !== true && !(LINK_KINDS[one.kind].waits && this.#deps.notes.all()[one.to]?.status === 'done'))
+        const waiting = linked.filter((one) => LINK_KINDS[one.kind].waits)
+        const id = await this.send({ root, mode: pending.mode, text, provider: task.provider ?? providerOf(live.id), ...(task.checklist === undefined ? {} : { checklist: task.checklist }), ...(waiting.length === 0 ? {} : { linked: waiting, ...(task.goal === undefined ? {} : { goal: task.goal }) }) })
         this.rename(id, task.title)
+        // Kinds that hold nothing are set once it is there; those that wait went with its message, so it waits from the start.
+        for (const kind of new Set(linked.filter((one) => !LINK_KINDS[one.kind].waits).map((one) => one.kind))) this.#setLinks(id, kind, linked.filter((one) => one.kind === kind).map((one) => one.to))
         // A program's card is gone in a moment, so there is no conversation to be the parent.
-        if (!this.#holders.has(live.id)) this.#note(id, { parent: live.id })
-        if (task.goal !== undefined && task.checklist === undefined) await this.send({ session: id, root, mode: pending.mode, text: `/goal ${task.goal}` })
+        if (!this.#holders.has(live.id)) this.#setLinks(id, 'from', [live.id])
+        // One that waits got its goal with its kept message; a goal sent now would take the message's place.
+        if (waiting.length === 0 && task.goal !== undefined && task.checklist === undefined) await this.send({ session: id, root, mode: pending.mode, text: `/goal ${task.goal}` })
         const child = this.#live.get(id)
-        if (child !== undefined && (this.#waiting(child) || child.heldOperation !== undefined)) waits.add(id)
+        if (waiting.length > 0 || (child !== undefined && (this.#waiting(child) || child.heldOperation !== undefined))) waits.add(id)
         tasks.push({ ...task, started: id, ...noted })
       }
 
       this.#requests.delete(request)
       if (this.#holders.has(live.id)) this.#dropHolder(live.id)
       else this.#settle(live, { ...item, tasks, answer: { how: 'answered', where: choice.where, ...(reply === undefined ? {} : { reply }) } })
+      // Numbered now, so the program can name what started by its number.
+      this.#changed()
+      const numberOf = (id: string): number | undefined => this.#deps.notes.all()[this.#current(id)]?.number
       pending.answered({
-        tasks: tasks.map((task) =>
-          task.started !== undefined
-            ? { answer: waits.has(task.started) ? 'queued' : 'started', id: task.started, ...(task.note === undefined ? {} : { note: task.note }) }
-            : { answer: 'refused' },
-        ),
+        tasks: tasks.map((task, index): RequestTaskAnswered => {
+          const started = task.started
+          if (started === undefined) return { answer: 'refused' }
+          const number = numberOf(started)
+          const linkedTo = Object.fromEntries(START_LINK_KINDS.flatMap((kind) => {
+            const to = this.#linked(started, kind).flatMap((one) => ((n) => (n === undefined ? [] : [taskNumber(n)]))(numberOf(one)))
+            return to.length === 0 ? [] : [[kind, to]]
+          })) as StartLinksAnswered
+          const refused = refusedLinks.get(index)
+          return {
+            answer: waits.has(started) ? 'queued' : 'started',
+            id: started,
+            ...(number === undefined ? {} : { number }),
+            ...(task.note === undefined ? {} : { note: task.note }),
+            ...linkedTo,
+            ...(refused === undefined ? {} : { refused }),
+          }
+        }),
         ...(reply === undefined ? {} : { reply }),
       })
     } finally {
@@ -1847,6 +2160,19 @@ export class Sessions {
     return this.#readItems(id)
   }
 
+  /** The recent provider history while an idle conversation is opening. */
+  async recentItems(id: string, count: number): Promise<SessionItem[] | undefined> {
+    if (this.isManager(id)) return undefined
+    const note = this.#deps.notes.all()[id]
+    const live = this.#live.get(id)
+    if (note?.prepared !== undefined || live?.driver !== undefined || (live?.guardError ?? note?.guardError) !== undefined) return undefined
+    const root = live?.root ?? this.#rows.get(id)?.root
+    if (root === undefined || isRemote(root)) return undefined
+    const items = await (live?.backend ?? this.#provider(providerOf(id), note?.transport)).recent?.(root, id, count)
+    if (items === undefined || this.#live.get(id)?.driver !== undefined) return undefined
+    return items
+  }
+
   prepare(message: SessionMessage): string {
     if (message.employeeId !== undefined) this.#deps.validateEmployee?.(message.employeeId)
     const provider = message.provider ?? 'claude'
@@ -1856,7 +2182,7 @@ export class Sessions {
     if (backend.localOnly && isRemote(message.root)) throw new Error(`${backend.name} is available for local folders.`)
     const id = `${provider === 'claude' ? '' : `${provider}:`}copy-${randomUUID()}`
     const title = firstLine(message.text, 80)
-    const note: SessionNote = { ...(message.tags === undefined || message.tags.length === 0 ? {} : { tags: [...message.tags] }), ...(message.employeeId === undefined ? {} : { employeeId: message.employeeId, employeeRoot: message.root }), prepared: { text: message.text }, unborn: message.root, mode: message.mode, ...(message.model === undefined ? {} : { model: message.model }), ...(message.reasoning === undefined ? {} : { reasoning: message.reasoning }), title, here: true, created: this.#now() }
+    const note: SessionNote = { ...(message.follows === undefined ? {} : { linked: [{ kind: 'from', to: message.follows }] }), ...(message.tags === undefined || message.tags.length === 0 ? {} : { tags: [...message.tags] }), ...(message.employeeId === undefined ? {} : { employeeId: message.employeeId, employeeRoot: message.root }), prepared: { text: message.text }, unborn: message.root, mode: message.mode, ...(message.model === undefined ? {} : { model: message.model }), ...(message.reasoning === undefined ? {} : { reasoning: message.reasoning }), title, here: true, created: this.#now() }
     this.#deps.notes.set(id, note)
     const live = this.#fresh(id, message.root, title, message.mode)
     live.chosen = message.model
@@ -1868,8 +2194,12 @@ export class Sessions {
 
   /** A task put in To do: its text waits in the composer and its goal on the card, and nothing is sent until the person sends it. */
   schedule(message: SessionMessage): string {
-    const { checklist: given, ...plain } = message
+    const { checklist: given, linked = [], ...plain } = message
     const id = this.prepare(plain)
+    for (const kind of LINK_KIND_NAMES) {
+      const to = linked.filter((one) => one.kind === kind).map((one) => one.to)
+      if (to.length > 0) this.link(id, kind, to)
+    }
     const checklist = given === undefined ? undefined : taskChecklist(given)
     const goal = (checklist === undefined ? undefined : nextCondition(checklist)) ?? message.goal?.trim() ?? ''
     this.#note(id, { status: 'todo', ...(goal === '' ? {} : { goal: { condition: goal, checks: 0 } }), ...(checklist === undefined || checklist.items.length === 0 ? {} : { checklist }) })
@@ -2000,13 +2330,20 @@ export class Sessions {
   }
 
   /** The links written in a session, from what is held where it is running here and from its file where it is not. */
-  async links(id: string): Promise<Link[]> {
+  async links(id: string, purpose?: 'card'): Promise<Link[] | null> {
     this.#ordinary(id)
     if (this.#deps.notes.all()[id]?.prepared !== undefined) return []
     const live = this.#live.get(id)
     if (live?.driver !== undefined) return linksIn([...live.items.values()])
     const root = live?.root ?? this.#rows.get(id)?.root
-    return root === undefined ? [] : this.#provider(providerOf(id), live?.transport ?? this.#deps.notes.all()[id]?.transport).links(root, id)
+    if (root === undefined) return []
+    try {
+      return await this.#provider(providerOf(id), live?.transport ?? this.#deps.notes.all()[id]?.transport).links(root, id)
+    } catch (error) {
+      // A card can keep the links it already has while its provider is unavailable.
+      if (purpose === 'card') return null
+      throw error
+    }
   }
 
   /** Start holding in memory a session the tool listed. */
@@ -2230,7 +2567,8 @@ export class Sessions {
     this.#note(live.id, { heldOperation: operation, guardError: text, guardItems: [...live.items.values()].filter((one) => one.id === item.id || (one.kind === 'mine' && one.unsent === true)), vpnPaused: live.vpnPaused ? true : undefined, vpnGoalPaused: live.vpnGoalPaused ? true : undefined, here: true, ...(live.begun ? {} : { unborn: live.root, title: live.title, mode: live.mode }) })
     this.#tellItems({ id: live.id, items: [item] })
     this.#changed()
-    this.#tell(live, live.vpnPaused ? 'Paused by VPN IP check' : 'Not sent', text, false)
+    // One VPN notice stands for all of them, drawn from the rows.
+    if (!retryableVpnIpError(text)) this.#tell(live, 'Not sent', text, false)
   }
 
   async #check(live?: Live, attempt?: GuardAttempt): Promise<void> {
@@ -2311,6 +2649,44 @@ export class Sessions {
     const delivery = this.#beginDelivery(id, 'retry')
     try { return await this.#retry(id, undefined, delivery) }
     catch (error) { this.#finishDelivery(delivery, id, 'failed', { reason: error instanceof Error ? error.message : String(error) }); throw error }
+  }
+
+  /** Conversations the VPN IP check holds that Start all can put back in line, read from their notes so a restart keeps them: a message or a continue. */
+  #vpnHeld(): string[] {
+    return Object.entries(this.#deps.notes.all()).filter(([id, note]) => this.#vpnHeldNote(id, note)).map(([id]) => id)
+  }
+
+  #vpnHeldNote(id: string, note: SessionNote | undefined): boolean {
+    const operation = note?.heldOperation
+    return note !== undefined && note.hidden !== true && note.status !== 'done' && note.status !== 'archived' && !this.isManager(id) && retryableVpnIpError(note.guardError) && (operation?.kind === 'continue' || (operation?.kind === 'message' && operation.delegateFrom === undefined))
+  }
+
+  /** Start all, from the VPN notice: the IP is checked once, then each held conversation waits for a slot like any queued message. */
+  async retryVpn(): Promise<number> {
+    if (this.#vpnHeld().length === 0) return 0
+    await this.#deps.beforeSend?.()
+    const held = this.#vpnHeld().flatMap((id) => { const live = this.#live.get(id) ?? this.#adopt(id); return live === undefined ? [] : [live] })
+    for (const live of held) {
+      const operation = live.heldOperation
+      if (live.vpnGoalPause !== undefined) await live.vpnGoalPause
+      if (live.driver !== undefined && live.state !== 'working' && live.state !== 'asks') {
+        clearTimeout(live.stopping)
+        live.stopping = undefined
+        const driver = live.driver
+        live.driver = undefined
+        this.#expireAsks(live)
+        live.closing = driver.end().catch(() => undefined).finally(() => { live.closing = undefined })
+        await live.closing
+      }
+      if (operation === undefined || live.heldOperation !== operation) continue
+      const message: SessionMessage = operation.kind === 'message' ? operation.message : { session: live.id, root: live.root, mode: live.mode, text: 'continue', ...(live.chosen === undefined ? {} : { model: live.chosen }), ...(live.reasoning === undefined ? {} : { reasoning: live.reasoning }) }
+      const queued = operation.kind === 'message' ? operation.queued : undefined
+      this.#clearGuard(live)
+      live.parked = false
+      if (queued === undefined || !live.queued.some((one) => one.id === queued)) this.#queue(live, [{ id: `queued:${randomUUID()}`, message, at: this.#now() }, ...live.queued])
+    }
+    this.again()
+    return held.length
   }
 
   async retryManager(id: string, reconciliation: string): Promise<boolean> {
@@ -2423,6 +2799,12 @@ export class Sessions {
   /** `go` is a message that is part of a turn already given its slot, so the limit never holds it. */
   async send(message: SessionMessage, go = false, guardSource?: string, queued?: Queued['id'], delegateFrom?: Live['id'], guardAttempt?: GuardAttempt, delivery?: DeliveryAttempt): Promise<string> {
     if ([message.session, guardSource, delegateFrom].some((id) => id !== undefined && this.#closingSessions.has(id))) throw new Error('This conversation is being closed. Nothing was sent.')
+    if (message.session === undefined && guardSource === undefined && (message.linked ?? []).some((one) => LINK_KINDS[one.kind].waits)) {
+      // A new task that starts after others waits in progress with its message kept, as a planned one does.
+      const id = this.schedule(message)
+      this.mark(id, undefined)
+      return id
+    }
     if (message.checklist !== undefined) return this.#startChecklist(message, go, guardSource, queued, delegateFrom, guardAttempt, delivery)
     if (message.session === undefined && guardSource === undefined && message.employeeId !== undefined) this.#deps.validateEmployee?.(message.employeeId)
     if (message.session !== undefined && this.#deps.notes.all()[message.session]?.preparedDestination !== undefined) throw new Error('This copy was already sent. Open its new conversation before sending again.')
@@ -2431,8 +2813,14 @@ export class Sessions {
       if (this.#preparedSending.has(id)) throw new Error('This conversation is already being sent. Wait for it to finish.')
       const { session: _session, ...first } = message
       this.savePreparedDraft(id, { text: message.text })
+      // Waiting for another task, its message is kept and it stands in progress until that is Done.
+      if (this.#startsAfter(id)) {
+        if (this.#deps.notes.all()[id]?.status === 'todo') this.mark(id, undefined)
+        else this.#changed()
+        return id
+      }
       // A planned task's goal goes with its first message, as New task sends one.
-      const goal = this.#deps.notes.all()[id]?.status === 'todo' ? this.#deps.notes.all()[id]?.goal?.condition : undefined
+      const goal = this.#deps.notes.all()[id]?.goal?.condition
       const provider = message.provider ?? providerOf(id)
       this.#preparedSending.add(id)
       try {
@@ -2494,6 +2882,7 @@ export class Sessions {
       target = this.#fresh(id, message.question === true ? homedir() : message.root, firstLine(message.text, 80), message.mode, message.question === true)
       if (message.employeeId !== undefined) this.#note(id, { employeeId: message.employeeId, employeeRoot: target.root })
       if (message.tags !== undefined && message.tags.length > 0) this.#note(id, { tags: [...message.tags] })
+      if (message.follows !== undefined) this.#setLinks(id, 'from', [message.follows])
     }
     const attempt: GuardAttempt | undefined = guardAttempt ?? (target === undefined ? undefined : { live: target, guardGeneration: target.guardGeneration, deadline: Date.now() + 10_000 })
     try {
@@ -2505,6 +2894,8 @@ export class Sessions {
         const note = this.#deps.notes.all()[target.id]
         // Sent, a planned task is in progress.
         this.#note(id, { ...(note?.title === undefined ? {} : { title: note.title }), ...(note?.status === undefined || note.status === 'todo' ? {} : { status: note.status }) })
+        // Its links go with it, and those to it already follow it through `#current`.
+        if (noteLinks(note).length > 0) this.#deps.notes.set(id, withLinked(this.#deps.notes.all()[id] ?? {}, noteLinks(note)))
         this.#live.delete(target.id)
         const { prepared: _prepared, unborn: _unborn, ...retired } = note ?? {}
         this.#deps.notes.set(target.id, { ...retired, hidden: true, preparedDestination: id })
@@ -2573,6 +2964,7 @@ export class Sessions {
       }
       if (message.employeeId !== undefined) this.#note(id, { employeeId: message.employeeId, employeeRoot: root })
       if (message.session === undefined && message.tags !== undefined && message.tags.length > 0) this.#note(id, { tags: [...message.tags] })
+      if (message.session === undefined && message.follows !== undefined) this.#setLinks(id, 'from', [message.follows])
       if (live.question) this.#keepNote(live)
     } else {
       await this.#applyPendingProvider(live)
@@ -2590,7 +2982,7 @@ export class Sessions {
     }
     const goalOnly = backend.nativeGoals && message.text === '' ? message.goal?.trim() || undefined : undefined
     const busy = live.state === 'working' || live.state === 'asks' || live.injecting !== undefined
-    const held = !busy && !go && (!live.question || this.#managerIds.has(live.id)) && (live.queued.length > 0 || !this.#may())
+    const held = !busy && !go && (!live.question || this.#managerIds.has(live.id)) && (live.queued.length > 0 || !this.#may() || this.#startsAfter(live.id))
     const nativeGoal = backend.nativeGoals ? goalOnly ?? goalSent(message.text) : undefined
     if (nativeGoal !== undefined && (goalOnly === undefined ? nativeGoal.toLowerCase() !== 'pause' && nativeGoal.toLowerCase() !== 'resume' : !busy && !held)) {
       if ((await backend.account()).key === true) throw new Error('Sign in with your ChatGPT plan to change a Codex goal.')
@@ -2618,7 +3010,8 @@ export class Sessions {
     }
     live.messages += 1
     live.goalStatus = undefined
-    if (this.#deps.notes.all()[live.id]?.status !== undefined) this.mark(live.id, undefined)
+    // Clearing a goal is no new work, so a Done task stays Done.
+    if (this.#deps.notes.all()[live.id]?.status !== undefined && goalSent(message.text) !== '') this.mark(live.id, undefined)
     // Written by the person, it is theirs again to be sent; a message waits behind the ones already queued, and for a slot.
     if (!go) live.parked = false
     if (busy || held) {
@@ -3468,10 +3861,19 @@ export class Sessions {
   /** Marked in review, blocked or done; nothing takes the mark off. */
   mark(id: string, status: SessionStatus | undefined, attribution?: StatusAttribution): void {
     if (status !== undefined && !SESSION_STATUSES.some((one) => one.status === status)) throw new Error('Invalid task status.')
-    const { status: _was, cut, ...note } = this.#deps.notes.all()[id] ?? {}
+    const { status: was, cut, ...note } = this.#deps.notes.all()[id] ?? {}
     // Marked, it is dealt with, and no longer waits to be continued; put back into progress, it still does.
     this.#deps.notes.set(id, status === undefined ? { ...note, ...(cut === undefined ? {} : { cut }) } : { ...note, status }, attribution)
     this.#changed()
+    if (status === undefined && checklistStopped(was)) this.#advance(id, true)
+    if (checklistStopped(status) && !checklistStopped(was)) this.#stopGoal(id)
+  }
+
+  /** A task closed as Done or Archived works toward nothing: its goal is cleared, and sent again if it goes back into progress. */
+  #stopGoal(id: string): void {
+    const live = this.#live.get(id)
+    if (live?.goal !== undefined) void this.send({ session: id, root: live.root, mode: live.mode, text: '/goal clear', ...(live.chosen === undefined ? {} : { model: live.chosen }) }, true).catch(() => undefined)
+    else if (this.#deps.notes.all()[id]?.goal !== undefined) this.#note(id, { goal: undefined })
   }
 
   /** The conversations whose turn was running when GeckIt last closed, newest first. */
@@ -3658,6 +4060,13 @@ export class Sessions {
     }
   }
 
+  /** Whether its updates go to the conversation that started it. */
+  followParent(id: string, on: boolean): void {
+    const { parentFollowed: _on, ...note } = this.#deps.notes.all()[id] ?? {}
+    this.#deps.notes.set(id, on ? { ...note, parentFollowed: true } : note)
+    this.#changed()
+  }
+
   hide(id: string): void {
     this.#note(id, { hidden: true })
     void this.#letGo(id)
@@ -3704,7 +4113,8 @@ export class Sessions {
         const backend = this.#provider(providerOf(id), note?.transport)
         const noTranscript = hostOnly && !await backend.has(root, id).catch(() => true)
         const hostRecordOnly = noTranscript && (note?.prepared !== undefined || backend === this.#providers.stream)
-        const removed = hostRecordOnly || await backend.delete(root, id).catch(() => false)
+        // A provider that kept no transcript (a turn that never wrote one) has nothing left to delete, so the card goes too.
+        const removed = hostRecordOnly || await backend.delete(root, id).catch(() => false) || !await backend.has(root, id).catch(() => true)
         if (!removed) {
           if (hostOnly) this.#note(id, { shown: true })
           this.#adopt(id)
@@ -3713,7 +4123,7 @@ export class Sessions {
         gone.push(id)
         this.#rows.delete(id)
         const { prepared: _prepared, unborn: _unborn, managerOwner: _owner, managerThread: _thread, managerRequestSource: _telegramSource, managerUntracked: _untracked, managerOperation: _operation, ...kept } = this.#deps.notes.all()[id] ?? {}
-        try { this.#deps.notes.set(id, { ...kept, hidden: true }) } catch (error) {
+        try { this.#deps.notes.set(id, { ...kept, hidden: true, deleted: true }) } catch (error) {
           this.#changed()
           throw new Error('The provider confirmed deletion, but local cleanup could not be saved. Do not repeat deletion; inspect the host notes store.', { cause: error })
         }
@@ -3885,6 +4295,8 @@ export class Sessions {
 
   /** Everything is going. Every process goes with it, and the conversations stay where the tool keeps them. */
   dispose(): void {
+    this.#disposed = true
+    this.#backgroundPending.clear()
     this.#glancing?.()
     this.#glancing = undefined
     this.#vpnMonitor?.dispose()

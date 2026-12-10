@@ -167,7 +167,7 @@ const answers: Record<string, (...args: readonly RendererArgument[]) => unknown>
   'shortcuts:destinations': () => [],
 }
 // With `live=<port>`, tags, the task list and settings go to a real service through a local bridge.
-const LIVE = ['chat:list', 'chat:tag', 'tags:edit', 'tags:delete', 'settings:get', 'settings:set', 'chat:send', 'chat:schedule']
+const LIVE = ['chat:list', 'chat:tag', 'tags:edit', 'tags:delete', 'settings:get', 'settings:set', 'chat:send', 'chat:schedule', 'chat:link', 'chat:mark', 'chat:delete']
 const live = query.get('live')
 const toLive = async (channel: string, args: readonly RendererArgument[]): Promise<unknown> => {
   const answer = (await (await fetch(`http://localhost:${live ?? ''}/call`, { method: 'POST', body: JSON.stringify({ channel, args }) })).json()) as { result?: unknown; error?: string; sessions: ChatSession[]; settings: Settings }
@@ -187,7 +187,7 @@ const transport = {
     if (answer === undefined && !unknown.has(channel)) { unknown.add(channel); console.warn('[preview] unanswered', channel) }
     return Promise.resolve(answer?.(...args) as Result)
   },
-  send: (channel: string, ...args: readonly RendererArgument[]): void => { void answers[channel]?.(...args) },
+  send: (channel: string, ...args: readonly RendererArgument[]): void => { if (live !== null && LIVE.includes(channel)) void toLive(channel, args); else void answers[channel]?.(...args) },
   listen: <Value,>(channel: string, said: (value: Value) => void): (() => void) => {
     const set = listeners.get(channel) ?? new Set()
     set.add(said as (value: unknown) => void)

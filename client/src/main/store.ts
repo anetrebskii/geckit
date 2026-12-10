@@ -1,3 +1,4 @@
+import { withNoteLinks } from '../shared/task-links'
 import { shortcutDestinationError } from '../shared/shortcut-destination-validation'
 import { assertProviderSettingsWritable } from './provider-changes'
 import { existsSync, mkdirSync, readFileSync, renameSync, watch, writeFileSync } from 'node:fs'
@@ -268,8 +269,10 @@ export function forgetRoots(matches: (root: string) => boolean): Settings {
 export function notesStore(): NotesStore {
   // In review is gone: a card an earlier build put there stands in In progress.
   let notes: ReturnType<NotesStore['all']> = Object.fromEntries(Object.entries(read<Record<string, SessionNote>>(NOTES, {}) ?? {}).map(([id, note]) => {
-    if ((note.status as string | undefined) !== 'review') return [id, note]
-    const { status: _review, ...rest } = note
+    // Links kept by earlier builds as `parent` and `after` are moved into the one list.
+    const linked = withNoteLinks(note)
+    if ((linked.status as string | undefined) !== 'review') return [id, linked]
+    const { status: _review, ...rest } = linked
     return [id, rest]
   }))
   let soon: NodeJS.Timeout | undefined

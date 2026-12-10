@@ -49,14 +49,35 @@ Environment=PATH=/home/geckit/.local/bin:/usr/local/bin:/usr/bin:/bin
 EnvironmentFile=/var/lib/geckit.env
 ExecStart=/usr/bin/node /opt/geckit/service/service.js --data /var/lib/geckit
 UMask=0077
-Restart=no
+Restart=on-failure
+RestartSec=10
+OOMPolicy=continue
 TimeoutStopSec=60
 
 [Install]
 WantedBy=multi-user.target
 ```
 
-For a mounted data disk, add `RequiresMountsFor=<mount-path>` under Unit. Validate paths and ownership before `systemctl daemon-reload` and `systemctl enable --now geckit`. Read status and sanitized journal output. Automatic crash restart is not enabled here because stale ownership needs inspection.
+For a mounted data disk, add `RequiresMountsFor=<mount-path>` under Unit. Validate paths and ownership before `systemctl daemon-reload` and `systemctl enable --now geckit`. Read status and sanitized journal output.
+
+`Restart=on-failure` brings the service back after a crash: a start takes over the stale `service-owner.json` and sockets itself once the recorded PID has exited. `OOMPolicy=continue` keeps the service running when the kernel kills one session's process, such as a large build; with the default `stop` that one kill stops every channel and conversation. When the recorded PID belongs to another process, for example after a reboot, the start keeps refusing with "already running for this data directory": confirm no GeckIt process runs, remove `service-owner.json`, the sockets and `operator-token` in the data directory, then `systemctl reset-failed geckit` and start it. For an existing unit, add these three lines as a drop-in, `/etc/systemd/system/geckit.service.d/restart.conf`, and run `systemctl daemon-reload`; the running service is not restarted.
+
+## Memory and parallel work
+
+Conversations run builds, tests and browsers in the service's own cgroup, so one heavy session can exhaust a small machine. Size the machine for the work the person expects, and when a host has no swap, add a swap file as a cushion for short spikes, not as capacity. Create it only when absent, so provisioning stays rerunnable:
+
+```sh
+if ! swapon --show=NAME --noheadings | grep -qx /swapfile; then
+  [ -f /swapfile ] || { fallocate -l 4G /swapfile; chmod 600 /swapfile; mkswap /swapfile; }
+  swapon /swapfile
+fi
+grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+echo 'vm.swappiness=10' > /etc/sysctl.d/90-geckit-swap.conf && sysctl -p /etc/sysctl.d/90-geckit-swap.conf
+```
+
+Azure sizes without a temporary resource disk cannot use the agent's `ResourceDisk.EnableSwap`; use the file. Set `workingAtOnce` in the service settings to what memory allows: the default of 6 working conversations is too many for an 8 GB machine whose sessions build code. Read the current value before changing it and report the value chosen.
+
+A stopped service answers no one and nobody is told. Configure an alert on the unit's failure through the deployment's own monitoring, such as an `OnFailure=` unit or the cloud's VM monitoring, and name its recipient; if the person has not chosen one, report the missing alert as a remaining step.
 
 As the service account, with the same environment:
 

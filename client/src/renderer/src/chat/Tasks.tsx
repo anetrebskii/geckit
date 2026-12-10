@@ -11,6 +11,7 @@ import { Icon } from '../ui/Icon'
 import { Sheet } from '../ui/Sheet'
 import { Code } from './Code'
 import { Prose } from './Prose'
+import { afterSays, waitsForDeleted } from './TaskRefs'
 
 /** The sections of the terminal's `/tasks`, in its order, under the words this window uses. */
 const GROUPS: readonly { readonly title: string; readonly kind: string }[] = [
@@ -62,6 +63,8 @@ export function cardSays(session: ChatSession): { readonly words: string; readon
   if (session.state === 'working') return { words: `${assistant} is working`, tone: 'said-working' }
   if (session.state === 'asks') return { words: 'Asking you', tone: 'said-asks' }
   if (awaitingApproval(session.checklist) !== undefined) return { words: 'Waiting for your approval', tone: 'said-asks' }
+  const waiting = afterSays(session)
+  if (waiting !== undefined) return { words: waiting, tone: '' }
   if (session.waits === true) return { words: 'Waiting for a slot', tone: '' }
   if (waitsOnHelpers(session)) {
     const count = session.tasks?.filter(helping).length ?? 0
@@ -81,7 +84,7 @@ export function cardSays(session: ChatSession): { readonly words: string; readon
 export function needsYou(session: ChatSession): boolean {
   if (session.state === 'working' || session.waits === true || waitsOnHelpers(session)) return false
   if (session.runs !== undefined) return session.typing === true
-  return session.state === 'asks' || session.state === 'unread' || session.state === 'failed' || session.state === 'limit' || session.status === 'blocked' || awaitingApproval(session.checklist) !== undefined
+  return session.state === 'asks' || session.state === 'unread' || session.state === 'failed' || session.state === 'limit' || session.status === 'blocked' || awaitingApproval(session.checklist) !== undefined || waitsForDeleted(session)
 }
 
 /** Whether its turn is over and read but a command, a watch or a helper it started still runs in the background. */
@@ -119,7 +122,8 @@ function standing(task: BackgroundTask, stopping: boolean): string {
   if (!taskTerminal(task) && stopping) return 'Stop requested'
   if (running(task)) return 'Running'
   if (task.status === 'asks') return 'Waiting for input or permission'
-  if (task.status === 'unknown') return 'Activity unconfirmed'
+  // shortcut: read at render, so it moves only when the dialog redraws.
+  if (task.status === 'unknown') return `Not heard from for ${lasted(Date.now() - (task.observedAt ?? task.started))}; it may have stopped`
   if (task.status === 'stopped') return 'Stopped'
   const code = task.exit === undefined || task.exit === 0 ? '' : `, exit code ${String(task.exit)}`
   return `${task.status === 'failed' ? 'Failed' : 'Finished'}${code}`
@@ -179,6 +183,7 @@ export function Tasks({
   readonly onClear: (task: string) => void
 }): React.JSX.Element {
   const count = tasks.filter(running).length
+  const silent = tasks.filter((task) => task.status === 'unknown').length
   return (
     <>
       {tasks.length === 0 ? null : (
@@ -188,7 +193,7 @@ export function Tasks({
           title="What Claude Code has in the background. Typing /tasks opens it too"
           onClick={onOpen}
         >
-          {count > 0 ? `${String(count)} in the background` : tasks.some((task) => !taskTerminal(task)) ? 'Background activity' : `${String(tasks.length)} finished in the background`}
+          {count > 0 ? `${String(count)} in the background` : silent > 0 ? `${silent === 1 ? '1 helper' : `${String(silent)} helpers`} not heard from` : tasks.some((task) => !taskTerminal(task)) ? 'Background activity' : `${String(tasks.length)} finished in the background`}
         </button>
       )}
       {open ? <Background session={session} tasks={tasks} canStop={canStop} onClose={onClose} onStop={onStop} onClear={onClear} /> : null}

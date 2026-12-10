@@ -5,8 +5,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net"
+	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/anetrebskii/geckit/broker/accept"
 	"github.com/anetrebskii/geckit/broker/secrets"
@@ -48,6 +50,53 @@ func TestWrongTokenRefused(t *testing.T) {
 	got := call(t, server(t), "bad", nil)
 	if len(got) != 1 || got[0]["code"] != "token" {
 		t.Fatal(got)
+	}
+}
+
+func TestUnavailableIndexReportsRecoveryError(t *testing.T) {
+	s := &Server{Token: "tok", IndexUnavailable: true}
+	got := call(t, s, "tok", nil)
+	if len(got) != 1 || got[0]["ok"] != false || got[0]["code"] != "index" || got[0]["say"] != secrets.IndexRecoveryMessage {
+		t.Fatal(got)
+	}
+}
+
+func TestDisconnectCancelsRun(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("requires sh")
+	}
+	a, b := net.Pipe()
+	defer a.Close()
+	s := server(t)
+	handled := make(chan struct{})
+	go func() {
+		s.Handle(b)
+		close(handled)
+	}()
+	if err := a.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	enc := json.NewEncoder(a)
+	dec := json.NewDecoder(a)
+	var response map[string]any
+	if err := enc.Encode(Request{Op: "hello", Token: "tok", Protocol: Version}); err != nil {
+		t.Fatal(err)
+	}
+	if err := dec.Decode(&response); err != nil || response["ok"] != true {
+		t.Fatal(response, err)
+	}
+	if err := enc.Encode(Request{Op: "run", Argv: []string{sh, "-c", "echo started; exec sleep 30"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := dec.Decode(&response); err != nil || response["out"] != base64.StdEncoding.EncodeToString([]byte("started\n")) {
+		t.Fatal(response, err)
+	}
+	_ = a.Close()
+	select {
+	case <-handled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("broker did not stop the run when its client disconnected")
 	}
 }
 

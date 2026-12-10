@@ -63,11 +63,14 @@ const independentProvider = (provider: LlmProvider, info: LlmProviderInfo): LlmP
     const thread = id.slice(info.family.length + 1)
     return provider.family === 'codex' ? `codex:${thread}` : thread
   }
+  const listBackgroundTasks = provider.listBackgroundTasks?.bind(provider)
+  const recent = provider.recent?.bind(provider)
   return {
     ...driver,
     ...info,
     account: async () => ({ ...await provider.account(), provider: info.family }),
-    list: async (roots) => (await provider.list(roots)).map((row) => ({ ...row, id: external(row.id), ...(row.importedFrom === undefined ? {} : { importedFrom: external(row.importedFrom) }) })),
+    list: async (roots, include) => (await provider.list(roots, include === undefined ? undefined : (id) => include(external(id)))).map((row) => ({ ...row, id: external(row.id), ...(row.importedFrom === undefined ? {} : { importedFrom: external(row.importedFrom) }) })),
+    ...(listBackgroundTasks === undefined ? {} : { listBackgroundTasks: async (rows) => (await listBackgroundTasks(rows.map((row) => ({ ...row, id: native(row.id) })))).map((row) => ({ ...row, id: external(row.id) })) }),
     search: async (roots, asked) => (await provider.search(roots, asked)).map((row) => ({ ...row, id: external(row.id) })),
     hidden: async (from, to, include) => (await provider.hidden(from, to, (id) => include(external(id)))).map((row) => ({ ...row, id: external(row.id) })),
     create: async (options) => external(await provider.create(options)),
@@ -77,6 +80,7 @@ const independentProvider = (provider: LlmProvider, info: LlmProviderInfo): LlmP
     },
     has: (root, id) => provider.has(root, native(id)),
     read: (root, id) => provider.read(root, native(id)),
+    ...(recent === undefined ? {} : { recent: (root, id, count) => recent(root, native(id), count) }),
     links: (root, id) => provider.links(root, native(id)),
     goal: (root, id) => provider.goal(root, native(id)),
     setGoal: (id, objective) => provider.setGoal(native(id), objective),
@@ -160,6 +164,7 @@ export const loadPlugin = async (path: string): Promise<LoadedPlugin> => {
       ? { ...provider, setInstructions: async () => {} }
       : provider
     if (typeof compatible !== 'object' || compatible === null || methods.some((method) => typeof compatible[method] !== 'function') || capabilities.some((field) => typeof compatible[field] !== 'boolean') || typeof compatible.idleMs !== 'number') throw new Error('Plugin does not implement LlmProvider.')
+    if (compatible.listBackgroundTasks !== undefined && typeof compatible.listBackgroundTasks !== 'function') throw new Error('Plugin listBackgroundTasks must be a function.')
     if (provider.id !== manifest.provider.id) throw new Error('Plugin ID differs from its manifest.')
     const loaded = { path, info, provider: withPluginLogs(independentProvider({ ...compatible, ...manifest.provider }, info), log) }
     log.write('info', 'plugin.load.completed')

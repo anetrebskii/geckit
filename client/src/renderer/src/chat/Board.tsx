@@ -3,7 +3,7 @@ import type { Employee } from '../../../shared/employees'
 import { ProviderIcon } from './ProviderIcon'
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { assistantFor, ANYWHERE, BOARD_COLUMNS, columnOf, columnShown, goalMet, homeOf, letsGo, SESSION_STATUSES, shownProjects } from '../../../shared/api'
+import { assistantFor, ANYWHERE, BOARD_COLUMNS, columnOf, columnShown, goalMet, homeOf, letsGo, SESSION_STATUSES, shownProjects, taskNumber } from '../../../shared/api'
 import type { ChatSession, ClaudeModel, ModelsSaid, ReasoningEffort, RecordedFrame, SessionImage, SessionProvider, SessionStatus } from '../../../shared/api'
 import { landingIndex, movedOrder, ordered } from '../../../shared/order'
 import { isCodexProvider, llmProviderInfo, modelPreference, providerModel, selectableProviders } from '../../../shared/providers'
@@ -24,7 +24,7 @@ import { KeptRecording, PhoneDictationStatus, useDictation } from './MessageCont
 import { ChecklistField } from './ChecklistField'
 import { checklistLabel } from './TaskChecklist'
 import type { TaskChecklist } from '../../../shared/checklists'
-import { checklistDone, checklistGoal, copyChecklist, defaultChecklist, newItem } from '../../../shared/checklists'
+import { checklistDone, checklistGoal, checklistStopped, copyChecklist, defaultChecklist, newItem } from '../../../shared/checklists'
 import { PhoneProject } from './PhoneProject'
 import { PhoneRecord } from './PhoneRecord'
 import { Preview } from './Preview'
@@ -36,6 +36,8 @@ import { emptyProfile, hostName, projectLabel, projectName, tint } from './proje
 import { STATUS_ICONS, Tags, Views } from './Sidebar'
 import { TagChips } from './Tags'
 import { TagPicker, tagState } from './TagPicker'
+import { AfterChoice, LinkLines, TaskNumber } from './TaskRefs'
+import { LINK_KINDS, parentOf } from '../../../shared/task-links'
 import { TagsChoice } from './TaskTags'
 import type { TaskTag } from '../../../shared/api'
 import { BoardSearch } from './Switcher'
@@ -134,7 +136,7 @@ export function TopBar({
   )
 }
 
-type BoardChat = Pick<Chat, 'employees' | 'refresh' | 'employeesById' | 'sessions' | 'everyone' | 'settings' | 'hosts' | 'lineup' | 'shown' | 'showProviders' | 'show' | 'goTo' | 'change' | 'rename' | 'hide' | 'mark' | 'terminal' | 'copyTerminal' | 'letGo' | 'remove' | 'root' | 'listed' | 'listLoading' | 'listProblem' | 'listStatus' | 'tagsOf'>
+type BoardChat = Pick<Chat, 'employees' | 'refresh' | 'employeesById' | 'sessions' | 'everyone' | 'settings' | 'hosts' | 'lineup' | 'shown' | 'showProviders' | 'show' | 'goTo' | 'followParent' | 'change' | 'rename' | 'hide' | 'mark' | 'terminal' | 'copyTerminal' | 'letGo' | 'remove' | 'root' | 'listed' | 'listLoading' | 'listProblem' | 'listStatus' | 'tagsOf'>
 
 interface BoardProps {
   readonly chat: BoardChat
@@ -146,8 +148,9 @@ export function Board({ chat, onShortcutFrom }: BoardProps): React.JSX.Element {
   useEffect(() => {
     latest.current = { chat, onShortcutFrom }
   })
-  const actions = useMemo<Pick<BoardChat, 'refresh' | 'show' | 'goTo' | 'change' | 'rename' | 'hide' | 'mark' | 'terminal' | 'copyTerminal' | 'letGo' | 'remove'>>(() => ({
+  const actions = useMemo<Pick<BoardChat, 'refresh' | 'show' | 'goTo' | 'followParent' | 'change' | 'rename' | 'hide' | 'mark' | 'terminal' | 'copyTerminal' | 'letGo' | 'remove'>>(() => ({
     refresh: () => latest.current.chat.refresh(),
+    followParent: (id, on) => latest.current.chat.followParent(id, on),
     show: (session) => latest.current.chat.show(session),
     goTo: (id) => latest.current.chat.goTo(id),
     change: (change) => latest.current.chat.change(change),
@@ -218,19 +221,19 @@ const BoardView = memo(function BoardView({
         // tag on the card says what it is waiting on.
         rows: ordered(
           chat.sessions
-            .filter((one) => columnOf(one.status).id === column.id)
+            .filter((one) => columnOf(one.status).id === column.id && (chat.settings.boardChildren || parentOf(one) === undefined))
             .sort((one, other) => other.at - one.at),
           column.order === 'lineup' ? chat.settings.progressOrder : (chat.settings.columnOrders[column.id] ?? []),
         ),
       })),
-    [chat.sessions, chat.settings.progressOrder, chat.settings.columnOrders],
+    [chat.sessions, chat.settings.progressOrder, chat.settings.columnOrders, chat.settings.boardChildren],
   )
   const columns = useMemo(() => all.filter((one) => columnShown(chat.settings.boardColumns, one.id)), [all, chat.settings.boardColumns])
   // One column with the whole board to itself, or the strip above a conversation: the cards go side by side as tiles rather than one under another at the full width.
   const tiled = columns.length < all.length || (chat.settings.conversationPlace === 'below' && chat.shown.kind === 'session')
   const startedLines = useMemo(() => {
     const lines = new Map<string, string>()
-    for (const parent of new Set(chat.sessions.flatMap((one) => (one.parent === undefined ? [] : [one.parent])))) {
+    for (const parent of new Set(chat.sessions.flatMap((one) => ((up) => (up === undefined ? [] : [up]))(parentOf(one))))) {
       const line = startedLine(chat.sessions, parent)
       if (line !== undefined) lines.set(parent, line)
     }
@@ -479,6 +482,9 @@ const BoardView = memo(function BoardView({
               })),
             },
             ...(chat.everyone.some((session) => session.id === menu.id && session.manager !== true) ? [{ value: 'tags', label: 'Tags', icon: 'tag' }] : []),
+            ...(chat.everyone.some((session) => session.id === menu.id && session.manager !== true && session.question !== true && session.number !== undefined) && !(picked.has(menu.id) && picked.size > 1)
+              ? [{ value: 'number', label: 'Copy number', icon: 'copy' }]
+              : []),
             ...(targets(menu.id).every((id) => columnHolding(menu.id)?.rows.some((session) => session.id === id) === true)
               ? [
                   {
@@ -536,6 +542,10 @@ const BoardView = memo(function BoardView({
               else chat.change({ columnOrders: { ...chat.settings.columnOrders, [column.id]: movedOrder(column.rows.map((session) => session.id), ids, value) } })
             }
             if (value === 'tags') setTagging({ ids: targets(menu.id), at: menu.at })
+            if (value === 'number') {
+              const number = chat.everyone.find((session) => session.id === menu.id)?.number
+              if (number !== undefined) void navigator.clipboard.writeText(taskNumber(number))
+            }
             if (value === 'window') window.geckit.chat.popOut(menu.id)
             if (value === 'rename') setRenaming(menu.id)
             if (value === 'shortcut') {
@@ -639,8 +649,8 @@ function Card({
   useEffect(() => {
     let gone = false
     void window.geckit.chat.links(session.id).then((found) => {
-      if (!gone) setLinks(found)
-    })
+      if (!gone && found !== null) setLinks(found)
+    }, () => undefined)
     return () => {
       gone = true
     }
@@ -687,6 +697,7 @@ function Card({
         ) : (
           <>
             {starred ? <Icon name="star" size={11} className="board-card-star" /> : null}
+            <TaskNumber number={session.number} />
             <span className="board-card-title">{session.title}</span>
             <span className="changed">{ago(session.at, now, true)}</span>
           </>
@@ -721,7 +732,12 @@ function Card({
           </button>
         )}
       </div>
-      <From parent={parent === undefined ? undefined : { id: parent.id, title: parent.title }} session={session} className="board-card-from" onGo={(id) => live.current.goTo(id)} />
+      <From parent={parent === undefined ? undefined : { id: parent.id, title: parent.title, ...(parent.number === undefined ? {} : { number: parent.number }) }} session={session} className="board-card-from" onGo={(id) => live.current.goTo(id)} />
+      {session.status === 'done' || session.status === 'archived' ? null : (
+        <>
+          <LinkLines session={session} className="board-card-from board-card-after" onGo={(id) => live.current.goTo(id)} />
+        </>
+      )}
       {stands === undefined && background === 0 && queued === 0 ? null : (
         <div className="board-card-state">
           {stands === undefined ? null : (
@@ -756,9 +772,9 @@ function Card({
         />
       )}
       {session.checklist !== undefined && session.checklist.items.length > 0 ? (
-        <div className={`board-card-goal${checklistDone(session.checklist) ? ' met' : ''}`} title={session.checklist.items.map((one, at) => `${one.state === 'passed' ? '✓' : String(at + 1)} ${one.title}`).join('\n')}>
+        <div className={`board-card-goal${checklistDone(session.checklist) ? ' met' : ''}`} title={session.checklist.items.map((one, at) => `${one.state === 'passed' ? '✓' : String(at + 1)} ${one.title}${one.state !== 'passed' && checklistStopped(session.status) ? ' (skipped)' : ''}`).join('\n')}>
           <Icon name={checklistDone(session.checklist) ? 'done' : 'goal'} size={10} />
-          <span>{checklistLabel(session.checklist)}</span>
+          <span>{checklistLabel(session.checklist, checklistStopped(session.status))}</span>
         </div>
       ) : goal === undefined ? null : (
         <div className={`board-card-goal${goalMet(session) ? ' met' : ''}`} title={goalMet(session) ? `Goal reached: ${goal}` : goal}>
@@ -775,13 +791,14 @@ function Card({
         <div className="board-card-kids">
           <button
             type="button"
-            title="Show them"
+            title={`Show them: ${started}`}
             onClick={(event) => {
               event.stopPropagation()
               setKids(event.currentTarget.getBoundingClientRect())
             }}
           >
-            {started}
+            <Icon name="child" size={10} />
+            <span>{started}</span>
           </button>
         </div>
       )}
@@ -816,6 +833,7 @@ const BoardCard = memo(
     was.employee === now.employee &&
     was.parent?.id === now.parent?.id &&
     was.parent?.title === now.parent?.title &&
+    was.parent?.number === now.parent?.number &&
     was.started === now.started,
 )
 
@@ -839,7 +857,7 @@ interface KeptTask {
 /** What Start will do about the checklist, said under the form. */
 const checklistHint = (goal: string, checklist: TaskChecklist, assistant: string): string => {
   if (goal === '') return `No checklist: it stops when ${assistant} is done`
-  return checklist.items.filter((one) => one.title.trim() !== '').length === 1 ? `${assistant} keeps working until this holds, then the card shows Goal reached` : `${assistant} works through these in order, then the card shows Goal reached`
+  return checklist.items.filter((one) => one.title.trim() !== '').length === 1 ? `${assistant} keeps working until this holds, then the card moves to Done` : `${assistant} works through these in order, then the card moves to Done`
 }
 
 /** A checklist in one line, for the phone's cell. */
@@ -872,6 +890,24 @@ interface Recorded {
 /** The last part of a path, for saying which file is being copied. */
 const fileName = (path: string): string => path.split(/[\\/]/).pop() ?? path
 
+/** Visit the checklist and settings before the optional name and composer controls. */
+function tabThroughTask(event: React.KeyboardEvent<HTMLDivElement>): void {
+  const form = event.currentTarget
+  const active = document.activeElement
+  // Pickers and previews render in portals and own their keyboard navigation.
+  if (event.defaultPrevented || !form.contains(active) || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return
+  const controls = [...form.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], [tabindex]')]
+    .filter((control) => control.tabIndex >= 0 && !control.matches(':disabled') && control.checkVisibility({ visibilityProperty: true }))
+  const first = ['.new-task-text', '.checklist-field', '.new-task-side']
+    .flatMap((section) => controls.filter((control) => control.closest(section) !== null))
+  const order = [...new Set([...first, ...controls])]
+  const current = order.findIndex((control) => control === active)
+  if (current === -1) return
+  const next = order.at(event.shiftKey ? current - 1 : (current + 1) % order.length)
+  event.preventDefault()
+  next?.focus()
+}
+
 export function NewTask({
   chat,
   onClose,
@@ -880,13 +916,20 @@ export function NewTask({
   seed = [],
   seedPaths = [],
   seedText = '',
+  quote,
   given,
   onStarting,
   onEmployees,
   onChecklists,
+  follows,
+  onStarted,
 }: {
   readonly chat: Chat
   readonly onClose: () => void
+  /** The chat this task follows up: the task gets a link to it, and nothing of the form is kept for the next start. */
+  readonly follows?: Pick<ChatSession, 'id' | 'title' | 'employeeId' | 'tags'> | undefined
+  /** After the task started or was planned, before the form closes. */
+  readonly onStarted?: (() => void) | undefined
   /** Opens Settings at Checklists, from the checklist picker. */
   readonly onChecklists?: (() => void) | undefined
   /** A general question: no project, no goal, and no card. */
@@ -901,14 +944,19 @@ export function NewTask({
   readonly seedPaths?: readonly string[]
   /** What was said to the gecko for a voice task, for the words. */
   readonly seedText?: string
+  /** Text selected in a chat, quoted under an empty first line where the cursor waits for what to do with it. */
+  readonly quote?: string | undefined
   readonly onStarting: (starting: boolean) => void
   readonly onEmployees?: (() => void) | undefined
 }): React.JSX.Element {
-  const [kept] = useState(() => keptTask(question))
+  const [kept] = useState(() => (follows === undefined ? keptTask(question) : undefined))
+  const [name, setName] = useState('')
   const [root, setRoot] = useState(() => {
     const projects = shownProjects(chat.settings)
     const remembered = chat.settings.newTaskRoot
-    return given ?? kept?.root ?? (projects.includes(remembered) ? remembered : undefined) ?? chat.root ?? projects[0] ?? ''
+    // With folders filtered on the board, a new task goes to one of them: the last used only while it is still among them.
+    const pool = chat.chosen.length > 0 ? projects.filter((one) => chat.chosen.includes(one)) : projects
+    return given ?? kept?.root ?? (pool.includes(remembered) ? remembered : undefined) ?? chat.root ?? pool[0] ?? projects[0] ?? ''
   })
   const folderDefault = (folder: string): TaskChecklist => {
     const found = question ? undefined : defaultChecklist(chat.settings.checklists ?? [], folder)
@@ -978,23 +1026,32 @@ export function NewTask({
   )
   // What was said to the gecko goes after anything already written.
   const [text, setText] = useState(() => {
+    if (quote !== undefined) return `\n\n${quote}`
     const was = kept?.text ?? ''
     const said = seedText.trim()
     return said === '' ? was : was.trim() === '' ? said : `${was.trimEnd()}\n${said}`
   })
-  const [employeeId, setEmployeeId] = useState(kept?.employeeId ?? '')
-  const [tagIds, setTagIds] = useState<readonly string[]>(kept?.tags ?? [])
+  // A follow-up starts with its chat's employee, while still active, and its tags; each can be changed.
+  const [employeeId, setEmployeeId] = useState(() => {
+    const theirs = follows?.employeeId === undefined ? undefined : chat.employeesById.get(follows.employeeId)
+    return theirs !== undefined && !theirs.archived ? theirs.id : kept?.employeeId ?? ''
+  })
+  const [tagIds, setTagIds] = useState<readonly string[]>(follows?.tags ?? kept?.tags ?? [])
   const startTags = tagIds.filter((id) => chat.settings.taskTags.some((one) => one.id === id))
+  const [afterIds, setAfterIds] = useState<readonly string[]>([])
+  const startAfter = afterIds.filter((id) => chat.everyone.some((one) => one.id === id && one.status !== 'done'))
   const chosenEmployee = chat.employeesById.get(employeeId)
   const unavailableEmployee = employeeId !== '' && (chosenEmployee === undefined || chosenEmployee.archived)
 
-  useEffect(() => localStorage.setItem(keptKey(question), JSON.stringify({ root, text, checklist, employeeId, tags: tagIds })), [question, root, text, checklist, employeeId, tagIds])
+  // A follow-up is not kept: brought back after a restart it would have lost what it follows up.
+  useEffect(() => { if (follows === undefined) localStorage.setItem(keptKey(question), JSON.stringify({ root, text, checklist, employeeId, tags: tagIds })) }, [follows, question, root, text, checklist, employeeId, tagIds])
   // Closed on purpose, it is let go of; a restart does not unmount it, so what was written stays for the next start.
-  useEffect(() => () => localStorage.removeItem(keptKey(question)), [question])
+  useEffect(() => () => { if (follows === undefined) localStorage.removeItem(keptKey(question)) }, [follows, question])
   const [pictures, setPictures] = useState<readonly SessionImage[]>(seed)
   const [starting, setStarting] = useState(false)
   const employeeChoice = <div className={ON_PHONE ? 'phone-task-group' : 'new-task-label'}><div className={ON_PHONE ? 'phone-task-cell' : 'new-task-label'}><span>Employee</span><EmployeeSelect className={ON_PHONE ? 'picker employee-select' : 'select employee-select'} employees={chat.employees} value={employeeId} onPick={setEmployeeId} disabled={starting} onManage={onEmployees} /></div>{unavailableEmployee ? <p className="employee-alert" role="alert">Choose an active employee or None.</p> : null}</div>
   const tagsChoice = <div className={ON_PHONE ? 'phone-task-group' : 'new-task-label'}><div className={ON_PHONE ? 'phone-task-cell' : 'new-task-label'}><span>Tags</span><TagsChoice className={ON_PHONE ? 'picker tags-select' : 'select tags-select'} catalog={chat.settings.taskTags} value={startTags} onChange={setTagIds} usedBy={(id) => chat.everyone.filter((one) => one.tags?.includes(id) === true).length} disabled={starting} /></div></div>
+  const afterChoice = <div className={ON_PHONE ? 'phone-task-group' : 'new-task-label'}><div className={ON_PHONE ? 'phone-task-cell' : 'new-task-label'}><span>{LINK_KINDS.after.out}</span><AfterChoice className={ON_PHONE ? 'picker tags-select' : 'select tags-select'} sessions={chat.everyone} colors={chat.settings.projectColors} value={startAfter} onChange={setAfterIds} disabled={starting} /></div></div>
   const startingRef = useRef(false)
   const [startError, setStartError] = useState<string | undefined>()
   const [over, setOver] = useState(false)
@@ -1003,7 +1060,13 @@ export function NewTask({
   // A file dropped for a project on a host cannot be read there, so it is copied over first; this says so while it goes.
   const [copying, setCopying] = useState<{ readonly text: string; readonly failed: boolean } | undefined>()
   const field = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => field.current?.focus(), [])
+  useEffect(() => {
+    field.current?.focus()
+    // A quote waits below; the cursor is on the line above it.
+    if (quote !== undefined) field.current?.setSelectionRange(0, 0)
+    // Once, as the form opens: the quote is fixed for its life.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   // A screenshot taken while the form is open goes among its pictures.
   useEffect(() => window.geckit.chat.onScreenshot((image) => setPictures((held) => [...held, image].slice(0, 8))), [])
 
@@ -1095,10 +1158,26 @@ export function NewTask({
     if (wanted.length === 0) return
     void Promise.all(wanted.map((file) => asImage(file).catch(() => undefined))).then((read) => {
       const kept = read.filter((one): one is SessionImage => one !== undefined)
-      if (kept.length > 0) setPictures((held) => [...held, ...kept].slice(0, 8))
+      const added = kept.slice(0, Math.max(0, 8 - pictures.length))
+      if (added.length === 0) return
+      setPictures((held) => [...held, ...added].slice(0, 8))
+      // Each picture is named in the words where it was put, as the terminal does, so the task can point at it.
+      const named = added.map((_one, index) => `[Image #${pictures.length + index + 1}]`).join(' ')
+      setText((now) => `${now}${now === '' || now.endsWith(' ') ? '' : ' '}${named} `)
     })
   }
 
+  // A prompt that opens with a quote (text selected in a chat) is named after the quote's words, not its "> ".
+  const quoted = /^>/.test(text.trim())
+  const firstLine = text.trim().split('\n')[0]?.replace(/^>\s*/, '').trim() ?? ''
+  const namedAfter = firstLine || 'Named after the first line'
+  const named = name.trim() !== '' ? name.trim() : quoted && firstLine !== '' ? firstLine.slice(0, 80) : ''
+  const made = { ...(named === '' ? {} : { name: named }), ...(follows === undefined ? {} : { follows: follows.id }), ...(startAfter.length === 0 ? {} : { after: startAfter }) }
+  const nameChoice = question ? null : ON_PHONE ? (
+    <div className="phone-task-group"><label className="phone-task-cell">Name<input className="phone-task-name" value={name} disabled={starting} placeholder={namedAfter} onChange={(event) => setName(event.target.value)} /></label></div>
+  ) : (
+    <label className="new-task-label">Name<input className="new-task-where" value={name} disabled={starting} placeholder={namedAfter} onChange={(event) => setName(event.target.value)} /></label>
+  )
   const start = (): void => {
     if ((root === '' && !question) || (!question && unavailableEmployee) || !ready || startingRef.current) return
     if (!question) chat.change({ newTaskRoot: root })
@@ -1110,7 +1189,7 @@ export function NewTask({
     setStarting(true)
     onStarting(true)
     setStartError(undefined)
-    void (question ? chat.ask(said, sent) : chat.startTask(root, said, checklist, sent, employeeId || undefined, startTags)).then(onClose, (error: Error) => {
+    void (question ? chat.ask(said, sent) : chat.startTask(root, said, checklist, sent, employeeId || undefined, startTags, made)).then(() => { onStarted?.(); onClose() }, (error: Error) => {
       startingRef.current = false
       setStarting(false)
       onStarting(false)
@@ -1126,7 +1205,7 @@ export function NewTask({
     setStarting(true)
     onStarting(true)
     setStartError(undefined)
-    void chat.planTask(root, text.trim(), checklist, employeeId || undefined, startTags).then(onClose, (error: Error) => {
+    void chat.planTask(root, text.trim(), checklist, employeeId || undefined, startTags, made).then(() => { onStarted?.(); onClose() }, (error: Error) => {
       startingRef.current = false
       setStarting(false)
       onStarting(false)
@@ -1161,7 +1240,8 @@ export function NewTask({
         recorded={recorded === undefined ? undefined : { seconds: recorded.seconds, video: recorded.videos.length > 0 }}
         onUnrecord={() => setRecorded(undefined)}
         copying={copying}
-        modelChoices={<>{question ? null : employeeChoice}{question ? null : tagsChoice}{modelChoices}</>}
+        follows={follows?.title}
+        modelChoices={<>{nameChoice}{question ? null : employeeChoice}{question ? null : tagsChoice}{question ? null : afterChoice}{modelChoices}</>}
       />
     )
   }
@@ -1193,17 +1273,22 @@ export function NewTask({
     <div
       className={`new-task${question ? ' asking' : ''}`}
       role="dialog"
-      aria-label={question ? 'New quick chat' : 'New task'}
+      aria-label={question ? 'New quick chat' : follows === undefined ? 'New task' : 'New child task'}
       onKeyDown={(event) => {
+        if (event.key === 'Tab' && !question) {
+          tabThroughTask(event)
+          return
+        }
         if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return
         event.preventDefault()
         start()
       }}
     >
       <header className="new-task-top">
-        <h2 className="new-task-head">{question ? 'New quick chat' : 'New task'}</h2>
-        <span className="new-task-sub">{question ? 'Not about a folder, and not on the board' : 'A card on the board, worked on in its folder'}</span>
+        <h2 className="new-task-head">{question ? 'New quick chat' : follows === undefined ? 'New task' : 'New child task'}</h2>
+        {follows === undefined ? <span className="new-task-sub">{question ? 'Not about a folder, and not on the board' : 'A card on the board, worked on in its folder'}</span> : null}
       </header>
+      {nameChoice}
       <div className="new-task-body">
         <div className="new-task-main">
           <div className={`new-task-compose${over ? ' taking' : ''}`}>
@@ -1275,6 +1360,7 @@ export function NewTask({
           )}
           {question ? null : employeeChoice}
           {question ? null : tagsChoice}
+          {question ? null : afterChoice}
           {!chat.showProviders ? null : <label className="new-task-label">
             Assistant
             <select className="new-task-where" value={provider} onChange={(event) => chat.change({ chatProvider: event.target.value as SessionProvider })}>
@@ -1333,9 +1419,12 @@ function PhoneNewTask({
   onUnrecord,
   copying,
   modelChoices,
+  follows,
 }: {
   readonly chat: Chat
   readonly question: boolean
+  /** The title of the chat this task follows up. */
+  readonly follows?: string | undefined
   readonly root: string
   readonly text: string
   readonly checklist: TaskChecklist
@@ -1392,7 +1481,7 @@ function PhoneNewTask({
       <div
         className={`phone-task phone-compose${dragged === undefined ? '' : ' dragging'}`}
         role="dialog"
-        aria-label={question ? 'New quick chat' : 'New task'}
+        aria-label={question ? 'New quick chat' : follows === undefined ? 'New task' : 'New child task'}
         style={dragged === undefined ? undefined : { transform: `translateY(${String(dragged)}px)` }}
       >
         <div
@@ -1416,7 +1505,7 @@ function PhoneNewTask({
           <button type="button" disabled={starting} onClick={leave}>
             Cancel
           </button>
-          <b>{question ? 'Question' : 'New task'}</b>
+          <b>{question ? 'Question' : follows === undefined ? 'New task' : 'New child task'}</b>
           <button type="button" className="strong" disabled={!ready || starting || capturing} onClick={onStart}>
             {starting ? 'Starting...' : question ? 'Ask' : 'Start'}
           </button>

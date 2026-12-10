@@ -199,7 +199,9 @@ function Menu({
     kind: 'project',
     ...(group === undefined ? {} : { group }),
   })
-  const onHost = (id: string | undefined): string[] => projects.filter((root) => hostOf(root) === id)
+  // Choosing a task's folder offers only the folders filtered on the board, and the one it already has.
+  const listed = single !== undefined && chat.chosen.length > 0 ? projects.filter((root) => chat.chosen.includes(root) || root === single.root) : projects
+  const onHost = (id: string | undefined): string[] => listed.filter((root) => hostOf(root) === id)
   const matches = (row: Row): boolean =>
     row.kind === 'all' || row.kind === 'group' || words.every((word) => `${row.name} ${row.value}`.toLowerCase().includes(word))
   const all: Row = { value: ALL, name: everyName(chat), path: folders(projects.length), waits: everywhere, work: standing, kind: 'all' }
@@ -229,7 +231,7 @@ function Menu({
   }
   const rows: Row[] =
     chat.hosts.length === 0
-      ? [...(single === undefined ? [all] : []), ...projects.map((root) => projectRow(root))].filter(matches)
+      ? [...(single === undefined ? [all] : []), ...listed.map((root) => projectRow(root))].filter(matches)
       : [...(single === undefined ? [all] : []), ...group(undefined, 'Local'), ...chat.hosts.flatMap((host) => group(host.id, host.name))]
   const [at, setAt] = useState(() => Math.max(0, rows.findIndex((row) => row.value === (single?.root ?? chat.scope))))
   const selectable = (row: Row): boolean => single === undefined || row.kind !== 'group'

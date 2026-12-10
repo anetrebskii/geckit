@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/anetrebskii/geckit/broker/accept"
+	"github.com/anetrebskii/geckit/broker/clean"
 	"github.com/anetrebskii/geckit/broker/fill"
 	"github.com/anetrebskii/geckit/broker/run"
 	"github.com/anetrebskii/geckit/broker/secrets"
@@ -47,10 +48,11 @@ type Request struct {
 }
 
 type Server struct {
-	Token   string
-	Version string
-	M       *secrets.Manager
-	P       *accept.Pending
+	Token            string
+	Version          string
+	M                *secrets.Manager
+	P                *accept.Pending
+	IndexUnavailable bool
 }
 
 type writer struct {
@@ -70,6 +72,12 @@ func (w *writer) send(v any) error {
 }
 
 func refusal(err error) map[string]any {
+	if errors.Is(err, clean.ErrPurged) {
+		return map[string]any{"ok": false, "code": "redaction", "say": "The secrets broker lost its redaction patterns and stopped sending output. Try again."}
+	}
+	if errors.Is(err, clean.ErrOutputTooLarge) {
+		return map[string]any{"ok": false, "code": "redaction", "say": "The secrets broker stopped sending output because the redacted output exceeded 64 MiB."}
+	}
 	var r *secrets.Refusal
 	if errors.As(err, &r) {
 		return map[string]any{"ok": false, "code": r.Code, "say": r.Say}
@@ -105,6 +113,10 @@ func (s *Server) Handle(c io.ReadWriteCloser) {
 		_ = w.send(map[string]any{"ok": false, "code": "protocol", "protocol": Version})
 		return
 	}
+	if s.IndexUnavailable {
+		_ = w.send(map[string]any{"ok": false, "code": "index", "say": secrets.IndexRecoveryMessage})
+		return
+	}
 	_ = w.send(map[string]any{"ok": true, "protocol": Version, "version": s.Version, "store": s.M.Kind()})
 	var req Request
 	if !sc.Scan() {
@@ -114,10 +126,22 @@ func (s *Server) Handle(c io.ReadWriteCloser) {
 		_ = w.send(map[string]any{"ok": false, "code": "unknown", "say": "The request is not valid JSON."})
 		return
 	}
-	_ = w.send(s.do(req, w))
+	ctx := context.Background()
+	if req.Op == "run" {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		defer cancel()
+		go func() {
+			// The client sends one operation and keeps the connection open for output.
+			var extra [1]byte
+			_, _ = c.Read(extra[:])
+			cancel()
+		}()
+	}
+	_ = w.send(s.do(ctx, req, w))
 }
 
-func (s *Server) do(r Request, w *writer) map[string]any {
+func (s *Server) do(ctx context.Context, r Request, w *writer) map[string]any {
 	switch r.Op {
 	case "status":
 		return map[string]any{"ok": true, "protocol": Version, "version": s.Version, "store": s.M.Kind(), "locked": s.M.Locked(), "count": len(s.M.List())}
@@ -190,9 +214,18 @@ func (s *Server) do(r Request, w *writer) map[string]any {
 		}
 		return map[string]any{"ok": true, "sealed": sealed}
 	case "clean":
-		return map[string]any{"ok": true, "text": string(s.M.Cleaner().Clean([]byte(r.Text)))}
+		c, release, err := s.M.Cleaner()
+		if err != nil {
+			return refusal(err)
+		}
+		defer release()
+		out, err := c.Clean([]byte(r.Text))
+		if err != nil {
+			return refusal(err)
+		}
+		return map[string]any{"ok": true, "text": string(out)}
 	case "run":
-		code, err := run.Run(context.Background(), s.M, run.Request{TaskID: r.TaskID, Secrets: r.Secrets, Env: r.Env, Argv: r.Argv, Cwd: r.Cwd}, func(stream string, data []byte) {
+		code, err := run.Run(ctx, s.M, run.Request{TaskID: r.TaskID, Secrets: r.Secrets, Env: r.Env, Argv: r.Argv, Cwd: r.Cwd}, func(stream string, data []byte) {
 			_ = w.send(map[string]any{stream: base64.StdEncoding.EncodeToString(data)})
 		})
 		if err != nil {

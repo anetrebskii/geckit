@@ -14,7 +14,7 @@ interface BrowserProfilesProps {
   readonly enabled: boolean
   readonly loading?: boolean
 }
-type ProfileRowProps = Pick<Profile, 'name' | 'note' | 'open' | 'locationSettings'> & Pick<BrowserProfilesProps, 'refresh' | 'enabled'> & {
+type ProfileRowProps = Pick<Profile, 'name' | 'note' | 'sites' | 'open' | 'locationSettings' | 'proxySettings'> & Pick<BrowserProfilesProps, 'refresh' | 'enabled'> & {
   readonly signIn: (name: Profile['name'], opener: HTMLButtonElement | null) => void
   readonly focusOpen: boolean
   readonly onFocused: () => void
@@ -31,7 +31,7 @@ const liveApi: LiveViewApi = {
   end: (name) => window.geckit.browser.viewEnd(name),
 }
 
-const ProfileRow = memo(function ProfileRow({ name, note, open, locationSettings, canSetLocation, onLocationSettings, refresh, enabled, signIn, focusOpen, onFocused, onDeleted, onRenamed }: ProfileRowProps): React.JSX.Element {
+const ProfileRow = memo(function ProfileRow({ name, note, sites, open, locationSettings, proxySettings, canSetLocation, onLocationSettings, refresh, enabled, signIn, focusOpen, onFocused, onDeleted, onRenamed }: ProfileRowProps): React.JSX.Element {
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState<'open' | 'delete' | 'save'>()
   const [editing, setEditing] = useState(false)
@@ -105,7 +105,7 @@ const ProfileRow = memo(function ProfileRow({ name, note, open, locationSettings
   const choices: readonly Choice[] = [
     ...(remote ? [] : [{ value: 'show', label: 'Show in GeckIt', icon: 'display', ...(enabled ? {} : { disabled: true }) }]),
     { value: 'edit', label: 'Edit', icon: 'pencil' },
-    ...(canSetLocation ? [{ value: 'location', label: 'Location and language', icon: 'globe' }] : []),
+    ...(canSetLocation ? [{ value: 'location', label: proxySettings === undefined ? 'Location and language' : 'Location, language and proxy', icon: 'globe' }] : []),
     { value: 'delete', label: 'Delete', icon: 'trash', danger: true },
   ]
   const pick = (value: string): void => {
@@ -118,7 +118,7 @@ const ProfileRow = memo(function ProfileRow({ name, note, open, locationSettings
   }
   if (locationSettings !== undefined) {
     const close = (): void => { restoreMore.current = true; onLocationSettings(undefined) }
-    return <li className="browser-profile asking editing"><BrowserLocationEditor name={name} open={open} settings={locationSettings} onClose={close} onSaved={async () => { await refresh(); close() }} /></li>
+    return <li className="browser-profile asking editing"><BrowserLocationEditor name={name} open={open} settings={locationSettings} {...(proxySettings === undefined ? {} : { proxy: proxySettings })} onClose={close} onSaved={async () => { await refresh(); close() }} /></li>
   }
   if (editing) {
     const nameId = `browser-profile-${name}-name`
@@ -143,6 +143,7 @@ const ProfileRow = memo(function ProfileRow({ name, note, open, locationSettings
           <span className={`browser-profile-status${open ? ' on' : ''}`}>{open ? 'Open' : 'Closed'}</span>
         </div>
         {note === undefined || note === '' ? null : <p className="browser-profile-note" title={note}>{note}</p>}
+        {sites === undefined ? null : <p className="browser-profile-note" title={sites.join(', ')}>Signed in to {sites.join(', ')}</p>}
       </div>
       {asking ? null : <div className="browser-profile-actions">
         <button ref={openButton} type="button" className="quiet browser-profile-open" disabled={!enabled || busy !== undefined} onClick={() => { if (remote) signIn(name, openButton.current); else void act('open') }}>{busy === 'open' ? 'Opening...' : 'Open browser'}</button>
@@ -246,9 +247,9 @@ export function BrowserProfiles({ testing, refresh, enabled, loading = false }: 
       : download !== undefined ? <div className="browser-profiles-notice"><p>{download.phase === 'installing' ? 'Installing Camoufox without bundled fonts...' : <>Downloading Camoufox, {Math.round(download.received / 1e6)} of {Math.round(download.total / 1e6)} MB.</>}</p><div className="progress"><span style={{ width: `${download.total === 0 ? 0 : Math.round((download.received / download.total) * 100)}%` }} /></div></div>
       : testing.version === undefined ? <p className="browser-profiles-notice">Camoufox downloads on first use, about 150-180 MB. This font-free build uses the fonts installed on this computer.</p> : null}
     {testing.migrated ? <p className="browser-profiles-notice">Previous Chrome profiles need a new sign-in in Camoufox. Their original Chrome data is preserved.</p> : null}
-    {defaults === undefined ? null : locationFor === null ? <div className="browser-profiles-group"><BrowserLocationEditor name={null} open={false} settings={defaults} onClose={closeDefaults} onSaved={async () => { await refresh(); closeDefaults() }} /></div>
+    {defaults === undefined ? null : locationFor === null ? <div className="browser-profiles-group"><BrowserLocationEditor name={null} open={false} settings={defaults} {...(testing.proxyDefaults === undefined ? {} : { proxy: testing.proxyDefaults })} onClose={closeDefaults} onSaved={async () => { await refresh(); closeDefaults() }} /></div>
       : <div className="browser-profiles-group browser-location-defaults-row">
-        <div className="browser-profiles-heading"><h4>Camoufox defaults</h4><p>{Object.keys(defaults.overrides).length > 0 ? 'Custom defaults' : 'Use system settings'}</p></div>
+        <div className="browser-profiles-heading"><h4>Camoufox defaults</h4><p>{Object.keys(defaults.overrides).length > 0 ? 'Custom defaults' : 'Use system settings'}{testing.proxyDefaults?.own === undefined || testing.proxyDefaults.own.server === 'direct' ? '' : ` · Proxy ${testing.proxyDefaults.own.server}`}</p></div>
         <button ref={defaultsButton} type="button" className="quiet" aria-label="Edit Camoufox defaults" onClick={() => setLocationFor(null)}>Edit defaults</button>
       </div>}
     <div className="browser-profiles-group">

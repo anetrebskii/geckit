@@ -13,11 +13,11 @@ const CHECK_HINT: Readonly<Record<ChecklistCheck, string>> = {
   none: 'The assistant says when it holds',
   command: 'Passes when this exits with 0',
   review: 'Another model reads the conversation and decides',
-  person: 'Waits for you to approve',
+  person: 'Passes when the assistant finishes it',
 }
 
 /** The items of a checklist, edited in place: Enter adds the next, Backspace on an empty one removes it, Alt+Up and Alt+Down move it. */
-export function ChecklistItems({ items, onChange, disabled = false, focus, current, active = false, onTick }: {
+export function ChecklistItems({ items, onChange, disabled = false, focus, current, active = false, skipped = false, onTick }: {
   readonly items: readonly ChecklistItem[]
   readonly onChange: (items: readonly ChecklistItem[]) => void
   readonly disabled?: boolean
@@ -27,6 +27,8 @@ export function ChecklistItems({ items, onChange, disabled = false, focus, curre
   readonly current?: string | undefined
   /** The current item is the conversation's goal right now, not only the next one up. */
   readonly active?: boolean
+  /** The task is closed: items not passed are skipped, and none is the goal or next. */
+  readonly skipped?: boolean
   readonly onTick?: ((id: string, passed: boolean) => void) | undefined
 }): React.JSX.Element {
   const [open, setOpen] = useState<string | undefined>()
@@ -70,10 +72,11 @@ export function ChecklistItems({ items, onChange, disabled = false, focus, curre
         const detailsId = `checklist-details-${item.id}`
         // Reminders shows only an info button on a row; the check it names is read in the details.
         const bare = ON_PHONE || (item.check === 'none' && (item.description ?? '').trim() === '')
+        const skip = skipped && onTick !== undefined && item.state !== 'passed' && item.title.trim() !== ''
         return (
           <li
             key={item.id}
-            className={`checklist-item${expanded ? ' open' : ''}${item.state === 'passed' ? ' passed' : ''}${current === item.id ? (active ? ' current goal' : ' current') : ''}${dragged === at ? ' dragged' : ''}${over === at && dragged !== undefined && dragged !== at ? (dragged < at ? ' drop-after' : ' drop-before') : ''}`}
+            className={`checklist-item${expanded ? ' open' : ''}${item.state === 'passed' ? ' passed' : ''}${skip ? ' skipped' : current === item.id ? (active ? ' current goal' : ' current') : ''}${dragged === at ? ' dragged' : ''}${over === at && dragged !== undefined && dragged !== at ? (dragged < at ? ' drop-after' : ' drop-before') : ''}`}
             onDragOver={(event) => {
               if (dragged === undefined) return
               event.preventDefault()
@@ -138,7 +141,7 @@ export function ChecklistItems({ items, onChange, disabled = false, focus, curre
                   }
                 }}
               />
-              {item.state === 'approval' && onTick !== undefined ? (
+              {skip ? <span className="checklist-now checklist-skipped">Skipped</span> : item.state === 'approval' && onTick !== undefined ? (
                 <button type="button" className="checklist-approve" disabled={disabled} onClick={() => onTick(item.id, true)}>
                   Approve
                 </button>
@@ -267,11 +270,19 @@ export function ChecklistField({ checklists, root, value, onChange, onManage, di
   const [menu, setMenu] = useState<DOMRect | undefined>()
   const [before, setBefore] = useState<TaskChecklist | undefined>()
   const [focusOn, setFocusOn] = useState<string | undefined>()
+  const picker = useRef<HTMLButtonElement>(null)
+  const addButton = useRef<HTMLButtonElement>(null)
   const offered = checklistsFor(checklists, root)
   const saved = [...offered.folder, ...offered.shared]
   const edit = (next: TaskChecklist): void => {
     setBefore(undefined)
     onChange(next)
+  }
+  const replace = (next: TaskChecklist): void => {
+    // Clear and Undo disappear after the edit, so move focus to a button that stays.
+    const nextButton = next.from === undefined && saved.length === 0 ? addButton : picker
+    nextButton.current?.focus()
+    edit(next)
   }
   const choices: readonly Choice[] = [
     ...saved.map((one): Choice => ({
@@ -306,44 +317,34 @@ export function ChecklistField({ checklists, root, value, onChange, onManage, di
     <div className="checklist-field">
       <div className="checklist-head">
         <span className="checklist-label">{value.from === undefined ? 'Checklist' : <>Checklist: <b>{value.from.name}</b></>}</span>
-        {value.from === undefined ? (
-          saved.length === 0 ? null : (
-            <button type="button" className="checklist-link" aria-haspopup="menu" aria-expanded={menu !== undefined} disabled={disabled} onClick={openMenu}>
-              Use a checklist
-            </button>
-          )
-        ) : (
-          <>
-            {before === undefined ? null : (
-              <button type="button" className="checklist-link" disabled={disabled} onClick={() => edit(before)}>
-                Undo
-              </button>
-            )}
-            <button type="button" className="checklist-link" aria-haspopup="menu" aria-expanded={menu !== undefined} disabled={disabled} onClick={openMenu}>
-              Change
-            </button>
-            <button type="button" className="checklist-link" disabled={disabled} onClick={() => edit({ items: [] })}>
-              Clear
-            </button>
-          </>
+        {value.from === undefined || before === undefined ? null : (
+          <button type="button" className="checklist-link" disabled={disabled} onClick={() => replace(before)}>
+            Undo
+          </button>
+        )}
+        {value.from === undefined && saved.length === 0 ? null : (
+          <button ref={picker} type="button" className="checklist-link" aria-haspopup="menu" aria-expanded={menu !== undefined} disabled={disabled} onClick={openMenu}>
+            {value.from === undefined ? 'Use a checklist' : 'Change'}
+          </button>
+        )}
+        {value.from === undefined ? null : (
+          <button type="button" className="checklist-link" disabled={disabled} onClick={() => replace({ items: [] })}>
+            Clear
+          </button>
         )}
       </div>
-      {value.items.length === 0 ? (
-        <button type="button" className="shortcut-add-goal checklist-add" disabled={disabled} onClick={add}>
-          <Icon name="plus" size={11} />
-          Add an item
-          <span>it keeps working until this holds</span>
-        </button>
-      ) : (
-        <>
-          <ChecklistItems key={value.from?.id ?? 'typed'} items={value.items} disabled={disabled} focus={focusOn} onChange={(items) => edit({ ...value, items })} />
-          <button type="button" className="shortcut-add-goal checklist-add" disabled={disabled} onClick={add}>
-            <Icon name="plus" size={11} />
-            Add an item
-          </button>
-          <ChecklistNotes checklist={value} />
-        </>
+      {value.items.length === 0 ? null : (
+        <ChecklistItems key={value.from?.id ?? 'typed'} items={value.items} disabled={disabled} focus={focusOn} onChange={(items) => {
+          if (items.length === 0) addButton.current?.focus()
+          edit({ ...value, items })
+        }} />
       )}
+      <button ref={addButton} type="button" className="shortcut-add-goal checklist-add" disabled={disabled} onClick={add}>
+        <Icon name="plus" size={11} />
+        Add an item
+        {value.items.length === 0 ? <span>it keeps working until this holds</span> : null}
+      </button>
+      {value.items.length === 0 ? null : <ChecklistNotes checklist={value} />}
       {menu === undefined ? null : <Menu anchor={menu} choices={choices} explained autoFocus onPick={pick} onClose={() => setMenu(undefined)} />}
     </div>
   )

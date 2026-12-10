@@ -423,3 +423,72 @@ Map data: [Natural Earth v5.1.2](https://github.com/nvkelso/natural-earth-vector
 In **Settings > Browsers**, choose **Camoufox defaults** to review or change the starting settings for all Camoufox profiles on that computer. **Use system settings** shows the existing system and browser defaults. **Set custom defaults** opens the same map, coordinate and locale controls used by a single profile. Blank fields use their usual system and browser defaults. Save applies the selection at each profile's next start. Cancel, Back and Escape discard the draft.
 
 A profile can override each field separately. Editing a profile shows inherited values in blank fields and the inherited location on the map. For location, latitude and longitude are inherited or overridden together. On older hosts without shared defaults, the profile editor keeps its existing behavior. Shared defaults can be set before a profile is created, and apply to already-created profiles and future ones. Switching back to **Use system settings** clears shared values when saved. Values stay in the draft if the user switches back to **Set custom defaults** before saving.
+
+## Camoufox proxy (2026-12-02)
+
+### 1. Journey
+
+A site refuses a server's data-center IP, so the person routes a Camoufox profile through a proxy in one place. In **Settings > Browsers** they open a profile's **Location, language and proxy** (or **Camoufox defaults**), choose **Proxy**, and enter the address, username and password. Or, in their own terminal, one command: `geckit browser profiles proxy <name>|--default <address> [--user <username>]`, which asks for the password without echo. GeckIt keeps the sign-in as a Website secret named `proxy-<profile>` (`proxy-defaults`), created, replaced and removed with the proxy. At the profile's next start every tab goes through the proxy, and the agent never sees the password.
+
+### 2. Surfaces
+
+A **Proxy** group at the bottom of the existing location editor, desktop only. The phone sheet keeps location and language; it neither shows nor changes the proxy. The settings live in `geckit-proxy.json` beside `geckit-location.json`, apart from it, so a client that saves only location keeps the proxy.
+
+### 3. States
+
+| State | What appears | Next action |
+|---|---|---|
+| Inherited (profile) | Connection “Default”, with “Default: direct” or “Default: <address>” | Keep, or choose Proxy or Direct |
+| Direct | Connection “Direct” | Save |
+| Proxy, no sign-in | Address, empty Username and Password (placeholder “None”) | Save |
+| Proxy with sign-in | Address and Username; Password placeholder “Saved” | Save; a blank password keeps the saved one |
+| Username without password | “Enter the proxy password.” | Enter it |
+| SOCKS5 with password | “A SOCKS5 proxy works here without a password. Use its HTTP address for a proxy that signs in.” | Use the HTTP address |
+| Invalid address | “Enter the proxy as http://host:port, https://host:port or socks5://host:port.” | Correct it |
+| Save failed | Local error, draft kept | Retry |
+| Profile start failed | The start error names the proxy problem, such as a missing secret | Fix the secret or proxy, start again |
+
+### 4. Transitions
+
+| From | Event | To | What appears |
+|---|---|---|---|
+| Editor | Choose Proxy | Proxy fields | Address, Username, Password |
+| Editor | Save with a password | Secret saved, then the proxy | Saved; applies at the next start |
+| Editor | Save Direct, Default or no username | Proxy saved, its secret removed | Saved |
+| Terminal | `geckit browser profiles proxy …` | Same save as the editor | One line saying what the profile now does; refused inside a conversation |
+| Browser start | Proxy has a secret | Service asks the broker, hands the sign-in to the browser privately | Tabs open through the proxy |
+| Browser start | Secret missing, refused or broker down | Browser does not start | Error; never falls back to a direct connection |
+
+### 5. What stays silent
+
+No notice when a proxy is used. The page's own hint changes from “Your public IP stays the same.” to “Sites see the proxy's IP.”
+
+### 6. Limits
+
+HTTP, HTTPS and SOCKS5 proxies. A password works only with HTTP and HTTPS proxies, since a Website secret's place is an http or https address. WebRTC is kept from revealing the computer's own address while a proxy is set. Location, language and time zone are not matched to the proxy automatically.
+
+### 7. Wording
+
+“Location, language and proxy”, “Proxy”, “Connection”, “Default”, “Direct”, “Proxy address”, “Username”, “Password”, “Saved”, “None”, “Sites see the proxy's IP.”, “Enter the proxy password.”
+
+### 8. Edge cases
+
+A profile's proxy replaces the default's address and sign-in together; choosing Direct turns a default proxy off for that profile. The secret is kept (lifetime Keep) and is listed in Settings > Secrets; removing it there stops the profile from starting until the proxy is saved again with a password. Only the person sets a proxy: the command refuses agents and needs the service's operator token.
+
+### 8a. How to get a proxy (guide)
+
+Under the proxy fields, while Connection is Proxy, a collapsed **How to get a proxy** disclosure. Inside, three choices:
+
+- **SSH tunnel**: “For GeckIt on a server you can reach by SSH. An SSH tunnel from your computer opens a proxy on the server, so sites see your home IP. Nothing opens on your network.” Three numbered steps: a field **SSH login for this computer** (placeholder `you@server`), under “Run this on your computer” a computer choice **macOS / Linux / Windows** (preselected from the computer the window runs on), the command for that system with **Copy** (“Copied” for 1.5 s), one line on keeping it running, and, under “Fill in the proxy address, then Save” (“While the tunnel runs, the server reaches your home internet at socks5://127.0.0.1:18080. No username or password.”), **Fill in socks5://127.0.0.1:18080**, which fills the address and clears username and password.
+- **Proxy on your computer**: another computer with GeckIt runs `geckit proxy serve`, an HTTP proxy that signs in with a generated username and password (kept in `~/.geckit/proxy-server.json`, the same at each start, replaced with `--new-password`), listening on port 8899 (`--port`). It prints the public address, username, password and the router port to forward, and reaches only public addresses, never loopback, private, link-local or carrier networks. Three steps: the command for macOS, Linux or Windows with Copy; forward the port on that network's router; enter what it printed above and Save. The command refuses conversations.
+- **Proxy service**: “Buy a residential or ISP proxy. Enter its HTTP address, username and password above. Country and session options usually go in the username.”
+
+The guide changes nothing until Use or Save; it is not shown on the phone.
+
+### 9. What is deliberately absent
+
+No proxy on the phone, no automatic location from the proxy's IP, no proxy test button, no rotating-session settings: a provider's sticky session goes in the username.
+
+### 10. Decision
+
+Reuse the Website secret kind with the proxy's address as its place, so no broker change is needed and Settings > Secrets keeps one list; the editor and the command create it themselves (2026-12-02, after “one window and one command”), so the person never makes it by hand. The service, not the browser driver, collects the password, because only the service is trusted with the broker; it passes it to the driver on standard input, never in a file or the environment.

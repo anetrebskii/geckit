@@ -9,6 +9,7 @@ import { application } from '../core/application'
 import { exportConfiguration, stageConfigurationImport } from '../core/configuration-transfer'
 import type { CoreEvents } from '../core/events'
 import type { CoreRuntime } from '../core/runtime'
+import type { SessionListChange } from '../core/session-list-sync'
 import { initializeVault, isVaultEnvelope } from '../core/vault'
 import { secretsAt } from '../main/hosts/secrets'
 import type { Secrets } from '../main/hosts/secrets'
@@ -16,7 +17,13 @@ import type { HostConfig, HostDraft } from '../shared/hosts'
 import type { SessionImage } from '../shared/api'
 import type { TabVideoEvent } from '../shared/live-view'
 
-export type ServiceEvents = CoreEvents & { 'core:trash': (id: string, path: string) => void; 'core:scale': (id: string, image: SessionImage, width: number) => void; 'core:idle': (id: string) => void; 'core:tabVideo': (event: TabVideoEvent) => void }
+export type ServiceEvents = CoreEvents & {
+  'desktop:sessionsChanged': (change: SessionListChange) => void
+  'core:trash': (id: string, path: string) => void
+  'core:scale': (id: string, image: SessionImage, width: number) => void
+  'core:idle': (id: string) => void
+  'core:tabVideo': (event: TabVideoEvent) => void
+}
 export type MigratedHostSecret = Pick<HostConfig, 'id'> & Required<Pick<HostDraft, 'password'>>
 export interface SecretMigration {
   readonly hosts: readonly MigratedHostSecret[]

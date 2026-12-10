@@ -44,15 +44,15 @@ const chat: Chat = {
     employees: [], employeesById: new Map(), tagsOf: () => [],
   settings: { ...DEFAULT_SETTINGS, chatView: 'board', phrases: [] }, hosts: [], prompts: [], lineup: { working: 1, limit: 6 }, full: false, change: noop,
   root: session.root, scope: session.root, sessions: [session], listed: true, listLoading: false, listProblem: undefined, listStatus: [], everyone: [session], questions: [], waiting: [], notices: [], shown: { kind: 'new' }, session: undefined,
-  items: [], itemsFor: '', earlier: 0, showEarlier: () => Promise.resolve(), loadSteps: noop, draft: '', pictures: [], trouble: '', checkingIp: false, retrying: false, retry: noop, uploading: false,
+  items: [], itemsFor: '', loadingTranscript: false, vpnHeld: 0, startVpnHeld: () => undefined, earlier: 0, showEarlier: () => Promise.resolve(), loadSteps: noop, draft: '', pictures: [], trouble: '', checkingIp: false, retrying: false, retry: noop, uploading: false,
   account: { provider: 'claude', here: true, signedIn: true, plan: 'Max' }, plan: undefined, plans: [], plansAt: {}, models: [],
   mode: 'auto', transport: 'stream', provider: 'claude', showProviders: true, reasoning: '', setReasoning: noop, model: '', working: true, focusSeed: 0, chosen: [session.root],
   setScope: noop, alsoScope: noop, choose: noop, setRoot: noop, addProject: noop, forgetProject: noop, open: noop, show: noop, goTo: noop, dismiss: noop, startNew: noop,
   setDraft: noop, addFiles: noop, dropPicture: noop, setMode: noop, setModel: noop, setProvider: noop, askModels: noop,
-  send: noop, ask: async () => undefined, startTask: async () => undefined, planTask: async () => undefined, say: noop, answer: noop, stop: noop,
+  send: noop, ask: async () => undefined, startTask: async () => undefined, planTask: async () => undefined, clearDraft: noop, say: noop, answer: noop, stop: noop,
   unqueue: noop, injectQueued: async () => undefined, requeue: noop, reorderQueued: noop,
   delegate: noop, stopShell: noop, typeShell: noop, toBackground: noop, stopTask: noop, clearTask: noop, tasksShown: false, showTasks: noop, compacting: undefined, setCompacting: noop,
-  rename: noop, setChecklist: noop, mark: noop, hide: noop, keep: noop, remove: noop, terminal: noop, copyTerminal: async () => false, letGo: noop, refresh: noop,
+  rename: noop, setChecklist: noop, mark: noop, hide: noop, keep: noop, followParent: noop, remove: noop, terminal: noop, copyTerminal: async () => false, letGo: noop, refresh: noop,
 }
 
 /** Each pose the gecko is drawn in, as its window shows it, on a stand-in desktop. */

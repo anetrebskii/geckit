@@ -10,7 +10,9 @@ import type { Chat } from './useChat'
 
 /** What another conversation said while this window was in front, each one a way into it. */
 export function Notices({ chat }: { readonly chat: Chat }): React.JSX.Element | null {
-  if (chat.notices.length === 0) return null
+  const [vpnDismissed, setVpnDismissed] = useState(0)
+  const vpn = !ON_PHONE && chat.vpnHeld > 0 && chat.vpnHeld !== vpnDismissed
+  if (chat.notices.length === 0 && !vpn) return null
   if (ON_PHONE)
     return (
       <div className="notices" aria-live="polite">
@@ -21,6 +23,21 @@ export function Notices({ chat }: { readonly chat: Chat }): React.JSX.Element | 
     )
   return (
     <div className="notices no-drag" aria-live="polite">
+      {vpn ? (
+        <div className="notice global">
+          <span className="state" />
+          <span className="lines">
+            <span className="title">Paused by VPN IP check</span>
+            <span className="body">{chat.vpnHeld === 1 ? '1 conversation is' : `${String(chat.vpnHeld)} conversations are`} waiting. Connect your VPN, then start them; they go in turn, as slots free up.</span>
+            <span className="notice-actions">
+              <button type="button" className="primary" onClick={() => chat.startVpnHeld()}>Start all</button>
+            </span>
+          </span>
+          <button type="button" className="icon-button" aria-label="Dismiss" onClick={() => setVpnDismissed(chat.vpnHeld)}>
+            <Icon name="close" size={12} />
+          </button>
+        </div>
+      ) : null}
       {chat.notices.map((notice) => (
         <div
           key={notice.session}

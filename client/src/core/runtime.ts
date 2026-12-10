@@ -42,6 +42,7 @@ import { keptOrder } from '../shared/order'
 import { createCoreHosts } from './hosts'
 import { dataDirectory } from './platform'
 import { createCoreSessions } from './sessions'
+import { ParentUpdates } from '../main/parent-updates'
 import { registerProjectBrowserConversation } from '../cli/browser-lifecycle'
 
 export interface RuntimeOptions {
@@ -53,6 +54,9 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
   let cliTargets: { readonly run: (host: string, args: readonly string[], authorized: () => boolean) => Promise<string>; readonly local: (args: readonly string[]) => Promise<string>; readonly registry: (args: readonly string[]) => string; readonly list: () => readonly { readonly id: string; readonly name: string }[] } | undefined
   const events = coreEvents()
   let all: readonly ChatSession[] = []
+  let sessionRevision = 0
+  const browserRegistered = new Map<ChatSession['id'], string>()
+  const sessionList = () => ({ sessions: all, sessionRevision })
   let lineup: Lineup = { working: 0, limit: 0 }
   let plans: Plans | undefined
   let channels: Channels | undefined
@@ -169,6 +173,7 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
   }
   try {
     setGuideEmployees(employees.list().employees)
+    const parentUpdates = new ParentUpdates({ isManager: (id) => sessions?.isManager(id) ?? false, send: (message) => sessions?.send(message) ?? Promise.resolve() })
     sessions = await createCoreSessions(routes, {
       notes,
       validateEmployee: (id) => { employees.active(id) },
@@ -180,8 +185,18 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
       } } : {}),
       changed: (changed) => {
         all = changed
-        for (const conversation of changed) registerProjectBrowserConversation(conversation, getSettings().projects)
+        sessionRevision++
+        const projects = getSettings().projects
+        const projectsKey = projects.join('\n')
+        for (const conversation of changed) {
+          // Each registration reads files; only the service writes them, so skip what it already wrote.
+          const key = `${conversation.root}\n${conversation.status}\n${projectsKey}`
+          if (browserRegistered.get(conversation.id) === key) continue
+          registerProjectBrowserConversation(conversation, projects)
+          browserRegistered.set(conversation.id, key)
+        }
         manager?.observeSessions(changed)
+        parentUpdates.observe(changed)
         shortcutRuns?.changed()
         events.emit('chat:sessions', changed)
         const settings = getSettings()
@@ -298,7 +313,7 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
       void Promise.allSettled(hosts.map((id) => routes.hosts.ensure(id))).then(() => stopped ? undefined : started.reattach(running)).catch((error: Error) => console.error(error.message))
     }
     const configureManager = (change: Partial<ManagerConfig>): Promise<ManagerView> => coordinator.configure(change)
-    return { shortcutRuns: runs, cliRegistry: (args: readonly string[]): string => { if (cliTargets === undefined) throw new Error('Computer registry is unavailable on this runtime.'); return cliTargets.registry(args) }, setCliTargets: (targets: NonNullable<typeof cliTargets>) => { cliTargets = targets }, sessions: started, manager: coordinator, channels: hub, shares, plans, employees, routes, notes, hostNamed, start, dispose, wake: () => { resumeSchedule?.(); started.again() }, configureManager, checkProviderUpdates, subscribe: events.subscribe, emit: events.emit, managerView: () => view, refreshManager: async () => { view = await coordinator.view(); events.emit('manager:view', view) }, current: () => ({ sessions: all, lineup, settings: getSettings(), employees: employees.list(), hosts: routes.hosts.views(), prompts: routes.hosts.prompts(), channels: hub.views(), channelPhoneViews: hub.views('phone'), shares: shares.rooms(), working: started.working(), wanting: started.wanting(), watched: started.watched() }) }
+    return { shortcutRuns: runs, cliRegistry: (args: readonly string[]): string => { if (cliTargets === undefined) throw new Error('Computer registry is unavailable on this runtime.'); return cliTargets.registry(args) }, setCliTargets: (targets: NonNullable<typeof cliTargets>) => { cliTargets = targets }, sessions: started, manager: coordinator, channels: hub, shares, plans, employees, routes, notes, hostNamed, start, dispose, wake: () => { resumeSchedule?.(); started.again() }, configureManager, checkProviderUpdates, subscribe: events.subscribe, emit: events.emit, managerView: () => view, refreshManager: async () => { view = await coordinator.view(); events.emit('manager:view', view) }, sessionList, current: () => ({ ...sessionList(), lineup, settings: getSettings(), employees: employees.list(), hosts: routes.hosts.views(), prompts: routes.hosts.prompts(), channels: hub.views(), channelPhoneViews: hub.views('phone'), shares: shares.rooms(), working: started.working(), wanting: started.wanting(), watched: started.watched() }) }
   } catch (error) {
     await dispose()
     throw error

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import { DEFAULT_SETTINGS } from '../../shared/api'
-import type { ClaudeAccount, SessionProvider, Settings } from '../../shared/api'
+import type { BrowserProxy, BrowserProxySettings, ClaudeAccount, SessionProvider, Settings } from '../../shared/api'
 import type { LlmProviderInfo, ProviderPluginFailure } from '../../shared/providers'
 import type { ChannelChange, ChannelSetting, ChannelsView } from '../../shared/channels'
 import { registerProviderInfo } from '../../shared/providers'
@@ -52,21 +52,29 @@ const chrome = query.get('chrome') ?? 'waiting'
 let chromeConnected = chrome === 'connected'
 let chromeReceived = ['ready', 'kept', 'connected'].includes(chrome) ? 2_497_281_120 : 1_210_000_000
 let chromeModel = chrome === 'absent' ? false : true
-let testProfiles = [{ name: 'store', open: true }, { name: 'staging', open: false }]
+const previewLocation = { defaults: { timezone: 'America/New_York' }, overrides: {} }
+let previewProxyDefault: BrowserProxy | undefined = query.has('proxy') ? { server: 'http://gate.example-proxy.com:7000', secret: 'proxy-defaults' } : undefined
+let testProfiles: { name: string; open: boolean; locationSettings?: typeof previewLocation; proxySettings?: BrowserProxySettings }[] = [{ name: 'store', open: true }, { name: 'staging', open: false }]
+const withProxy = (): typeof testProfiles => testProfiles.map((one) => ({ ...one, locationSettings: previewLocation, proxySettings: { ...(one.proxySettings?.own === undefined ? {} : { own: one.proxySettings.own }), ...(previewProxyDefault === undefined ? {} : { inherited: previewProxyDefault }) } }))
 // Settings, Phone: a fixed code and a drawn stand-in for its QR.
 const qrCells = Array.from({ length: 21 * 21 }, (_one, index) => ((index * 7919) % 13) < 6 ? `<rect x="${String(index % 21)}" y="${String(Math.floor(index / 21))}" width="1" height="1"/>` : '').join('')
-Object.assign(window.geckit, { phone: { state: async () => ({ count: 0, code: '9cXYKItqnkWMRyQ-Xb8NOUoktqzNY65vMWSvA8QIDtc', qr: `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21" shape-rendering="crispEdges">${qrCells}</svg>`)}` }), onState: () => () => undefined, newCode: () => undefined } })
+Object.assign(window.geckit, { phone: { state: async () => ({ count: 0, devices: query.has('empty') ? [] : [{ id: 'a', name: 'iPhone', created: Date.now() - 20 * 86_400_000, seen: Date.now() - 60_000, live: true }, { id: 'b', name: 'Mac', created: Date.now() - 3 * 86_400_000, seen: Date.now() - 3 * 3_600_000, live: false }, { id: 'c', name: 'GeckIt client', created: Date.now() - 16 * 86_400_000, live: false }], code: '9cXYKItqnkWMRyQ-Xb8NOUoktqzNY65vMWSvA8QIDtc', qr: `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21" shape-rendering="crispEdges">${qrCells}</svg>`)}` }), onState: () => () => undefined, newCode: () => undefined, hideCode: () => undefined, remove: () => undefined } })
 Object.assign(window.geckit, { browser: {
   state: async () => {
     if (chrome === 'downloading' || chrome === 'waiting') chromeReceived = Math.min(2_497_281_120, chromeReceived + 90_000_000)
     const done = chromeReceived >= 2_497_281_120
-    return { supported: !['windows', 'windows-on'].includes(chrome), connected: chromeConnected, folder: '/Users/alex/.geckit/chrome-extension', modelServer: chrome !== 'noserver', model: !chromeModel ? { state: 'absent', received: 0, total: 2_497_281_120 } : chrome === 'failed' ? { state: 'failed', received: 640_000_000, total: 2_497_281_120, error: 'Model download answered 503' } : { state: done ? 'ready' : 'downloading', received: chromeReceived, total: 2_497_281_120 }, testing: { supported: true, version: '142.0.7444.175', profiles: testProfiles } }
+    return { supported: !['windows', 'windows-on'].includes(chrome), connected: chromeConnected, folder: '/Users/alex/.geckit/chrome-extension', modelServer: chrome !== 'noserver', model: !chromeModel ? { state: 'absent', received: 0, total: 2_497_281_120 } : chrome === 'failed' ? { state: 'failed', received: 640_000_000, total: 2_497_281_120, error: 'Model download answered 503' } : { state: done ? 'ready' : 'downloading', received: chromeReceived, total: 2_497_281_120 }, testing: { supported: true, version: '142.0.7444.175', locationDefaults: previewLocation, proxyDefaults: previewProxyDefault === undefined ? {} : { own: previewProxyDefault }, profiles: withProxy() } }
   },
   fetchModel: async () => undefined,
   deleteModel: async () => { chromeModel = false },
   openTest: async (name: string) => { testProfiles = testProfiles.map((one) => one.name === name ? { ...one, open: true } : one) },
   deleteTest: async (name: string) => { testProfiles = testProfiles.filter((one) => one.name !== name) },
   openFolder: async () => { setTimeout(() => { chromeConnected = true }, 3000) },
+  locationSettings: async () => undefined,
+  proxySettings: async (name: string | null, proxy: BrowserProxy | null) => {
+    if (name === null) previewProxyDefault = proxy ?? undefined
+    else testProfiles = testProfiles.map((one) => one.name === name ? { ...one, proxySettings: proxy === null ? {} : { own: proxy } } : one)
+  },
 } })
 
 const slackInfo: ChannelSetting['info'] = { id: 'channel:slack', name: 'Slack', icon: 'slack', source: 'https://github.com/example/geckit-slack', fields: [{ key: 'botToken', label: 'Bot token', type: 'secret', required: true, help: 'xoxb-, from OAuth and Permissions. Scopes: app_mentions:read, chat:write, im:history, mpim:history, channels:history, groups:history, users:read, files:read, files:write.' }, { key: 'appToken', label: 'App token', type: 'secret', required: true, help: 'xapp-, with connections:write.' }] }
@@ -166,6 +174,7 @@ Object.assign(window.geckit, { channels: {
 
 const { receiver } = await import('../../shared/secret-seal')
 let previewSecrets: SecretMetadata[] = query.has('noSecrets') ? [] : [
+  { name: 'proxy-defaults', kind: 'website', places: ['http://gate.example-proxy.com:7000'], user: 'user-alex-session-42', lifetime: 'keep', cleaned: true, createdAt: Date.now() - 86_400_000 },
   { name: 'timeweb-cloud-key', kind: 'http', places: ['timeweb.cloud', '*.timeweb.cloud'], lifetime: 'keep', cleaned: true, createdAt: Date.now() - 86_400_000 },
   { name: 'github-password', kind: 'website', places: ['https://github.com'], user: 'alex@example.com', lifetime: '1d', expiresAt: Date.now() + 5 * 3_600_000, cleaned: true, createdAt: Date.now() - 3_600_000, lastUsedAt: Date.now() - 120_000 },
 ]

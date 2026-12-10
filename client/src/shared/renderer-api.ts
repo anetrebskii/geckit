@@ -1,8 +1,10 @@
+import type { LinkKind } from './task-links'
 import type { ChecklistEdit, TaskChecklist } from './checklists'
 import type { ShortcutRun } from './shortcut-runs'
 import type { ShortcutDestinationChannel } from './shortcut-destinations'
 import type {
   TagChange,
+  TaskRef,
   TaskTag,
   ViewFrame,
   ViewInput,
@@ -47,6 +49,7 @@ import type {
   SpeechModel,
   BrowserBridgeState,
   BrowserLocationOverrides,
+  BrowserProxy,
   TranscribeRequest,
   UpdateView,
   Recording,
@@ -138,6 +141,7 @@ return {
     pause: (): Promise<ManagerView> => rendererTransport.invoke('manager:pause'),
     stop: (session: string): Promise<ManagerView> => rendererTransport.invoke('manager:stop', session),
     setModel: (thread: string, model: string): Promise<ManagerView> => rendererTransport.invoke('manager:setModel', thread, model),
+    rename: (thread: string, name: string): Promise<ManagerView> => rendererTransport.invoke('manager:rename', thread, name),
     resume: (): Promise<ManagerView> => rendererTransport.invoke('manager:resume'),
     retry: (): Promise<ManagerView> => rendererTransport.invoke('manager:retry'),
     restart: (): Promise<ManagerView> => rendererTransport.invoke('manager:restart'),
@@ -227,6 +231,7 @@ return {
     account: (name: string, note: string): Promise<void> => rendererTransport.invoke('browser:account', name, note),
     updateTest: (name: string, next: string, note: string): Promise<void> => rendererTransport.invoke('browser:updateTest', name, next, note),
     locationSettings: (name: string | null, location: BrowserLocationOverrides): Promise<void> => rendererTransport.invoke('browser:locationSettings', name, location),
+    proxySettings: (name: string | null, proxy: BrowserProxy | null): Promise<void> => rendererTransport.invoke('browser:proxySettings', name, proxy),
     viewStart: (name: string, url?: string, token?: string): Promise<{ readonly width: number; readonly height: number }> => rendererTransport.invoke('browser:viewStart', name, url, token),
     viewFrame: (name: string): Promise<ViewFrame> => rendererTransport.invoke('browser:viewFrame', name),
     viewInput: (name: string, input: ViewInput): Promise<void> => rendererTransport.invoke('browser:viewInput', name, input),
@@ -265,6 +270,13 @@ return {
     onListStatus: (said: (status: readonly SessionListStatus[]) => void): (() => void) => rendererTransport.listen('chat:listStatus', said),
     /** The end of a conversation, each run of steps one line; the rest comes with before and steps. */
     items: (id: string): Promise<SessionItem[]> => data.items(id),
+    ...(made === undefined ? {
+      /** A recent page held in the local desktop process. */
+      cachedItems: async (id: string): Promise<Piece | undefined> => (await rendererTransport.invoke<Piece | null | undefined>('chat:cachedTurns', id)) ?? undefined,
+      /** The latest messages while the provider reads the rest of the history. */
+      recentItems: async (id: string): Promise<readonly SessionItem[] | undefined> =>
+        (await rendererTransport.invoke<readonly SessionItem[] | null | undefined>('chat:recentTurns', id)) ?? undefined,
+    } : {}),
     /** The first message of a conversation, however much of it is loaded. */
     firstAsked: (id: string): Promise<string> => rendererTransport.invoke('chat:firstAsked', id),
     exportConversation: (id: string): Promise<ConversationExport> => rendererTransport.invoke('chat:exportConversation', id),
@@ -285,7 +297,7 @@ return {
     find: (id: string, words: string): Promise<Found | undefined> => data.find(id, words),
     /** How much of the open conversation is not loaded yet. */
     onEarlier: (said: (earlier: { readonly id: string; readonly left: number }) => void): (() => void) => rendererTransport.listen('chat:earlier', said),
-    links: (id: string): Promise<Link[]> => rendererTransport.invoke('chat:links', id),
+    links: (id: string): Promise<Link[] | null> => rendererTransport.invoke('chat:links', id, 'card'),
     /** What closing GeckIt cut off, the first time a window asks after a start, and nothing after that. */
     cutOff: (): Promise<CutOff[]> => rendererTransport.invoke('chat:cutOff'),
     /** Sends "continue" to each of them. */
@@ -293,6 +305,8 @@ return {
     /** Conversations in one project, or in every one offered, with a message holding every word. Nothing asked readies the index. */
     search: (asked: string, root?: string): Promise<ChatFound[]> => rendererTransport.invoke('chat:search', asked, root),
     retry: (id: string): Promise<string | undefined> => rendererTransport.invoke('chat:retry', id),
+    /** Tries again every conversation the VPN IP check paused; how many went. */
+    retryVpn: (): Promise<number> => rendererTransport.invoke('chat:retryVpn'),
     send: (message: SessionMessage): Promise<string> => rendererTransport.invoke('chat:send', message),
     /** A command typed after `!`, run in the project; says which conversation it is in. */
     shell: (command: ShellCommand): Promise<string> => rendererTransport.invoke('chat:shell', command),
@@ -331,6 +345,8 @@ return {
     assignEmployee: (id: string, employeeId: string | null): Promise<void> => rendererTransport.invoke('chat:assignEmployee', id, employeeId),
     /** Puts tags on these tasks, takes others off and makes the named ones that do not exist yet, which it answers with. */
     tag: (ids: readonly string[], change: TagChange): Promise<readonly TaskTag[]> => rendererTransport.invoke('chat:tag', ids, change),
+    /** Sets the tasks this one starts after; none takes every link off. Answers with the tasks it now waits for. */
+    link: (id: string, kind: LinkKind, to: readonly string[]): Promise<readonly TaskRef[]> => rendererTransport.invoke('chat:link', id, kind, to),
     editTag: (id: string, change: { readonly name?: string; readonly color?: number }): Promise<TaskTag | undefined> => rendererTransport.invoke('tags:edit', id, change),
     /** Deletes a tag and takes it off every task, saying how many had it. */
     deleteTag: (id: string): Promise<{ readonly removedFrom: number }> => rendererTransport.invoke('tags:delete', id),
@@ -340,6 +356,8 @@ return {
     hide: (id: string): void => rendererTransport.send('chat:hide', id),
     /** Keeps a general question for good, or lets it go a day after its last answer again. */
     keep: (id: string, stays: boolean): void => rendererTransport.send('chat:keep', id, stays),
+    /** Whether a child task's updates go to the conversation that started it. */
+    followParent: (id: string, on: boolean): void => rendererTransport.send('chat:followParent', id, on),
     /** Deletes the files the tool keeps them in, and says whose are gone. */
     remove: (ids: readonly string[]): Promise<readonly string[]> => rendererTransport.invoke('chat:delete', ids),
     /** Which session is in front, so an answer that arrives here is not announced. */
@@ -549,8 +567,11 @@ return {
   phone: {
     state: (): Promise<PhoneView> => rendererTransport.invoke('phone:state'),
     onState: (said: (view: PhoneView) => void): (() => void) => rendererTransport.listen('phone:state', said),
-    /** A new key: every phone on the old one has to scan again. */
+    /** A new connection code, shown until hideCode. */
     newCode: (): void => rendererTransport.send('phone:newCode'),
+    hideCode: (): void => rendererTransport.send('phone:hideCode'),
+    /** Disconnects a device for good; it has to be added again. */
+    remove: (id: string): void => rendererTransport.send('phone:remove', id),
   },
 
   panel: {

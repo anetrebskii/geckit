@@ -3,7 +3,7 @@ import { hostname } from 'node:os'
 
 import { VIEWER } from '../shared/share'
 import { watchSecretReady } from '../shared/remote/listen'
-import { keyHashOf, type SealedValue } from '../shared/secret-seal'
+import { keyHashOf, receiver, type SealedValue } from '../shared/secret-seal'
 import { SECRET_NAME, placesValid, type SecretEntry } from '../shared/secrets'
 
 export { SECRET_NAME, placesValid } from '../shared/secrets'
@@ -61,6 +61,16 @@ let running: Secrets | undefined
 /** The service's Secrets, for the Settings section; undefined until the broker is supervised. */
 export const runningSecrets = (): Secrets | undefined => running
 export const setRunningSecrets = (secrets: Secrets | undefined): void => { running = secrets }
+
+/** A proxy's sign-in for a test browser start: the Website secret's username, and its password opened here from the broker's seal, for the proxy's address only. */
+export async function proxyLogin(secret: string, server: string): Promise<{ readonly username?: string; readonly password: string }> {
+  if (running === undefined) throw new Error('secrets are not started yet')
+  const found = (await running.list()).secrets.find((one) => one.name === secret)
+  if (found === undefined) throw new Error(`its sign-in is gone; save the proxy again with its password in Settings > Browsers or with geckit browser profiles proxy`)
+  const key = await receiver()
+  const { sealed } = await running.fill({ name: secret, taskId: '', origin: server, field: 'password', endpointKey: key.publicKey })
+  return { ...(found.user === undefined || found.user === '' ? {} : { username: found.user }), password: await key.open(sealed as SealedValue, 'geckit-fill-v1') }
+}
 
 export class Secrets {
   private readonly waiting = new Map<string, NodeJS.Timeout>()

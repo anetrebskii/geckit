@@ -255,6 +255,11 @@ export function clientView(source: ViewSource, offered: readonly Can[], send: (e
 
   return {
     methods,
+    /** The latest history this desktop view has in memory, without changing its live subscription. */
+    cachedTurns: (id: string): Piece | undefined => {
+      const held = whole.get(id)
+      return held === undefined ? undefined : turnsOf(fold(id, [...held.values()]), TURNS)
+    },
     /** Answers a call this view owns; undefined for any other. */
     call: (name: string, args: readonly unknown[]): Promise<unknown> | undefined => {
       if (!isViewMethod(name)) return undefined

@@ -12,7 +12,7 @@ import { holdClaude } from './claude'
 import type { ClaudeOptions } from './claude'
 import { browsersOf, readBrowsers } from './chrome'
 import type { CodexGoal } from './codex-protocol'
-import { claudeFile, deleteClaude, everyClaude, forkPoint, listClaude, readClaudeSession, readGoal, readLinks } from './disk'
+import { claudeFile, deleteClaude, everyClaude, forkPoint, listClaude, readClaudeSession, readGoal, readLinks, readRecentClaudeSession } from './disk'
 import type { Conversation, Found } from './disk'
 import type { GoalRead } from './claude-read'
 import type { Driver, Heard } from './heard'
@@ -30,6 +30,7 @@ type ProviderDeps = Pick<SessionsDeps, 'codex' | 'disk' | 'claude' | 'claudeAcco
 }
 
 export type ProviderRow = Found & Pick<ChatSession, 'tasks'> & { readonly root: string; readonly project?: string; readonly created?: number; readonly importedFrom?: string; readonly actualReasoning?: ReasoningEffort }
+export type ProviderTaskRow = Pick<ProviderRow, 'id'> & Required<Pick<ProviderRow, 'tasks'>>
 export type ProviderGoal = GoalRead & { readonly status?: CodexGoal['status'] }
 export type ProviderFork = Pick<ClaudeOptions, 'id' | 'fork'> & { readonly begun: boolean; readonly items: readonly SessionItem[] }
 export type ProviderLimits = Usage & Pick<ClaudeAccount, 'limits'> & Pick<ProviderUsage, 'quotas' | 'unavailableReason'>
@@ -52,13 +53,16 @@ export interface LlmProvider extends LlmProviderInfo {
   program(): Promise<ClaudeProgram | undefined>
   models(root?: string): Promise<ClaudeModel[] | undefined>
   limits(models: readonly string[]): Promise<ProviderLimits>
-  list(roots: readonly string[]): Promise<ProviderRow[]>
+  list(roots: readonly string[], include?: (id: string) => boolean): Promise<ProviderRow[]>
+  listBackgroundTasks?(rows: readonly ProviderRow[]): Promise<readonly ProviderTaskRow[]>
   search(roots: readonly string[], asked: string): Promise<ChatFound[]>
   hidden(from: number, to: number, include: (id: string) => boolean): Promise<Found[]>
   create(options: Pick<ClaudeOptions, 'root' | 'mode' | 'model'>): Promise<string>
   fork(root: string, id: string, at: number, mode: SessionMode, model?: string): Promise<ProviderFork>
   has(root: string, id: string): Promise<boolean>
   read(root: string, id: string): Promise<Conversation | undefined>
+  /** Recent history in display order while the full read is pending. */
+  recent?(root: string, id: string, count: number): Promise<SessionItem[] | undefined>
   links(root: string, id: string): Promise<Link[]>
   goal(root: string, id: string): Promise<ProviderGoal | undefined>
   setGoal(id: string, objective: string): Promise<ProviderGoal | undefined>
@@ -107,7 +111,7 @@ export function llmProvider(deps: ProviderDeps, family: 'claude' | 'codex'): Llm
       const limits = (await deps.codex?.account())?.limits
       return { windows: new Map<string, number | undefined>(), ...(limits === undefined ? {} : { limits }) }
     },
-    list: (roots) => deps.codex?.list(roots.filter((root) => !isRemote(root))) ?? Promise.resolve([]),
+    list: (roots) => deps.codex?.list(roots.filter((root) => !isRemote(root)), true) ?? Promise.resolve([]),
     search: (roots, asked) => deps.codex?.search(roots.filter((root) => !isRemote(root)), asked) ?? Promise.resolve([]),
     hidden: async () => [],
     create: ({ root, mode, model }) => {
@@ -122,6 +126,7 @@ export function llmProvider(deps: ProviderDeps, family: 'claude' | 'codex'): Llm
     },
     has: async () => false,
     read: (root, id) => deps.codex?.read(root, id) ?? Promise.resolve(undefined),
+    recent: (root, id, count) => deps.codex?.recent?.(root, id, count) ?? Promise.resolve(undefined),
     links: async (root, id) => linksIn((await deps.codex?.read(root, id))?.items ?? []),
     goal: async (_root, id) => deps.codex === undefined ? undefined : shownGoal(await deps.codex.goal(id)),
     setGoal: async (id, objective) => deps.codex === undefined ? undefined : shownGoal(await deps.codex.setGoal(id, objective)),
@@ -181,6 +186,9 @@ export function llmProvider(deps: ProviderDeps, family: 'claude' | 'codex'): Llm
     },
     has: (root, id) => deps.disk?.has(root, id) ?? claudeFile(root, id).then((path) => path !== undefined),
     read: (root, id) => (deps.disk?.read ?? readClaudeSession)(root, id),
+    recent: (root, id, count) => deps.disk === undefined
+      ? readRecentClaudeSession(root, id, count)
+      : deps.disk.recent?.(root, id, count) ?? Promise.resolve(undefined),
     links: (root, id) => (deps.disk?.links ?? readLinks)(root, id),
     goal: (root, id) => (deps.disk?.goal ?? readGoal)(root, id),
     setGoal: async () => undefined,

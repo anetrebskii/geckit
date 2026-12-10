@@ -49,10 +49,12 @@ if (query.has('workerActions')) items = [...items, { kind: 'card', id: 'worker-c
 if (query.get('state') === 'disabled') view = { ...view, config: { ...view.config, enabled: false }, state: 'off' }
 if (query.has('threads')) {
   const slack: ChatSession = { ...backing, id: 'manager-slack-fixture', title: 'Fix login redirect' }
-  const following: ChatSession = { ...worker, id: 'codex:worker-following', title: 'Deploy preview for the login fix', state: 'working', stands: 'Working' }
-  view = { ...view, workers: [...view.workers.filter((one) => one.id !== worker.id), worker, following], threads: [
+  const following: ChatSession = { ...worker, id: 'codex:worker-following', title: 'Deploy preview for the login fix', state: 'working', stands: 'Working', checklist: { items: [{ id: 'deploy', title: 'Preview deployed', check: 'none', state: 'passed' }, { id: 'link', title: 'Link posted in Slack', check: 'none' }] }, linked: [{ kind: 'from', way: 'out', id: worker.id, title: worker.title }] }
+  const check: ChatSession = { ...worker, id: 'codex:worker-check', title: 'Check the preview on a phone', state: 'idle', status: 'todo', stands: 'Waiting for its turn', linked: [{ kind: 'from', way: 'out', id: following.id, title: following.title }] }
+  const docs: ChatSession = { ...worker, id: 'codex:worker-docs', title: 'Write release notes for the login fix', state: 'idle', status: 'done', stands: 'Notes are in the release', checklist: { items: [{ id: 'notes', title: 'Release notes written', check: 'none', state: 'passed' }] } }
+  view = { ...view, workers: [...view.workers.filter((one) => one.id !== worker.id), worker, following, check, docs], threads: [
     { id: 'main', title: 'Manager', labels: {}, session: backing.id, conversation: backing, provider: 'claude', model: '', state: 'idle', at: Date.now() - 600_000, owns: [] },
-    { id: 'slack:C012:1730800000.000100', place: 'Slack', title: '#dev', labels: { channel: 'C012DEV', thread: '1730800000.000100', starter: 'Maria Ivanova' }, from: 'Maria Ivanova', link: 'https://example.slack.com/archives/C012DEV/p1730800000000100', session: slack.id, conversation: slack, provider: 'claude', model: '', state: 'working', at: Date.now() - 60_000, owns: [worker.id, following.id] },
+    { id: 'slack:C012:1730800000.000100', place: 'Slack', title: '#dev', labels: { channel: 'C012DEV', thread: '1730800000.000100', starter: 'Maria Ivanova' }, from: 'Maria Ivanova', link: 'https://example.slack.com/archives/C012DEV/p1730800000000100', session: slack.id, conversation: slack, provider: 'claude', model: '', state: 'working', at: Date.now() - 60_000, owns: [worker.id, following.id, check.id, docs.id] },
     { id: 'telegram:4242', place: 'Telegram', title: 'Alex', labels: { chat: '4242', user: 'Alex' }, from: 'Alex', provider: 'claude', model: '', state: 'asks', at: Date.now() - 300_000, owns: [], ...(query.has('closedThread') ? { closed: 'Telegram is not connected. Connect it in Settings, Channels to reply in this thread.' } : {}) },
   ] }
 } else if (view.session !== undefined) view = { ...view, threads: [{ id: 'main', title: 'Manager', labels: {}, session: backing.id, conversation: backing, provider: initialProvider, model: '', state: 'idle', at: Date.now() - 600_000, owns: [] }] }
@@ -175,6 +177,7 @@ const manager: ManagerApi & Required<Pick<ManagerApi, 'turns' | 'before'>> = {
     pushItems([card])
     return true
   },
+  rename: async (thread, name) => update({ threads: (view.threads ?? []).map((one) => { if (one.id !== thread) return one; const { named: _named, ...rest } = one; return name.trim() === '' ? { ...rest, title: thread === 'main' ? 'Manager' : rest.title } : { ...rest, title: name.trim(), named: true as const } }) }),
   unfollow: async (thread, id) => {
     if (query.has('unfollowFails')) throw new Error('This thread does not track this worker; Telegram · Alex does.')
     return update({ threads: (view.threads ?? []).map((one) => one.id === thread ? { ...one, owns: one.owns.filter((owned) => owned !== id) } : one) })

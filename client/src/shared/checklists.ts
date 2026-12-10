@@ -53,8 +53,8 @@ const PERSON_PROOF = 'check: ready for the person to approve; do not ask them, G
 /** A goal set for a person's item, in today's words or the earlier ones that told the assistant to ask: no goal check can see it met. */
 export const isPersonGoal = (condition: string): boolean => condition.trim().endsWith(PERSON_PROOF) || condition.trim().endsWith('check: stop and ask the person to approve before going on')
 
-/** What the assistant is sent for a person's item: work it to ready, stop, and leave the approval to GeckIt. */
-export const personTurn = (item: ChecklistItem): string => `Next on the checklist: ${[sentence(item.title), sentence(item.description ?? '')].filter((one) => one !== '').join(' - ')}. Work on it until it is ready for the person to review, then stop and say what is ready. Do not ask them to approve it: GeckIt asks them, and any change they want comes as their next message.`
+/** What the assistant is sent for a person's item: work it to ready and stop; the item then passes with no approval. */
+export const personTurn = (item: ChecklistItem): string => `Next on the checklist: ${[sentence(item.title), sentence(item.description ?? '')].filter((one) => one !== '').join(' - ')}. Work on it until it is ready, then stop and say what is ready. Do not ask the person to approve it: it needs no approval, and any change they want comes as their next message.`
 
 const proof = (item: ChecklistItem): string => {
   if (item.check === 'command' && item.command?.trim()) return `check: \`${item.command.trim()}\` exits with 0`
@@ -219,6 +219,9 @@ export const awaitingApproval = (checklist: TaskChecklist | undefined): Checklis
   const now = checklist === undefined ? undefined : currentItem(checklist)
   return now?.state === 'approval' ? now : undefined
 }
+
+/** Done and Archived end a task's checklist: no next goal is set, and the items it did not reach show as skipped until it goes back to In progress. */
+export const checklistStopped = (status: string | undefined): boolean => status === 'done' || status === 'archived'
 
 export const checklistDone = (checklist: TaskChecklist): boolean => filled(checklist.items).length > 0 && currentItem(checklist) === undefined && nextCondition(checklist) === undefined
 

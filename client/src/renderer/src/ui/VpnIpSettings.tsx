@@ -82,7 +82,7 @@ export function VpnIpSettings({ settings, save: persist = window.geckit.settings
           <input className="assistant-toggle" type="checkbox" role="switch" aria-describedby={`${id}-periodic ${id}-scope`} checked={settings.vpnIpCheck} disabled={pending} onChange={(event) => toggle(event.target.checked)} />
         </label>
       )}
-      <span id={`${id}-periodic`} className={`vpn-note${phone ? ' phone-note' : ''}`}>When enabled, checks every 10 seconds while sessions are active. If verification fails, GeckIt interrupts active sessions and holds queued work until you retry.</span>
+      <span id={`${id}-periodic`} className={`vpn-note${phone ? ' phone-note' : ''}`}>GeckIt checks every 10 seconds during active sessions. If the lookup is unavailable, it keeps sessions running and checks again. An unapproved IP interrupts active sessions and holds queued work until you retry.</span>
       <div className={`vpn-addresses${phone ? ' phone-group' : ''}`}>
         <label htmlFor={`${id}-addresses`}>Approved public IP addresses</label>
         <textarea id={`${id}-addresses`} ref={field} rows={4} value={text} disabled={pending} spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-describedby={`${id}-help${issue === undefined ? '' : ` ${id}-error`}`} aria-invalid={issue === undefined ? undefined : true} onChange={(event) => { setDraft(event.target.value); setError(undefined); setSaved(false) }} />

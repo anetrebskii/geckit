@@ -2,11 +2,12 @@ import { canStartChecklistGoal, shownChecklist, TaskChecklistEditor } from './Ta
 import { Servers } from '../remote/Servers'
 import { readSignIn } from '../../../shared/live-view'
 import type { SignInLink } from '../../../shared/live-view'
+import { checklistStopped } from '../../../shared/checklists'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { DEFAULT_SETTINGS, homeOf, inProgress, providerOf, SESSION_STATUSES, shownProjects } from '../../../shared/api'
-import type { ChatSession, CutOff, SessionImage, SessionStatus, ShortcutDraft } from '../../../shared/api'
-import { linksIn, shortUrl } from '../../../shared/links'
+import type { ChatSession, CutOff, QueuedMessage, SessionImage, SessionStatus, ShortcutDraft } from '../../../shared/api'
+import { linksIn } from '../../../shared/links'
 import { llmProviderInfo, registerProviderInfo } from '../../../shared/providers'
 import { Icon } from '../ui/Icon'
 import { Menu, Picker } from '../ui/Menu'
@@ -16,8 +17,9 @@ import { MOD, ShortcutsDialog } from '../ui/Shortcuts'
 import { Board, keptTask, NewTask, TopBar } from './Board'
 import { movedOrder, ordered } from '../../../shared/order'
 import { CutOffDialog } from './CutOff'
+import { DeleteChats } from './DeleteChats'
 import { AppNav, PlacePage, useWidth } from './PlacePages'
-import { NAMES_FOLD, keptPlace, namesShown, togglesNames } from './places'
+import { NAMES_FOLD, keptPlace, namesShown, placeName, togglesNames } from './places'
 import type { Place } from './places'
 import { MANAGER_CHAT_EVENT } from './manager-chat-open'
 import { PhoneHome } from './PhoneHome'
@@ -26,19 +28,19 @@ import { EdgeInfo, PhoneNav } from './PhoneNav'
 import { Screen } from './Screen'
 import { FileView } from './FileView'
 import { Composer } from './Composer'
-import { ConversationTransfer } from './ConversationTransfer'
+import { SelectionBar } from './SelectionBar'
 import { NameField } from './NameField'
 import { projectColor } from '../../../shared/project-color'
 import { hostOf, isRemote } from '../../../shared/hosts'
 import { HostChip, HostPromptCard, HostTroubleCard } from './HostParts'
 import { PhoneHostSheet } from './PhoneHostSheet'
-import { Back, RequestChat, StartedMenu } from './Request'
-import { startedCount } from './started'
+import { RequestChat } from './Request'
 import { computerName, needsComputer } from './PhoneHosts'
 import { homePath, projectLabel, projectName, tint } from './project'
 import { Sidebar, Tags } from './Sidebar'
 import { TagChips } from './Tags'
 import { HeaderTags, TaskTags } from './TaskTags'
+import { ConversationLinks, TaskLinks, TaskNumber } from './TaskRefs'
 import { Status, TalkStatus } from './Status'
 import { Notices } from './Notices'
 import { Recent } from './Recent'
@@ -198,17 +200,20 @@ export function Chat(): React.JSX.Element {
   const [naming, setNaming] = useState<string | undefined>()
   // Asking whether to leave this conversation for a new one about something else.
   const [clearing, setClearing] = useState(false)
-  const [transferring, setTransferring] = useState<ChatSession>()
+  // The chat a New task form follows up, and the queued message it was opened from.
+  // Text selected in the chat, quoted under the cursor in New task.
+  const [quote, setQuote] = useState<string>()
+  const [follow, setFollow] = useState<{ readonly session: ChatSession; readonly queued?: QueuedMessage; readonly quoted?: true }>()
   // The conversation whose terminal command was just copied, for the check that says so.
   const [copied, setCopied] = useState<string | undefined>()
   const [more, setMore] = useState<DOMRect | undefined>()
+  const [deleting, setDeleting] = useState<ChatSession | undefined>()
   // The board's New task form is open.
   // Which form is open, New task or Ask a question; never both.
   const [form, setForm] = useState<'task' | 'question' | undefined>(() => (SOLO !== undefined ? undefined : keptTask(false) !== undefined ? 'task' : keptTask(true) !== undefined ? 'question' : undefined))
   const making = form === 'task'
   const asking = form === 'question'
   const [infoing, setInfoing] = useState(false)
-  const [kids, setKids] = useState<DOMRect | undefined>()
   const [pulled, setPulled] = useState<number>()
   // On the phone, New task opened to be filled from a recording.
   const [recordFirst, setRecordFirst] = useState(false)
@@ -228,6 +233,23 @@ export function Chat(): React.JSX.Element {
     setSeedPaths([])
     setSeedText('')
     setClearedIn(undefined)
+    setFollow(undefined)
+    setQuote(undefined)
+  }
+  // A follow-up opens New task with the draft, or a queued message, and their pictures, in the chat's folder.
+  // Text selected in the transcript comes as a quote, with no pictures, and leaves the draft alone.
+  const followUp = (queued?: QueuedMessage, quote?: string): void => {
+    const session = chat.session
+    if (session === undefined) return
+    // Width past any screen: the picture as it was queued, not scaled for a thumbnail.
+    const pictures = quote !== undefined ? Promise.resolve([]) : queued === undefined ? Promise.resolve(chat.pictures) : Promise.all(Array.from({ length: queued.images }, (_none, index) => window.geckit.chat.queuedPicture(session.id, queued.id, index, 8192))).then((all) => all.filter((one): one is SessionImage => one !== undefined))
+    void pictures.then((seeded) => {
+      setSeed(seeded)
+      setSeedText(quote !== undefined ? '' : queued?.text ?? chat.draft)
+      setQuote(quote)
+      setFollow({ session, ...(queued === undefined ? {} : { queued }), ...(quote === undefined ? {} : { quoted: true as const }) })
+      setForm('task')
+    })
   }
   const [cut, setCut] = useState<readonly CutOff[] | undefined>()
   useEffect(() => {
@@ -321,9 +343,15 @@ export function Chat(): React.JSX.Element {
     }
   }, [root])
   const named = repo !== undefined && repo.root === root ? repo.name : undefined
+  // Read through a ref, so the list changing does not draw every answer again.
+  const tasksRef = useRef(chat.everyone)
+  useEffect(() => {
+    tasksRef.current = chat.everyone
+  }, [chat.everyone])
+  const openTask = chat.goTo
   const files = useMemo(
-    () => (root === undefined ? undefined : { root, onFile: file, ...(named === undefined ? {} : { repo: named }) }),
-    [root, file, named],
+    () => (root === undefined ? undefined : { root, onFile: file, ...(named === undefined ? {} : { repo: named }), task: (number: number) => tasksRef.current.find((one) => one.number === number), onTask: openTask }),
+    [root, file, named, openTask],
   )
   const links = useMemo(() => linksIn(chat.items), [chat.items])
 
@@ -405,11 +433,12 @@ export function Chat(): React.JSX.Element {
 
     const key = (event: KeyboardEvent): void => {
       if (servers) return
-      if (transferring !== undefined || setting) return
-      if (clearing || chat.compacting !== undefined) {
+      if (setting) return
+      if (clearing || deleting !== undefined || chat.compacting !== undefined) {
         if (event.key === 'Escape') {
           event.preventDefault()
           setClearing(false)
+          setDeleting(undefined)
           chat.setCompacting(undefined)
         }
         return
@@ -576,7 +605,7 @@ export function Chat(): React.JSX.Element {
       window.removeEventListener('keyup', up)
       window.removeEventListener('blur', away)
     }
-  }, [chat, servers, switching, setting, keys, managing, clearing, transferring, making, asking, formStarting, cut, team, place, raised, go, toggleNames, openSettings, openShortcuts])
+  }, [chat, servers, switching, setting, keys, managing, clearing, deleting, making, asking, formStarting, cut, team, place, raised, go, toggleNames, openSettings, openShortcuts])
 
   const title = chat.session?.title ?? 'New conversation'
 
@@ -665,7 +694,11 @@ export function Chat(): React.JSX.Element {
       {making ? (
         <>
           <div className="talk-scrim form-scrim" onMouseDown={formStarting ? undefined : closeForm} />
-          <NewTask onEmployees={() => openTeam()} onChecklists={() => openSettings('checklists')} chat={chat} record={recordFirst} seed={seed} seedPaths={seedPaths} seedText={seedText} given={clearedIn} onClose={closeForm} onStarting={setFormStarting} />
+          <NewTask onEmployees={() => openTeam()} onChecklists={() => openSettings('checklists')} chat={chat} record={recordFirst} seed={seed} seedPaths={seedPaths} seedText={seedText} quote={quote} given={follow?.session.root ?? clearedIn} onClose={closeForm} onStarting={setFormStarting} follows={follow?.session} onStarted={() => {
+            if (follow === undefined || follow.quoted === true) return
+            if (follow.queued === undefined) chat.clearDraft(follow.session.id)
+            else void window.geckit.chat.unqueue(follow.session.id, follow.queued.id)
+          }} />
         </>
       ) : null}
       {team === undefined || ON_PHONE ? null : <Team chat={chat} first={team.first} onClose={() => setTeam(undefined)} onOpen={(id) => { setTeam(undefined); chat.open({ kind: 'session', id }) }} onShortcut={(edit) => setManaging({ edit, at: Date.now(), only: true })} />}
@@ -740,6 +773,7 @@ export function Chat(): React.JSX.Element {
             pulled={pulled}
             onInfo={setInfoing}
             onFind={find}
+            onFollowUp={() => followUp()}
             onClear={() => {
               const home = chat.session === undefined ? undefined : homeOf(chat.session)
               if (home !== undefined) chat.setRoot(home)
@@ -750,6 +784,13 @@ export function Chat(): React.JSX.Element {
           />
         ) : (
           <div className="talk-head drag">
+            {chat.session === undefined ? null : (
+              <span className="head-crumb">
+                <span className="tinted" style={tint(projectColor(homeOf(chat.session), chat.settings))}>{projectName(homeOf(chat.session))}</span>
+                <Icon name="right" size={11} />
+              </span>
+            )}
+            {chat.session === undefined || naming === chat.session.id ? null : <TaskNumber number={chat.session.number} className="no-drag" />}
             {chat.session === undefined ? (
               <span className="title">{title}</span>
             ) : naming === chat.session.id ? (
@@ -774,13 +815,9 @@ export function Chat(): React.JSX.Element {
             )}
             {chat.session !== undefined ? (
               <>
-                <span className="tinted" style={{ fontSize: 12, ...tint(projectColor(homeOf(chat.session), chat.settings)) }}>
-                  {projectName(homeOf(chat.session))}
-                </span>
                 {host === undefined ? null : <HostChip host={host} onTerminal={() => window.geckit.hosts.terminal(host.id)} />}
                 <Tags session={chat.session} marked={false} />
                 {chat.session.manager === true ? null : <HeaderTags session={chat.session} tags={chat.tagsOf(chat.session)} catalog={chat.settings.taskTags} everyone={chat.everyone} chips={<TagChips tags={chat.tagsOf(chat.session)} />} />}
-                <EmployeeAssignment key={chat.session.id} chat={chat} onManage={openTeam} />
               </>
             ) : chat.root === undefined ? null : (
               <Picker
@@ -794,53 +831,8 @@ export function Chat(): React.JSX.Element {
               />
             )}
             <div className="spacer" />
-            {chat.session === undefined ? null : <Back chat={chat} session={chat.session} />}
-            {chat.session === undefined || startedCount(chat.sessions, chat.session.id) === 0 ? null : (
-              <button
-                type="button"
-                className="picker no-drag"
-                title="Conversations started from this one"
-                onClick={(event) => setKids(event.currentTarget.getBoundingClientRect())}
-              >
-                Started {startedCount(chat.sessions, chat.session.id)}
-                <Icon name="down" size={11} />
-              </button>
-            )}
-            {kids === undefined || chat.session === undefined ? null : (
-              <StartedMenu chat={chat} id={chat.session.id} anchor={kids} onClose={() => setKids(undefined)} />
-            )}
-            {links.length === 0 ? null : (
-              <Picker
-                label="Links"
-                choices={links.map((link) => ({
-                  value: link.url,
-                  label: link.text ?? shortUrl(link.url),
-                  ...(link.text === undefined ? {} : { says: shortUrl(link.url) }),
-                }))}
-                title="Links in this conversation"
-                tip={`${String(links.length)} ${links.length === 1 ? 'link' : 'links'} in this conversation, the newest first`}
-                className="picker no-drag"
-                onPick={(url) => window.geckit.chat.openLink(url)}
-              />
-            )}
             {chat.session === undefined ? null : (
               <>
-                <Picker
-                  label={SESSION_STATUSES.find((one) => one.status === chat.session?.status)?.label ?? 'Status'}
-                  choices={[
-                    ...SESSION_STATUSES.map((one) => ({ value: one.status, label: one.label, says: one.why })),
-                    ...(chat.session.status === undefined ? [] : [{ value: '', label: 'No status', says: 'Take the mark off' }]),
-                  ]}
-                  chosen={chat.session.status ?? ''}
-                  title="Where it stands"
-                  explained
-                  note="Saying anything more in it takes the mark off."
-                  tip="Mark it in review, blocked or done"
-                  className={`picker no-drag${chat.session.status === undefined ? '' : ` marked ${chat.session.status}`}`}
-                  onPick={(value) => {
-                    if (chat.session !== undefined) chat.mark(chat.session.id, value === '' ? undefined : (value as SessionStatus))
-                  }}
-                />
                 {popsOut() ? (
                   <button
                     type="button"
@@ -885,6 +877,7 @@ export function Chat(): React.JSX.Element {
                     autoFocus
                     choices={[
                       { value: 'terminal', label: 'Copy terminal command', icon: 'terminal' },
+                      { value: 'export', label: 'Export Markdown', icon: 'copy' },
                       { value: 'refresh', label: `Refresh (${MOD}+R)`, icon: 'refresh' },
                       ...(overBoard && inProgress(chat.session.status)
                         ? [
@@ -894,6 +887,7 @@ export function Chat(): React.JSX.Element {
                         : []),
                       ...(overBoard ? [{ value: 'place', label: below ? 'Open conversations over the board' : 'Open conversations below the board', icon: below ? 'over' : 'below' }] : []),
                       ...(popsOut() ? [{ value: 'window', label: 'Open in new window', icon: 'external' }] : []),
+                      { value: 'delete', label: 'Delete', danger: true, divided: true, icon: 'trash' },
                     ]}
                     onPick={(value) => {
                       setMore(undefined)
@@ -905,14 +899,15 @@ export function Chat(): React.JSX.Element {
                           setCopied(id)
                           setTimeout(() => setCopied((now) => (now === id ? undefined : now)), 1500)
                         })
-                      } else if (value === 'refresh') chat.refresh()
+                      } else if (value === 'export') void window.geckit.chat.exportConversation(id).then((saved) => window.geckit.chat.openFile('', saved.path))
+                      else if (value === 'refresh') chat.refresh()
                       else if (value === 'top' && topOrder !== undefined) chat.change({ progressOrder: topOrder })
                       else if (value === 'bottom' && bottomOrder !== undefined) chat.change({ progressOrder: bottomOrder })
                       else if (value === 'place') chat.change({ conversationPlace: below ? 'over' : 'below' })
                       else if (value === 'window') {
                         window.geckit.chat.popOut(id)
                         chat.open({ kind: 'new' })
-                      }
+                      } else if (value === 'delete') setDeleting(chat.session)
                     }}
                     onClose={() => setMore(undefined)}
                   />
@@ -935,8 +930,8 @@ export function Chat(): React.JSX.Element {
               <button
                 type="button"
                 className="icon-button no-drag"
-                title={raised ? 'Back to Questions (Esc)' : 'Back to the board (Esc)'}
-                aria-label={raised ? 'Back to Questions' : 'Back to the board'}
+                title={raised ? `Back to ${placeName(place)} (Esc)` : 'Back to the board (Esc)'}
+                aria-label={raised ? `Back to ${placeName(place)}` : 'Back to the board'}
                 onClick={() => chat.open({ kind: 'new' })}
               >
                 <Icon name="close" />
@@ -947,6 +942,9 @@ export function Chat(): React.JSX.Element {
 
         <div className={`talk-main${panelSizing === undefined ? '' : ' sizing'}`} style={{ '--panel': `${String(panelSizing ?? panelWidth)}px` } as React.CSSProperties}>
           <div className="talk-column">
+          {chat.loadingTranscript ? (
+            <div className="history-loading" role="status">Loading messages…</div>
+          ) : null}
           {chat.shown.kind === 'new' && chat.items.length === 0 ? (
             <div className="transcript">
               <div className="turn" role={chat.checkingIp ? 'status' : undefined} style={{ paddingTop: 40, color: 'var(--text-dim)' }}>
@@ -975,17 +973,6 @@ export function Chat(): React.JSX.Element {
                           : `Ask anything about ${projectLabel(chat.root)}. What it may do without asking is under the field.`}
               </div>
             </div>
-          ) : chat.shown.kind === 'session' && chat.itemsFor !== chat.shown.id && chat.items.length === 0 ? (
-            <div className="transcript" aria-busy="true" aria-label="Reading the conversation">
-              <div className="turn">
-                <div className="skeleton-bubble" />
-              </div>
-              <div className="turn">
-                <div className="skeleton-line" />
-                <div className="skeleton-line" />
-                <div className="skeleton-line short" />
-              </div>
-            </div>
           ) : (
             <Files value={files}>
               <RequestChat value={chat}>
@@ -1001,6 +988,7 @@ export function Chat(): React.JSX.Element {
                 onBackground={chat.toBackground}
                 onContinue={proceed}
                 onRetry={chat.retry}
+                vpnStartAll={chat.session?.vpnHeld === true && chat.vpnHeld > 1 ? { count: chat.vpnHeld, go: chat.startVpnHeld } : undefined}
                 checkingIp={chat.checkingIp}
                 retrying={chat.retrying}
                 queued={chat.session?.queued}
@@ -1017,7 +1005,22 @@ export function Chat(): React.JSX.Element {
               </RequestChat>
             </Files>
           )}
-          <Composer chat={chat} onContinue={() => setTransferring(chat.session)} onChecklist={ON_PHONE ? undefined : () => showChecklist(!checklistShown)} checklistShown={checklistShown} />
+          {ON_PHONE || chat.session === undefined || making ? null : (
+            <SelectionBar
+              onTask={(quote) => followUp(undefined, quote)}
+              onQuote={(quote) => {
+                chat.setDraft([chat.draft.trimEnd(), `${quote}\n\n`].filter((part) => part !== '').join('\n\n'))
+                // After the draft is drawn, so the cursor lands under the quote.
+                requestAnimationFrame(() => {
+                  const field = document.querySelector<HTMLTextAreaElement>('.composer textarea')
+                  field?.focus()
+                  field?.setSelectionRange(field.value.length, field.value.length)
+                })
+              }}
+            />
+          )}
+          <Composer chat={chat} onContinue={followUp} onChecklist={ON_PHONE ? undefined : () => showChecklist(!checklistShown)} checklistShown={checklistShown} />
+          {ON_PHONE ? null : <TalkStatus chat={chat} {...(SOLO === undefined ? { onClear: () => setClearing(true) } : {})} />}
           </div>
           {checklistShown && !ON_PHONE && chat.session !== undefined && chat.root !== undefined ? (
             <div
@@ -1044,6 +1047,7 @@ export function Chat(): React.JSX.Element {
               key={chat.session.id}
               panel
               canStart={canStartChecklistGoal(chat.session)}
+              stopped={checklistStopped(chat.session.status)}
               checklist={shownChecklist(chat.session.checklist, chat.session.goal?.condition, chat.session.goalMet)}
               goal={chat.session.goal?.state === undefined ? chat.session.goal?.condition : undefined}
               personItem={chat.session.personItem}
@@ -1051,12 +1055,32 @@ export function Chat(): React.JSX.Element {
               onSave={(next, edit) => { if (chat.session !== undefined) chat.setChecklist(chat.session.id, next, edit) }}
               onClear={() => { if (chat.session === undefined) return; chat.setChecklist(chat.session.id, { items: [] }); if (chat.session.goal !== undefined) chat.say('/goal clear') }}
               onClose={() => showChecklist(false)}
-              above={chat.session.manager === true ? null : <TaskTags session={chat.session} tags={chat.tagsOf(chat.session)} catalog={chat.settings.taskTags} everyone={chat.everyone} />}
+              below={<ConversationLinks links={links} />}
+              above={<>
+                <section className="task-tags task-props" aria-label="Properties">
+                  <h3>Properties</h3>
+                  <Picker
+                    label={<><Icon name={chat.session.status ?? 'progress'} size={14} /><span>{SESSION_STATUSES.find((one) => one.status === chat.session?.status)?.label ?? 'In progress'}</span></>}
+                    choices={[{ status: 'todo', label: 'To do' }, { status: '', label: 'In progress' }, ...SESSION_STATUSES.filter((one) => one.status !== 'todo')].map((one) => ({
+                      value: one.status,
+                      label: <span className={`status-choice ${one.status === '' ? 'progress' : one.status}`}><Icon name={one.status === '' ? 'progress' : one.status} size={14} /><span>{one.label}</span>{one.status === (chat.session?.status ?? '') ? <Icon name="check" size={13} /> : null}</span>,
+                    }))}
+                    title="Status"
+                    note="A new message moves it back to In progress."
+                    tip="Mark it in review, blocked or done"
+                    className={`picker no-drag task-prop marked ${chat.session.status ?? 'progress'}`}
+                    onPick={(value) => {
+                      if (chat.session !== undefined) chat.mark(chat.session.id, value === '' ? undefined : (value as SessionStatus))
+                    }}
+                  />
+                  <EmployeeAssignment key={chat.session.id} chat={chat} onManage={openTeam} />
+                </section>
+                {chat.session.manager === true ? null : <><TaskTags session={chat.session} tags={chat.tagsOf(chat.session)} catalog={chat.settings.taskTags} everyone={chat.everyone} />{chat.session.number === undefined || chat.session.question === true ? null : <TaskLinks session={chat.session} sessions={chat.everyone} colors={chat.settings.projectColors} onGo={chat.goTo} />}</>}
+              </>}
             />
           ) : null}
         </div>
 
-        {ON_PHONE ? null : <TalkStatus chat={chat} {...(SOLO === undefined ? { onClear: () => setClearing(true) } : {})} />}
       </div>
 
       <Status chat={chat} />
@@ -1139,10 +1163,16 @@ export function Chat(): React.JSX.Element {
           </div>
         </div>
       ) : null}
-      {transferring === undefined ? null : <ConversationTransfer chat={chat} session={transferring} onClose={() => setTransferring(undefined)} onFile={(path) => {
-        if (ON_PHONE) { setTransferring(undefined); setViewing({ root: '', path }) }
-        else window.geckit.chat.openFile('', path)
-      }} />}
+      {deleting === undefined ? null : (
+        <DeleteChats
+          chats={[deleting]}
+          onClose={() => setDeleting(undefined)}
+          onDelete={() => {
+            chat.remove([deleting.id])
+            setDeleting(undefined)
+          }}
+        />
+      )}
       {clearing && chat.session !== undefined ? (
         <div className="dialog-scrim" onMouseDown={() => setClearing(false)}>
           <div className="dialog" onMouseDown={(event) => event.stopPropagation()}>

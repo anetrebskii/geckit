@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"net/url"
 	"sort"
 
@@ -11,13 +12,20 @@ import (
 )
 
 const MinLength = 8
+const maxOutput = 64 << 20
+
+var ErrPurged = errors.New("the secrets broker lost its redaction patterns")
+var ErrOutputTooLarge = errors.New("redacted output exceeded 64 MiB")
 
 type pattern struct {
-	buf  *memguard.LockedBuffer
-	repl []byte
+	start int
+	size  int
+	first byte
+	repl  []byte
 }
 
 type Cleaner struct {
+	buf   *memguard.LockedBuffer
 	pats  []pattern
 	max   int
 	first map[byte][]int
@@ -47,6 +55,8 @@ func Encodings(v []byte) [][]byte {
 		}
 		if !dup {
 			out = append(out, f)
+		} else {
+			memguard.WipeBytes(f)
 		}
 	}
 	return out
@@ -54,40 +64,80 @@ func Encodings(v []byte) [][]byte {
 
 func New(values map[string][]byte) *Cleaner {
 	c := &Cleaner{}
+	forms := make([][]byte, 0)
+	defer func() {
+		for _, f := range forms {
+			memguard.WipeBytes(f)
+		}
+	}()
+	size := 0
 	for name, v := range values {
 		if len(v) < MinLength {
 			continue
 		}
 		repl := []byte("[secret:" + name + "]")
 		for _, f := range Encodings(v) {
-			c.pats = append(c.pats, pattern{buf: memguard.NewBufferFromBytes(f), repl: repl})
+			c.pats = append(c.pats, pattern{start: size, size: len(f), first: f[0], repl: repl})
+			forms = append(forms, f)
+			size += len(f)
 			if len(f) > c.max {
 				c.max = len(f)
 			}
 		}
 	}
-	sort.Slice(c.pats, func(i, j int) bool { return c.pats[i].buf.Size() > c.pats[j].buf.Size() })
+	if size > 0 {
+		c.buf = memguard.NewBuffer(size)
+		c.buf.Lock()
+		data := c.buf.Bytes()
+		// An overlapping purge may already have destroyed the new buffer.
+		for _, f := range forms {
+			n := copy(data, f)
+			data = data[n:]
+		}
+		c.buf.Unlock()
+		c.buf.Freeze()
+	}
+	sort.Slice(c.pats, func(i, j int) bool { return c.pats[i].size > c.pats[j].size })
 	c.first = map[byte][]int{}
 	for k, p := range c.pats {
-		b := p.buf.Bytes()[0]
-		c.first[b] = append(c.first[b], k)
+		c.first[p.first] = append(c.first[p.first], k)
 	}
 	return c
 }
 
-func (c *Cleaner) scan(b []byte, cut int) ([]byte, []byte) {
-	if c == nil || len(c.pats) == 0 {
-		return b[:cut], b[cut:]
+func (c *Cleaner) Alive() bool {
+	return c.buf == nil || c.buf.IsAlive()
+}
+
+func (c *Cleaner) scan(b []byte, cut int) ([]byte, []byte, error) {
+	if cut > maxOutput {
+		return nil, nil, ErrOutputTooLarge
 	}
-	out := make([]byte, 0, len(b))
+	if c == nil || c.buf == nil {
+		return b[:cut], b[cut:], nil
+	}
+	// Purge takes the buffer's write lock before wiping and unmapping it.
+	c.buf.RLock()
+	defer c.buf.RUnlock()
+	data := c.buf.Bytes()
+	if len(data) == 0 {
+		return nil, nil, ErrPurged
+	}
+	out := make([]byte, 0, min(cut, maxOutput))
 	i := 0
 	for i < cut {
+		if len(out) == maxOutput {
+			return nil, nil, ErrOutputTooLarge
+		}
 		matched := false
 		for _, k := range c.first[b[i]] {
-			p := c.pats[k].buf.Bytes()
-			if len(p) <= len(b)-i && bytes.Equal(b[i:i+len(p)], p) {
-				out = append(out, c.pats[k].repl...)
-				i += len(p)
+			p := c.pats[k]
+			if p.size > 0 && p.size <= len(b)-i && bytes.Equal(b[i:i+p.size], data[p.start:p.start+p.size]) {
+				if len(p.repl) > maxOutput-len(out) {
+					return nil, nil, ErrOutputTooLarge
+				}
+				out = append(out, p.repl...)
+				i += p.size
 				matched = true
 				break
 			}
@@ -97,22 +147,18 @@ func (c *Cleaner) scan(b []byte, cut int) ([]byte, []byte) {
 			i++
 		}
 	}
-	return out, b[i:]
+	return out, b[i:], nil
 }
 
-func (c *Cleaner) Clean(b []byte) []byte {
-	out, _ := c.scan(b, len(b))
-	return out
+func (c *Cleaner) Clean(b []byte) ([]byte, error) {
+	out, _, err := c.scan(b, len(b))
+	return out, err
 }
 
 func (c *Cleaner) Destroy() {
-	if c == nil {
-		return
+	if c != nil && c.buf != nil {
+		c.buf.Destroy()
 	}
-	for _, p := range c.pats {
-		p.buf.Destroy()
-	}
-	c.pats = nil
 }
 
 type Stream struct {
@@ -122,7 +168,7 @@ type Stream struct {
 
 func (c *Cleaner) Stream() *Stream { return &Stream{c: c} }
 
-func (s *Stream) Write(chunk []byte) []byte {
+func (s *Stream) Write(chunk []byte) ([]byte, error) {
 	buf := append(s.pending, chunk...)
 	keep := 0
 	if s.c != nil && s.c.max > 1 {
@@ -131,13 +177,13 @@ func (s *Stream) Write(chunk []byte) []byte {
 	if keep > len(buf) {
 		keep = len(buf)
 	}
-	out, rest := s.c.scan(buf, len(buf)-keep)
+	out, rest, err := s.c.scan(buf, len(buf)-keep)
 	s.pending = append([]byte(nil), rest...)
-	return out
+	return out, err
 }
 
-func (s *Stream) Flush() []byte {
-	out := s.c.Clean(s.pending)
+func (s *Stream) Flush() ([]byte, error) {
+	out, err := s.c.Clean(s.pending)
 	s.pending = nil
-	return out
+	return out, err
 }

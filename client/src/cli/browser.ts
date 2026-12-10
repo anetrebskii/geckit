@@ -5,6 +5,7 @@ import { requestingSession } from './start'
 import { askSecrets } from './secrets'
 import { conversationTestName, TEST_BROWSER_CLOSING } from './browser-lifecycle'
 import { profileArchiveCommand } from './profile-archive'
+import { proxyCommand } from './proxy-command'
 import { findModelServer, findModelState, findModelUsable, pickRefs } from './find-model'
 import { currentProfile, downloading, profilesFolder, TEST_BROWSER, TEST_PREFIX, testBrowsersState, testingFolder, testLog, testName, validTestName } from './testing'
 import type { TestBrowserRequest } from './testing'
@@ -33,6 +34,8 @@ export const extensionFolder = (): string => join(home(), 'chrome-extension')
 /** Where a request is left for the extension and its answer is picked up: a folder rather than a socket, so a sandboxed conversation needs only leave to write there. */
 export const browserFolder = (): string => join(home(), 'browser')
 const wrapperPath = (root: string = homedir(), platform: NodeJS.Platform = process.platform): string => join(root, '.geckit', 'bin', platform === 'win32' ? 'geckit-browser-host.bat' : 'geckit-browser-host')
+/** Left while an update replaces the app on Windows, so Chrome cannot start the host from the folder being replaced; the next start takes it away. */
+export const updatingMarker = (root: string = homedir()): string => join(root, '.geckit', 'browser', 'updating')
 const windowsHostKey = `HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${BROWSER_HOST}`
 const windowsRegistry = (): string => join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'reg.exe')
 
@@ -66,6 +69,7 @@ function hostFolders(platform: NodeJS.Platform, root: string): string[] {
 
 /** Puts the extension where the person loads it from, and registers the program Chrome starts for it. */
 export function installBrowserBridge(executable: string, script: string, platform: NodeJS.Platform = process.platform, root: string = homedir(), llama: string | undefined = process.env['GECKIT_LLAMA_SERVER']): void {
+  rmSync(updatingMarker(root), { force: true })
   const folder = join(root, '.geckit', 'chrome-extension')
   mkdirSync(folder, { recursive: true })
   writeFileSync(join(folder, 'manifest.json'), manifest)
@@ -83,6 +87,7 @@ export function installBrowserBridge(executable: string, script: string, platfor
       '@echo off',
       'setlocal DisableDelayedExpansion',
       'chcp 65001 >nul',
+      `if exist "${batchPath(updatingMarker(root))}" exit /b 1`,
       'set "ELECTRON_RUN_AS_NODE=1"',
       ...(llama === undefined ? [] : [`set "GECKIT_LLAMA_SERVER=${batchPath(llama)}"`]),
       `"${batchPath(executable)}" "${batchPath(script)}" browser-host`,
@@ -549,6 +554,10 @@ export const BROWSER_HELP = `geckit browser: the person's own Chrome, through th
   profiles note <name> "<description>"  change or clear its description
   profiles device <name> --desktop
                                 on a Linux server, move a profile made before the desktop identity to it; sites see a new device
+  profiles proxy <name>|--default <address>|direct|default [--user <username>]
+                                the person routes a profile, or all of them, through an http, https or socks5 proxy;
+                                with --user it asks for the password without echo and keeps it in GeckIt's secrets;
+                                not for conversations
   profiles export <name> --output <file>
                                 back up a closed test profile to a private .geckit-profile.gz archive
   profiles import <file> --name <new-name>
@@ -727,6 +736,7 @@ export async function browser(args: readonly string[]): Promise<{ readonly ok: b
   if (what === 'profiles' && (rest[0] === 'create' || rest[0] === 'note')) return accountCommand(rest)
   if (what === 'profiles' && (rest[0] === 'export' || rest[0] === 'import')) return profileArchiveCommand(rest)
   if (what === 'profiles' && rest[0] === 'device') return deviceCommand(rest)
+  if (what === 'profiles' && rest[0] === 'proxy') return proxyCommand(rest)
   if (what === 'profiles' && rest.length > 0) return { ok: false, said: `Unknown profiles command ${rest[0]}.\n\n${BROWSER_HELP}` }
   if (what === 'profiles') return { ok: true, said: listProfiles() }
   if (what === 'signin') return rest.includes('--done') && !rest.includes('--tab') ? signInDone(rest.find((one) => !one.startsWith('--'))) : signInCommand(rest)

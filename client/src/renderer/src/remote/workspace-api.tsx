@@ -20,7 +20,8 @@ import { keep, readKept } from '../kept'
 
 // Long enough to read a sentence, short enough not to linger over the work.
 const NOTICE_FOR = 6000
-const CODE_SHOWN = 60_000
+// A code works once and for five minutes; Settings asks for a new one each minute while it is shown.
+const CODE_SHOWN = 5 * 60_000
 
 export async function workspaceApi(connection: WorkspaceConnection, server: RemoteServer, onPhone: boolean, onSignIn?: WorkspaceMount['onSignIn']) {
   // A server older than service:about answers only the whole bootstrap.
@@ -79,7 +80,7 @@ export async function workspaceApi(connection: WorkspaceConnection, server: Remo
   // A code the server makes for another device, shown a minute as on the computer itself.
   let pairing: { view: PhoneView; made: number } | undefined
   const phoneView = async (fresh: boolean): Promise<PhoneView> => {
-    if (!fresh && pairing !== undefined && Date.now() - pairing.made < CODE_SHOWN) return pairing.view
+    if (!fresh) return pairing !== undefined && Date.now() - pairing.made < CODE_SHOWN ? pairing.view : { count: 0 }
     try {
       const { code } = await call<{ code: string }>('remote:pair')
       const { default: QRCode } = await import('qrcode')
@@ -102,6 +103,13 @@ export async function workspaceApi(connection: WorkspaceConnection, server: Remo
   }
   const quiet = new Set(['chat:listStatus'])
   const ownCalls = new Set(['chat:addProject', 'settings:accessibility', 'phone:state', 'update:view', 'settings:pickApp', 'configuration:reveal', 'configuration:export', 'configuration:import', 'update:check'])
+  // A conversation a notification opened, held until Chat listens for it, as the old phone link held it.
+  let showHeard = 0
+  let toShow: string | undefined
+  const show = (id: string): void => {
+    if (showHeard > 0) window.dispatchEvent(new CustomEvent('remote:chat:show', { detail: id }))
+    else toShow = id
+  }
   const transport: RendererTransport = {
     invoke: async <Result,>(channel: string, ...args: readonly RendererArgument[]): Promise<Result> => {
       try {
@@ -150,6 +158,11 @@ export async function workspaceApi(connection: WorkspaceConnection, server: Remo
         void localInvoke('phone:state', true).then((view) => { window.dispatchEvent(new CustomEvent('remote:phone:state', { detail: view })) })
         return
       }
+      if (channel === 'phone:hideCode') {
+        pairing = undefined
+        window.dispatchEvent(new CustomEvent('remote:phone:state', { detail: { count: 0 } }))
+        return
+      }
       if (channel === 'errors:hold') { console.error(...args); return }
       if (['chat:open', 'chat:listening', 'chat:popOut', 'chat:away', 'voice:form', 'errors:answer'].includes(channel)) return
       void transport.invoke(channel, ...args).catch(() => undefined)
@@ -158,7 +171,12 @@ export async function workspaceApi(connection: WorkspaceConnection, server: Remo
       const local = (event: Event): void => { if (event instanceof CustomEvent) said(event.detail as Value) }
       window.addEventListener(`remote:${channel}`, local)
       const off = connection.on((event) => { if (event.name === channel) said(event.args[0] as Value) })
-      return () => { off(); window.removeEventListener(`remote:${channel}`, local) }
+      if (channel === 'chat:show') {
+        showHeard++
+        if (toShow !== undefined) said(toShow as Value)
+        toShow = undefined
+      }
+      return () => { off(); window.removeEventListener(`remote:${channel}`, local); if (channel === 'chat:show') showHeard-- }
     },
   }
   const api = createRendererApi(transport, {
@@ -234,13 +252,16 @@ export async function workspaceApi(connection: WorkspaceConnection, server: Remo
     away: (on) => {
       void connection.call('push:here' as keyof CoreMethods, ...([on] as unknown as Parameters<CoreMethods[keyof CoreMethods]>)).catch(() => undefined)
       if (!on) data.refresh()
-    },
+    },    show,
   }
   if (onPhone) {
     Object.defineProperty(window, 'geckitPhone', { value: phone })
     // Where Apple reaches this phone, said by iOS before this workspace was opened.
     const token = (window.parent as { geckitPushToken?: string }).geckitPushToken
     if (token !== undefined) phone.pushToken(token)
+    // A notification pressed before this workspace was open.
+    const held = (window.parent as { geckitTakeShow?: (server: string) => string | undefined }).geckitTakeShow?.(server.id)
+    if (held !== undefined) show(held)
   }
   return { ...api, settings, errors: clientErrors, hosts }
 }

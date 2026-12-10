@@ -6,7 +6,7 @@ const root = resolve(import.meta.dirname, '..')
 const target = resolve(root, '../../geckit-claude-tmux/src/claude-runtime.mjs')
 const result = await build({
   stdin: {
-    contents: "export { claudeAccount, claudeCommand, claudeProgram, OFF_PLAN, planOnly } from './src/main/sessions/account'; export { claudeState, readClaude } from './src/main/sessions/claude-read'; export { readBrowsers } from './src/main/sessions/chrome'; export { claudeFile, deleteClaude, everyClaude, forkPoint, listClaude, readClaudeSession, readGoal, readLinks } from './src/main/sessions/disk'; export { readMcp } from './src/main/sessions/mcp'; export { claudeModels } from './src/main/sessions/models'; export { searchClaude } from './src/main/sessions/search';",
+    contents: "export { claudeAccount, claudeCommand, claudeProgram, OFF_PLAN, planOnly } from './src/main/sessions/account'; export { claudeState, readClaude } from './src/main/sessions/claude-read'; export { readBrowsers } from './src/main/sessions/chrome'; export { claudeFile, deleteClaude, everyClaude, forkPoint, listClaude, readClaudeSession, readGoal, readLinks, readRecentClaudeSession } from './src/main/sessions/disk'; export { readMcp } from './src/main/sessions/mcp'; export { claudeModels } from './src/main/sessions/models'; export { searchClaude } from './src/main/sessions/search';",
     resolveDir: root,
     sourcefile: 'claude-runtime.ts',
   },

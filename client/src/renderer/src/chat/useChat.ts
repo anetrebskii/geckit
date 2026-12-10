@@ -39,6 +39,7 @@ import { matchesTags, tagLookup } from '../../../shared/tags'
 import { hostName } from './project'
 import { useHosts } from './useHosts'
 import { updatedItems } from '../../../shared/transcript-items'
+import { isPending } from '../../../shared/steps'
 import type { SessionListStatus } from '../../../shared/session-list'
 
 /** What the window is showing: a conversation, or one that has not been sent yet. */
@@ -48,6 +49,15 @@ const hasItems = (checklist: TaskChecklist): boolean => checklist.items.some((on
 export type Shown = { readonly kind: 'new' } | { readonly kind: 'session'; readonly id: string }
 
 const NEW = 'new'
+
+interface OpenTranscript {
+  readonly id: string
+  readonly items: readonly SessionItem[]
+  readonly status: 'loading' | 'refreshing' | 'loaded' | 'failed'
+}
+
+const NO_ITEMS: readonly SessionItem[] = []
+const NO_TRANSCRIPT: OpenTranscript = { id: NEW, items: NO_ITEMS, status: 'loading' }
 
 /** Chosen where the list is every project's conversations at once. A root is a path, so nothing collides with this. */
 export const ALL = 'all'
@@ -71,6 +81,14 @@ function keptDrafts(): Record<string, string> {
   }
 }
 const keyOf = (shown: Shown): string => (shown.kind === 'new' ? NEW : shown.id)
+
+/** What New task adds to a task beyond its words: the name it is given, and the chat it follows up. */
+export interface TaskMade {
+  readonly name?: string
+  readonly follows?: SessionMessage['follows']
+  /** The tasks it starts after. */
+  readonly after?: readonly ChatSession['id'][]
+}
 
 export interface Chat {
   readonly employees: readonly Employee[]
@@ -109,6 +127,7 @@ export interface Chat {
   readonly items: readonly SessionItem[]
   /** The conversation the items are, which is the one shown once they have arrived. */
   readonly itemsFor: string
+  readonly loadingTranscript: boolean
   /** How much of the conversation is before its items and still on the Mac: the phone is sent a conversation's end first. */
   readonly earlier: number
   readonly showEarlier: () => Promise<void>
@@ -120,6 +139,9 @@ export interface Chat {
   readonly checkingIp: boolean
   readonly retrying: boolean
   readonly retry: () => void
+  /** Conversations the VPN IP check paused, and Start all for them through the queue. */
+  readonly vpnHeld: number
+  readonly startVpnHeld: () => void
   /** Said when something was pasted that cannot be sent. */
   readonly trouble: string
   /** A file dropped on a conversation on a host is still being copied there: the message waits for its path. */
@@ -174,9 +196,11 @@ export interface Chat {
   /** A general question, in no project, which the board and the list never show. */
   ask: (text: string, images?: readonly SessionImage[]) => Promise<void>
   /** A new conversation from the board's form: the work goes first, then the goal. */
-  startTask: (root: string, text: string, checklist: TaskChecklist, images?: readonly SessionImage[], employeeId?: Employee['id'], tags?: readonly string[]) => Promise<void>
+  startTask: (root: string, text: string, checklist: TaskChecklist, images?: readonly SessionImage[], employeeId?: Employee['id'], tags?: readonly string[], made?: TaskMade) => Promise<void>
   /** A new task put in To do, nothing sent: the words wait in its composer and the goal goes with its first message. */
-  planTask: (root: string, text: string, checklist: TaskChecklist, employeeId?: Employee['id'], tags?: readonly string[]) => Promise<void>
+  planTask: (root: string, text: string, checklist: TaskChecklist, employeeId?: Employee['id'], tags?: readonly string[], made?: TaskMade) => Promise<void>
+  /** Empties a conversation's composer, words and pictures: what a follow-up task took from it. */
+  clearDraft: (id: string) => void
   /** Words sent to the open conversation as they are, the field left alone: `/compact`, `/goal clear`. */
   say: (text: string) => void
   answer: (card: string, answer: CardAnswer | string) => void
@@ -214,6 +238,8 @@ export interface Chat {
   letGo: (id: string) => void
   /** Keeps a general question for good, or lets it go a day after its last answer again. */
   keep: (id: string, stays: boolean) => void
+  /** Whether a child task's updates go to the conversation that started it. */
+  followParent: (id: string, on: boolean) => void
   /** Throws the conversations away for good. The window asks before this is called. */
   remove: (ids: readonly string[]) => void
   terminal: (id: string) => void
@@ -285,8 +311,11 @@ export function useChat(): Chat {
     else sessionStorage.removeItem('open-conversation')
   }, [shown])
   const [nextChoices, setNextChoices] = useState<ReadonlyMap<string, Pick<SessionMessage, 'model' | 'reasoning'>>>(() => new Map())
-  const [items, setItems] = useState<readonly SessionItem[]>([])
-  const [itemsFor, setItemsFor] = useState('new')
+  // Keep the last loaded transcript while its card is closed so it can reopen during the next read.
+  const [transcript, setTranscript] = useState(NO_TRANSCRIPT)
+  const showingTranscript = shown.kind === 'session' && transcript.id === shown.id
+  const items = showingTranscript ? transcript.items : NO_ITEMS
+  const itemsFor = showingTranscript && transcript.status !== 'loading' ? transcript.id : NEW
   const [earlier, setEarlier] = useState({ id: '', left: 0 })
   const [drafts, setDrafts] = useState<Record<string, string>>(keptDrafts)
   // Only what this window changed is written, so a conversation's own window and Chat keep each other's drafts.
@@ -469,8 +498,7 @@ export function useChat(): Chat {
       if (shownNow.kind === 'session' && asked.has(shownNow.id) && !now.some((one) => one.id === shownNow.id)) {
         shownRef.current = { kind: 'new' }
         setShown({ kind: 'new' })
-        setItems([])
-        setItemsFor('new')
+        setTranscript(NO_TRANSCRIPT)
         window.geckit.chat.watching(undefined)
       }
       asked = new Set(now.map((one) => one.id))
@@ -505,7 +533,7 @@ export function useChat(): Chat {
       window.geckit.chat.onItems((arrived) => {
         if (shownRef.current.kind !== 'session' || shownRef.current.id !== arrived.id) return
         if (loadingItems.current?.shown === shownRef.current) loadingItems.current.updates.push(arrived)
-        setItems((held) => updatedItems(held, [arrived]))
+        setTranscript((held) => held.id === arrived.id ? { ...held, items: updatedItems(held.items, [arrived]) } : held)
       }),
     [],
   )
@@ -524,26 +552,45 @@ export function useChat(): Chat {
     restoring.current = undefined
     if (next.kind === 'session' && managerIds.current.has(next.id)) return
     if (next.kind === 'session' && ownWindows.current.has(next.id)) { window.geckit.chat.popOut(next.id); return }
-    const before = shownRef.current
     shownRef.current = next
     loadingItems.current = undefined
     setTrouble('')
     setShown(next)
     setFocusSeed((seed) => seed + 1)
     if (next.kind === 'new') {
-      setItems([])
-      setItemsFor('new')
+      setTranscript((held) => {
+        if (held.status === 'refreshing') return { ...held, status: 'loaded' }
+        return held.status === 'loaded' ? held : NO_TRANSCRIPT
+      })
       window.geckit.chat.watching(undefined)
       return
     }
     setNotices((held) => held.filter((one) => one.session !== next.id))
-    setEarlier({ id: next.id, left: 0 })
-    // Another conversation's lines are not left up while this one is read.
-    if (before.kind !== 'session' || before.id !== next.id) setItems([])
+    setEarlier((held) => held.id === next.id ? held : { id: next.id, left: 0 })
+    setTranscript((held) => {
+      if (held.id !== next.id) return { id: next.id, items: NO_ITEMS, status: 'loading' }
+      const status = held.status === 'loaded' || held.status === 'refreshing' ? 'refreshing' : 'loading'
+      return held.status === status ? held : { ...held, status }
+    })
     const updates: SessionItems[] = []
     const loading = { shown: next, updates }
+    let recentShown = false
     loadingItems.current = loading
     window.geckit.chat.watching(next.id)
+    void window.geckit.chat.cachedItems?.(next.id).then((cached) => {
+      if (cached === undefined || shownRef.current !== next || loadingItems.current !== loading) return
+      setTranscript((held) => recentShown ? held : { id: next.id, items: updatedItems(cached.items, updates), status: 'refreshing' })
+      setEarlier({ id: next.id, left: cached.left })
+    }).catch(() => undefined)
+    void window.geckit.chat.recentItems?.(next.id).then((recent) => {
+      if (recent === undefined || recent.length === 0 || shownRef.current !== next || loadingItems.current !== loading) return
+      recentShown = true
+      setTranscript((held) => {
+        const pending = held.id === next.id ? held.items.filter(isPending) : []
+        const items = updatedItems(recent, [{ id: next.id, items: pending }, ...updates])
+        return { id: next.id, items, status: 'refreshing' }
+      })
+    }).catch(() => undefined)
     persistedDrafts.current.delete(next.id)
     const revision = draftEdits.current.get(next.id)
     void window.geckit.chat.preparedDraft(next.id).then((text) => {
@@ -556,14 +603,17 @@ export function useChat(): Chat {
     void window.geckit.chat.items(next.id).then((read) => {
       if (shownRef.current !== next) return
       // Live changes received after this snapshot was requested take precedence.
-      setItems(updatedItems(read, loading.updates))
+      setTranscript((held) => ({
+        id: next.id,
+        items: read.length === 0 && recentShown ? held.items : updatedItems(read, updates),
+        status: 'loaded',
+      }))
       loadingItems.current = undefined
-      setItemsFor(next.id)
     }).catch((error: Error) => {
       if (!error.message.endsWith(MANAGER_CHAT_GUIDANCE)) {
         if (shownRef.current !== next) return
         loadingItems.current = undefined
-        setItemsFor(next.id)
+        setTranscript((held) => ({ ...held, status: held.status === 'refreshing' ? 'loaded' : 'failed' }))
         setTrouble(error.message)
         return
       }
@@ -572,8 +622,7 @@ export function useChat(): Chat {
       shownRef.current = { kind: 'new' }
       loadingItems.current = undefined
       setShown({ kind: 'new' })
-      setItems([])
-      setItemsFor('new')
+      setTranscript(NO_TRANSCRIPT)
       window.geckit.chat.watching(undefined)
     })
   }, [])
@@ -600,8 +649,7 @@ export function useChat(): Chat {
 
   if (shown.kind === 'session' && !enabled.includes(providerOf(shown.id))) {
     setShown({ kind: 'new' })
-    setItems([])
-    setItemsFor('new')
+    setTranscript(NO_TRANSCRIPT)
   }
   useEffect(() => {
     const current = shownRef.current
@@ -716,14 +764,14 @@ export function useChat(): Chat {
   }, [session, working])
 
   // A path typed into the field, once known: quoted if it has a space in it, added after what is already there.
-  const addPath = (key: string, path: string): void => {
+  const addWords = useCallback((key: string, words: string): void => {
     draftEdits.current.set(key, (draftEdits.current.get(key) ?? 0) + 1)
-    const quoted = path.includes(' ') ? `"${path}"` : path
     setDrafts((held) => {
       const now = held[key] ?? ''
-      return { ...held, [key]: `${now}${now === '' || now.endsWith(' ') ? '' : ' '}${quoted} ` }
+      return { ...held, [key]: `${now}${now === '' || now.endsWith(' ') ? '' : ' '}${words} ` }
     })
-  }
+  }, [])
+  const addPath = useCallback((key: string, path: string): void => addWords(key, path.includes(' ') ? `"${path}"` : path), [addWords])
 
   // What was dropped is a path on this computer; a host cannot read it, so it is copied there first. Says whether it is.
   const addLocal = useCallback((key: string, where: string | undefined, local: string, name: string): boolean => {
@@ -748,7 +796,7 @@ export function useChat(): Chat {
         addPath(key, landed.path)
       })
     return true
-  }, [])
+  }, [addPath])
 
   const addFiles = useCallback((files: readonly File[]) => {
     const key = keyOf(shownRef.current)
@@ -769,10 +817,14 @@ export function useChat(): Chat {
     void Promise.all(wanted.map((file) => asImage(file).catch(() => undefined))).then((read) => {
       const kept = read.filter((one): one is SessionImage => one !== undefined)
       if (kept.length < wanted.length) setTrouble('A picture was too big to send')
-      if (kept.length === 0) return
-      setPictures((held) => ({ ...held, [key]: [...(held[key] ?? []), ...kept].slice(0, MOST_PICTURES) }))
+      const before = held.current.pictures[key]?.length ?? 0
+      const added = kept.slice(0, Math.max(0, MOST_PICTURES - before))
+      if (added.length === 0) return
+      setPictures((now) => ({ ...now, [key]: [...(now[key] ?? []), ...added].slice(0, MOST_PICTURES) }))
+      // Each picture is named in the words where it was put, as the terminal does, so the message can point at it.
+      addWords(key, added.map((_one, index) => `[Image #${before + index + 1}]`).join(' '))
     })
-  }, [addLocal])
+  }, [addLocal, addWords])
 
   const dropPicture = useCallback((at: number) => {
     const key = keyOf(shownRef.current)
@@ -786,8 +838,7 @@ export function useChat(): Chat {
       change({ chatAll: next.length === 0, chatProjects: next })
       shownRef.current = { kind: 'new' }
       setShown({ kind: 'new' })
-      setItems([])
-      setItemsFor('new')
+      setTranscript(NO_TRANSCRIPT)
       window.geckit.chat.watching(undefined)
     },
     [change],
@@ -885,6 +936,8 @@ export function useChat(): Chat {
     [open, setDraft],
   )
 
+  const vpnHeld = useMemo(() => sessions.filter((one) => one.vpnHeld === true).length, [sessions])
+  const startVpnHeld = useCallback(() => { setTrouble(''); void window.geckit.chat.retryVpn().catch((error: Error) => setTrouble(error.message)) }, [])
   const retrying = useRef(new Set<string>())
   const [retryingSessions, setRetryingSessions] = useState<ReadonlySet<string>>(new Set())
   const retry = useCallback(() => {
@@ -927,13 +980,14 @@ export function useChat(): Chat {
   )
 
   const startTask = useCallback(
-    (root: string, text: string, checklist: TaskChecklist, images: readonly SessionImage[] = [], employeeId?: Employee['id'], tags: readonly string[] = []) => {
+    (root: string, text: string, checklist: TaskChecklist, images: readonly SessionImage[] = [], employeeId?: Employee['id'], tags: readonly string[] = [], made: TaskMade = {}) => {
       const now = held.current
       const provider = assistantFor(now.settings, root)
       const chosen = providerModel(now.settings, provider)
       const model = chosen === '' ? {} : { model: chosen }
       const carried = images.length === 0 ? {} : { images }
-      return window.geckit.chat.send({ root, provider, ...(employeeId === undefined ? {} : { employeeId }), ...(tags.length === 0 ? {} : { tags }), ...(!isCodexProvider(provider) ? {} : { reasoning: now.settings.codexReasoning }), mode: now.mode, text, ...carried, ...model, ...(hasItems(checklist) ? { checklist: taskChecklist(checklist) } : {}) }).then((id) => {
+      return window.geckit.chat.send({ root, provider, ...(made.follows === undefined ? {} : { follows: made.follows }), ...(employeeId === undefined ? {} : { employeeId }), ...(tags.length === 0 ? {} : { tags }), ...(made.after === undefined || made.after.length === 0 ? {} : { linked: made.after.map((to) => ({ kind: 'after' as const, to })) }), ...(!isCodexProvider(provider) ? {} : { reasoning: now.settings.codexReasoning }), mode: now.mode, text, ...carried, ...model, ...(hasItems(checklist) ? { checklist: taskChecklist(checklist) } : {}) }).then((id) => {
+        if (made.name !== undefined && made.name !== '') window.geckit.chat.rename(id, made.name)
         if (chosenRef.current.length > 0 && !chosenRef.current.includes(root)) {
           const next = [...chosenRef.current, root]
           chosenRef.current = next
@@ -945,13 +999,21 @@ export function useChat(): Chat {
     [open],
   )
 
-  const planTask = useCallback((root: string, text: string, checklist: TaskChecklist, employeeId?: Employee['id'], tags: readonly string[] = []) => {
+  const planTask = useCallback((root: string, text: string, checklist: TaskChecklist, employeeId?: Employee['id'], tags: readonly string[] = [], made: TaskMade = {}) => {
     const now = held.current
     const provider = assistantFor(now.settings, root)
     const chosen = providerModel(now.settings, provider)
     return window.geckit.chat
-      .schedule({ root, provider, ...(employeeId === undefined ? {} : { employeeId }), ...(tags.length === 0 ? {} : { tags }), ...(!isCodexProvider(provider) ? {} : { reasoning: now.settings.codexReasoning }), mode: now.mode, text, ...(chosen === '' ? {} : { model: chosen }), ...(hasItems(checklist) ? { checklist: taskChecklist(checklist) } : {}) })
-      .then(() => undefined)
+      .schedule({ root, provider, ...(made.follows === undefined ? {} : { follows: made.follows }), ...(employeeId === undefined ? {} : { employeeId }), ...(tags.length === 0 ? {} : { tags }), ...(made.after === undefined || made.after.length === 0 ? {} : { linked: made.after.map((to) => ({ kind: 'after' as const, to })) }), ...(!isCodexProvider(provider) ? {} : { reasoning: now.settings.codexReasoning }), mode: now.mode, text, ...(chosen === '' ? {} : { model: chosen }), ...(hasItems(checklist) ? { checklist: taskChecklist(checklist) } : {}) })
+      .then((id) => {
+        if (made.name !== undefined && made.name !== '') window.geckit.chat.rename(id, made.name)
+      })
+  }, [])
+
+  const clearDraft = useCallback((id: string) => {
+    draftEdits.current.set(id, (draftEdits.current.get(id) ?? 0) + 1)
+    setDrafts((held) => ({ ...held, [id]: '' }))
+    setPictures((held) => ({ ...held, [id]: [] }))
   }, [])
 
   const showEarlier = useCallback(async () => {
@@ -960,10 +1022,11 @@ export function useChat(): Chat {
     const first = itemsRef.current[0]
     if (first === undefined) return
     await window.geckit.chat.before(now.id, first.id).then((piece) => {
-      if (shownRef.current.kind !== 'session' || shownRef.current.id !== now.id) return
-      setItems((held) => {
-        const have = new Set(held.map((one) => one.id))
-        return [...piece.items.filter((one) => !have.has(one.id)), ...held]
+      if (shownRef.current !== now) return
+      setTranscript((held) => {
+        if (held.id !== now.id) return held
+        const have = new Set(held.items.map((one) => one.id))
+        return { ...held, items: [...piece.items.filter((one) => !have.has(one.id)), ...held.items] }
       })
       setEarlier({ id: now.id, left: piece.left })
     })
@@ -973,8 +1036,8 @@ export function useChat(): Chat {
     const now = shownRef.current
     if (now.kind !== 'session') return
     void window.geckit.chat.steps(now.id, run.ids).then((found) => {
-      if (shownRef.current.kind !== 'session' || shownRef.current.id !== now.id) return
-      setItems((held) => held.flatMap((one) => (one.id === run.id ? found : [one])))
+      if (shownRef.current !== now) return
+      setTranscript((held) => held.id === now.id ? { ...held, items: held.items.flatMap((one) => (one.id === run.id ? found : [one])) } : held)
     })
   }, [])
 
@@ -1061,6 +1124,7 @@ export function useChat(): Chat {
   )
 
   const keep = useCallback((id: string, stays: boolean) => window.geckit.chat.keep(id, stays), [])
+  const followParent = useCallback((id: string, on: boolean) => window.geckit.chat.followParent(id, on), [])
 
   const remove = useCallback(
     (ids: readonly string[]) => {
@@ -1132,6 +1196,7 @@ export function useChat(): Chat {
     session,
     items,
     itemsFor,
+    loadingTranscript: showingTranscript && (transcript.status === 'loading' || transcript.status === 'refreshing'),
     draft,
     pictures: pictures[keyOf(shown)] ?? NONE,
     trouble,
@@ -1182,6 +1247,8 @@ export function useChat(): Chat {
     show,
     goTo,
     dismiss,
+    vpnHeld,
+    startVpnHeld,
     startNew,
     setDraft,
     addFiles,
@@ -1220,6 +1287,7 @@ export function useChat(): Chat {
     send,
     ask,
     startTask,
+    clearDraft,
     planTask,
     say: (text: string) => {
       const where = rootRef.current
@@ -1284,6 +1352,7 @@ export function useChat(): Chat {
     mark,
     hide,
     keep,
+    followParent,
     remove,
     terminal,
     copyTerminal,

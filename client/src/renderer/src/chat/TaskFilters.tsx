@@ -21,8 +21,9 @@ export function TaskFilters({ chat }: { readonly chat: Chat }): React.JSX.Elemen
   const tagFilter = chat.settings.tagFilter
   const tags = tagSummary(chat.settings)
   const filtered = chat.chosen.length > 0 || chat.settings.employeeFilter !== '' || tagFilter.length > 0
-  const active = filtered || (chat.settings.chatView === 'board' && !every)
-  const summary = [folders, employee, ...(chat.settings.taskTags.length === 0 ? [] : [tags]), ...(chat.settings.chatView === 'board' ? [columns] : [])].join(' · ')
+  const children = chat.settings.boardChildren
+  const active = filtered || (chat.settings.chatView === 'board' && (!every || !children))
+  const summary = [folders, employee, ...(chat.settings.taskTags.length === 0 ? [] : [tags]), ...(chat.settings.chatView === 'board' ? [columns, ...(children ? [] : ['No child tasks'])] : [])].join(' · ')
   const close = (): void => {
     setAnchor(undefined)
     requestAnimationFrame(() => { if (document.activeElement === document.body) button.current?.focus() })
@@ -47,11 +48,12 @@ export function TaskFilters({ chat }: { readonly chat: Chat }): React.JSX.Elemen
         { value: 'folders', icon: 'folder', label: 'Folders', says: folders },
         { value: 'employees', label: 'Employees', says: employee },
         ...(chat.settings.taskTags.length === 0 ? [] : [{ value: 'tags', icon: 'tag', label: 'Tags', says: tags }]),
-        ...(chat.settings.chatView === 'board' ? [{ value: 'columns', icon: 'sliders', label: 'Visible columns', says: columns }] : []),
+        ...(chat.settings.chatView === 'board' ? [{ value: 'columns', icon: 'sliders', label: 'Visible columns', says: columns }, { value: 'children', label: 'Child tasks', says: children ? 'Shown' : 'Hidden' }] : []),
         ...(filtered ? [{ value: 'clear', icon: 'close', label: 'Clear filters' }] : []),
       ]}
       onPick={(value) => {
         if (value === 'clear') { chat.choose([]); chat.change({ employeeFilter: '', tagFilter: [] }); close() }
+        else if (value === 'children') chat.change({ boardChildren: !children })
         else if (value === 'folders' || value === 'employees' || value === 'columns' || value === 'tags') setPage(value)
       }} onClose={close} stays />}
   </>

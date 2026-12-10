@@ -361,3 +361,12 @@ describe('Manager chat status', () => {
     expect(cantCompact({ ...open, providers: [{ provider: 'claude', available: true, compacts: false }] }, undefined, true, 'Claude Code')).toBe("Claude Code can't compact conversations.")
   })
 })
+
+describe('Manager task panel', () => {
+  it('puts each task under the tracked task that started it, and keeps a parent loop flat', async () => {
+    const { workTree } = await import('../src/renderer/src/chat/ManagerChat')
+    const task = (id: string, parent?: string): ChatSession => ({ ...worker, id, ...(parent === undefined ? {} : { linked: [{ kind: 'from', way: 'out', id: parent, title: parent }] }) })
+    const tree = workTree([task('c', 'b'), task('a'), task('b', 'a'), task('d', 'gone'), task('x', 'y'), task('y', 'x')])
+    expect(tree.map(({ one, depth }) => `${one.id}${String(depth)}`)).toEqual(['a0', 'b1', 'c2', 'd0', 'x0', 'y1'])
+  })
+})

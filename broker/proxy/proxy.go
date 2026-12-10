@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 
@@ -54,6 +55,14 @@ func (p *Proxy) Close() {
 }
 
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// net/http recovers handler panics. A memguard panic has already purged
+	// process-wide buffers, so the broker must exit and let its supervisor restart it.
+	defer func() {
+		if recover() != nil {
+			fmt.Fprintln(os.Stderr, "geckit-broker: proxy panicked; stopping to protect secret operations")
+			os.Exit(1)
+		}
+	}()
 	if r.Method == http.MethodConnect {
 		p.tunnel(w, r)
 		return

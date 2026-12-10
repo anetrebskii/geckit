@@ -116,14 +116,14 @@ function Preview(): React.JSX.Element {
     employees: [], employeesById: new Map(), tagsOf: () => [],
     settings: { ...DEFAULT_SETTINGS, phrases: [], chatView: 'list' }, hosts: [], prompts: [], lineup: { working: 0, limit: 6 }, full: false, change: noop,
     root: session.root, scope: session.root, sessions: [session], listed: true, listLoading: false, listProblem: undefined, listStatus: [], everyone: [session], questions: [], waiting: asks ? [session] : [], notices: [], shown: { kind: 'session', id: session.id }, session,
-    items, itemsFor: session.id, earlier: 0, showEarlier: () => Promise.resolve(), loadSteps: noop, draft, pictures: [], trouble: '', checkingIp: false, retrying: false, retry: noop, uploading: false,
+    items, itemsFor: session.id, loadingTranscript: false, vpnHeld: 0, startVpnHeld: () => undefined, earlier: 0, showEarlier: () => Promise.resolve(), loadSteps: noop, draft, pictures: [], trouble: '', checkingIp: false, retrying: false, retry: noop, uploading: false,
     account: { provider: 'codex', here: true, signedIn: true, plan: 'Plus' }, plan: undefined, plans: [], plansAt: {}, models: [{ value: 'gpt-preview', name: 'Preview model' }],
     mode, transport: 'stream', provider: 'codex', showProviders: true, reasoning: '', setReasoning: noop, model, working, focusSeed: 0, chosen: [session.root],
     setScope: noop, alsoScope: noop, choose: noop, setRoot: noop, addProject: noop, forgetProject: noop, open: noop, show: noop, goTo: noop, dismiss: noop, startNew: noop,
     setDraft, addFiles: noop, dropPicture: noop, setMode, setModel, setProvider: noop, askModels: noop,
-    send: noop, ask: async () => undefined, startTask: async () => undefined, planTask: async () => undefined, say: noop, answer: (id, value) => answer(id, value), stop: () => reset('stopped'),
+    send: noop, ask: async () => undefined, startTask: async () => undefined, planTask: async () => undefined, clearDraft: noop, say: noop, answer: (id, value) => answer(id, value), stop: () => reset('stopped'),
     unqueue: noop, injectQueued: async () => undefined, requeue: noop, reorderQueued: noop, delegate: noop, stopShell: noop, typeShell: noop, toBackground: noop, stopTask: noop, clearTask: noop,
-    tasksShown: false, showTasks: noop, compacting: undefined, setCompacting: noop, rename: noop, setChecklist: noop, mark: noop, hide: noop, keep: noop, remove: noop, terminal: noop, copyTerminal: async () => false, letGo: noop, refresh: noop,
+    tasksShown: false, showTasks: noop, compacting: undefined, setCompacting: noop, rename: noop, setChecklist: noop, mark: noop, hide: noop, keep: noop, followParent: noop, remove: noop, terminal: noop, copyTerminal: async () => false, letGo: noop, refresh: noop,
   }
   const order = useRef<readonly ChatSession[]>([])
   return <main style={{ height: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--bg)' }}>

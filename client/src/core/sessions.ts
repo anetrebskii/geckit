@@ -7,7 +7,7 @@ import { isRemote } from '../shared/hosts'
 import { Sessions } from '../main/sessions'
 import type { SessionsDeps } from '../main/sessions'
 import { CodexSessions } from '../main/sessions/codex'
-import { claudeFile, deleteClaude, everyClaude, forkPoint, listClaude, readClaudeSession, readGoal, readLinks } from '../main/sessions/disk'
+import { claudeFile, deleteClaude, everyClaude, forkPoint, listClaude, readClaudeSession, readGoal, readLinks, readRecentClaudeSession } from '../main/sessions/disk'
 import { installedPlugins } from '../main/sessions/plugins'
 import { readMcp } from '../main/sessions/mcp'
 import { readBrowsers } from '../main/sessions/chrome'
@@ -32,6 +32,7 @@ function routedDisk(held: Routes): NonNullable<ConstructorParameters<typeof Sess
   return {
     list: (root) => (isRemote(root) ? held.disk.list(root) : local.list(root)),
     read: (root, id) => (isRemote(root) ? held.disk.read(root, id) : local.read(root, id)),
+    recent: (root, id, count) => isRemote(root) ? Promise.resolve(undefined) : readRecentClaudeSession(root, id, count),
     has: (root, id) => (isRemote(root) ? held.disk.has(root, id) : local.has(root, id)),
     delete: (root, id) => (isRemote(root) ? held.disk.delete(root, id) : local.delete(root, id)),
     goal: (root, id) => (isRemote(root) ? held.disk.goal(root, id) : local.goal(root, id)),

@@ -111,7 +111,8 @@ export const MANAGER_CAPABILITIES = {
     'employees memory <employee-id> [--cursor <next>]',
     'sessions assign --id <managed-worker-id> --employee <active-employee-id|none>',
     'sessions tag --id <managed-worker-id> [--add <tag name>] [--remove <tag name>] (only when the user asks to tag; --add makes a missing tag)',
-    'sessions list [--managed] [--tag <tag name>] (rows carry tag names)',
+    'sessions after --id <managed-worker-id> --on <task,...|none> (the worker starts only when those tasks are Done; name tasks by id or number T-142; none takes every link off)',
+    'sessions list [--managed] [--tag <tag name>] (rows carry tag names, the task number and the tasks it starts after)',
     'sessions show --id <full-session-id> [--last <1-30>]',
     'sessions checklist --id <managed-worker-id> --items <JSON array> (replaces the task\'s own checklist copy; an item whose title is unchanged keeps whether it passed; items with check person are approved only by the person, never by Manager)',
     'sessions start --project <project> --text <self-contained-assignment> (--goal <completion-condition>|--checklist <saved-checklist-id-or-name>|--items <JSON array of results>; one of them, or the folder default checklist applies) [--title <title>] [--provider <enabled-provider-id>] [--employee <active-employee-id>] [--model <available-model-id>]',
@@ -151,7 +152,7 @@ export const MANAGER_CAPABILITIES = {
   ],
 } as const
 
-const THREAD_WORKER_COMMANDS = ['list', 'show', 'start', 'assign', 'tag', 'send', 'retry', 'steer', 'stop', 'mark', 'answer']
+const THREAD_WORKER_COMMANDS = ['list', 'show', 'start', 'assign', 'tag', 'after', 'send', 'retry', 'steer', 'stop', 'mark', 'answer']
 
 interface CommandShape {
   readonly domain: string
@@ -175,6 +176,7 @@ const SHAPES: readonly CommandShape[] = [
   { domain: 'sessions', command: 'start', flags: ['--project', '--text', '--goal', '--checklist', '--items', '--title', '--provider', '--employee', '--model'] },
   { domain: 'sessions', command: 'assign', flags: ['--id', '--employee'] },
   { domain: 'sessions', command: 'tag', flags: ['--id', '--add', '--remove'] },
+  { domain: 'sessions', command: 'after', flags: ['--id', '--on'] },
   { domain: 'sessions', command: 'send', flags: ['--id', '--text'] },
   { domain: 'sessions', command: 'retry', flags: ['--id'] },
   { domain: 'sessions', command: 'steer', flags: ['--id', '--text'] },
@@ -607,7 +609,7 @@ export class ManagerOperations {
         const worker = await this.#worker(id)
         return JSON.stringify({ id, provider: resolved.provider, providerReason: resolved.reason, model, modelReason: flags.has('--model') ? 'task' : 'default', employeeId: worker.employeeId, state: worker.waits === true || (worker.queued?.length ?? 0) > 0 ? 'queued' : worker.state, goal, ...(plan.checklist === undefined ? {} : { checklist: { ...checklistProgress(plan.checklist), items: plan.checklist.items.map((one) => one.title) } }) })
       }
-      const id = required(flags, '--id')
+      const id = this.#deps.sessions.taskId(required(flags, '--id'))
       const managerSession = this.#deps.managerSession()
       const worker = await this.#worker(id, command === 'attach' || command === 'show')
       if (managerSession !== this.#deps.managerSession() || this.#deps.authorized?.() === false) throw new Error('The originating Manager session is no longer authorized.')
@@ -616,6 +618,11 @@ export class ManagerOperations {
         if (choice !== 'none') { if (this.#deps.employees === undefined) throw new Error('Employees are not ready yet.'); this.#deps.employees.active(choice) }
         this.#deps.sessions.assignEmployee(id, choice === 'none' ? null : choice)
         return JSON.stringify({ id, employeeId: choice === 'none' ? null : choice })
+      }
+      if (command === 'after') {
+        const on = required(flags, '--on').trim()
+        const after = on === 'none' ? [] : on.split(',').map((one) => this.#deps.sessions.taskId(one.trim()))
+        return JSON.stringify({ id, after: this.#deps.sessions.link(id, 'after', after) })
       }
       if (command === 'tag') {
         if (!flags.has('--add') && !flags.has('--remove')) throw new Error('Supply --add <name>, --remove <name> or both.')
@@ -694,7 +701,9 @@ export class ManagerOperations {
         if (status !== 'progress' && status !== 'todo' && status !== 'blocked' && status !== 'done' && status !== 'archived') throw new Error('Status must be todo, progress, blocked, done or archived.')
         if (this.#deps.authorized?.() === false) throw new Error('The originating Manager session is no longer authorized.')
         if (status === 'done') {
-          if (worker.tasks?.some((task) => !taskTerminal(task))) throw new Error('Background work has not finished. Check the worker before marking it Done.')
+          const tasks = this.#deps.sessions.backgroundTasksPending(id) ? await this.#deps.sessions.checkedBackgroundTasks(id) : worker.tasks
+          if (managerSession !== this.#deps.managerSession() || this.#deps.authorized?.() === false) throw new Error('The originating Manager session is no longer authorized.')
+          if (tasks?.some((task) => !taskTerminal(task))) throw new Error('Background work has not finished. Check the worker before marking it Done.')
           if ((worker.goal !== undefined && !goalMet(worker)) || (worker.checklist !== undefined && !checklistDone(worker.checklist))) throw new Error("The worker's goal or checklist is incomplete. Check its progress before marking it Done.")
         }
         const attribution = this.#deps.statusAttribution?.() ?? { executor: 'manager', origin: 'unknown', session: this.#deps.managerSession(), operation }

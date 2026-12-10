@@ -9,7 +9,7 @@ created: 2026-10-10
 
 ## 1. Why
 
-Alex wants GeckIt to hold a new message or continuation when the computer's public IP is outside his VPN addresses. The refusal must happen before conversation information reaches the assistant. He also wants a visible Try again action after errors, like Continue after Stop. On 2026-10-11 he approved checking every 10 seconds during active work, stopping on mismatches or verification failure, holding queues and requiring manual retry.
+Alex wants GeckIt to hold a new message or continuation when the computer's public IP is outside his VPN addresses. The refusal must happen before conversation information reaches the assistant. He also wants a visible Try again action after errors, like Continue after Stop. On 2026-10-11 he approved checking every 10 seconds during active work, stopping on mismatches or verification failure, holding queues and requiring manual retry. On 2026-12-09 he asked to keep started sessions running during network outages.
 
 ## 2. What is added
 
@@ -34,12 +34,12 @@ Controls use the product's existing settings and conversation hierarchy. The exp
 | Ready | Enabled with saved valid addresses; no check underway | No ongoing status; the scope note remains in Settings | Sends or continues |
 | Checking | A guarded operation is awaiting verification | "Checking public IP..." and a "Sending..." composer control with spinner and cancellation cross | Waits, or cancels; retry/send is disabled for that operation |
 | IP mismatch | A verified usable public IP is not approved | "Not sent. This computer's public IP is {ip}, which is not in your approved VPN IPs. Connect your VPN, then try again." | Connects the VPN and presses Try again, or changes Settings |
-| Check unavailable | Verification failed or a usable address family could not be verified | "Not sent. GeckIt could not verify this computer's public IP. Check your connection and VPN, then try again." | Repairs the connection and presses Try again |
+| Check unavailable | Verification before dispatch failed or a usable address family could not be verified | "Not sent. GeckIt could not verify this computer's public IP. Check your connection and VPN, then try again." | Repairs the connection and presses Try again |
 | Configuration missing | Enabled list is empty or unusable | "Not sent. VPN IP check is on, but no valid public IP addresses are saved. Add your VPN IPs in Settings." | Fixes the list or disables the guard, then retries |
 | Cancelled check | Alex cancelled the pending check | "Not sent: public IP check cancelled. Try again when you are ready." | Leaves the operation unsent or deliberately retries |
 | Working | Check passed and operation was accepted | Existing assistant working state | Waits, queues another message or stops |
 | Periodic monitoring | VPN IP check is on and GeckIt owns active session work | Existing working display; periodic checks stay silent | Continues working normally |
-| VPN stop | A periodic check mismatches or cannot verify | "Paused by VPN IP check." followed by the same specific IP/configuration/connection explanation, without the before-send "Not sent." prefix | Fixes connection/settings and presses Try again to continue |
+| VPN stop | A periodic check confirms an unapproved IP or finds invalid configuration | "Paused by VPN IP check." followed by the specific IP or configuration explanation, without the before-send "Not sent." prefix | Fixes connection/settings and presses Try again to continue |
 | Provider error | A started turn ended with an error | Existing provider error plus "Try again" | Retries to continue that conversation |
 | Stopped | Alex pressed Stop | Existing stopped note plus "Continue" | Continues when wanted |
 
@@ -71,7 +71,7 @@ stateDiagram-v2
   blocked --> working: Disable and retry
   working --> failed: Turn failed
   working --> stopped: Stop
-  working --> blocked: Monitor fails
+  working --> blocked: Unapproved IP or invalid configuration
   failed --> checking: Try again
   stopped --> checking: Continue
 
@@ -96,8 +96,9 @@ stateDiagram-v2
 | Blocked | Cancels pending queued work | Ready | The cancelled operation cannot send later |
 | Blocked | Sends another message | Blocked | The new message queues behind the held operation; neither starts automatically |
 | Working | Periodic check passes, automatically without Alex | Working | Nothing extra; no banner or focus change |
-| Working | Periodic check mismatches or fails, automatically without Alex | Blocked | GeckIt interrupts active work, holds queues and shows the VPN stop explanation with Try again |
-| Working | Enables VPN IP check | Working or Blocked | First shared check starts immediately without a banner; failure applies the same stop behavior |
+| Working | Periodic lookup is unavailable | Working | The session keeps running and the monitor checks again on its normal cadence |
+| Working | Periodic check confirms an unapproved IP or finds invalid configuration | Blocked | GeckIt interrupts active work, holds queues and shows the VPN stop explanation with Try again |
+| Working | Enables VPN IP check | Working or Blocked | First shared check starts immediately without a banner and follows the same periodic rules |
 | Working | Disables VPN IP check while a periodic check is underway | Working | Monitoring ends; any obsolete result cannot stop work |
 | Blocked after VPN stop | VPN returns without Alex retrying | Blocked | Work remains held; no automatic restart |
 | Blocked after VPN stop | Presses Try again | Checking | Fresh before-send check; resume saved unsent work or continue started work, preserving unrelated draft |
@@ -119,13 +120,13 @@ The compact diagram's retry/continue arrows show the enabled case; the table def
 | Guard off | No IP discovery, polling or session badge is needed |
 | Connection recovered without a retry | Starting work requires Alex's action after an error |
 | Internal check service details during each send | Disclosed once in Settings; the session only needs the result |
-| Periodic check in progress or passed | Working already provides sufficient status; no ten-second status flicker |
+| Periodic lookup in progress, passed or unavailable | Working already provides sufficient status; no ten-second status flicker |
 
 ## 6. Thresholds and time
 
 | Number | Meaning | Reason |
 | --- | --- | --- |
-| 10 seconds | Entire verification attempt must succeed or report a blocking error | Avoids an indefinite disabled composer on a broken connection |
+| 10 seconds | Deadline for each verification attempt | Avoids an indefinite disabled composer on a broken connection |
 | 10 seconds | Start-to-start interval for shared periodic checks, with at most one periodic check in flight | Balances prompt detection against constant lookup traffic; a slow check never overlaps |
 | 5 seconds | Existing fallback after a provider ignores Stop | Preserves existing provider interruption behavior; stopping is not instantaneous |
 | Zero reusable successful checks | Every actual send gets a new check | An earlier match does not establish the current route |
@@ -140,7 +141,7 @@ The state table in section 3 owns the exact state messages; the following are co
 | --- | --- |
 | Settings group/page | "VPN IP check" |
 | Switch | "Check public IP before sending" |
-| Monitoring help | "When enabled, checks every 10 seconds while sessions are active. If verification fails, GeckIt interrupts active sessions and holds queued work until you retry." |
+| Monitoring help | "GeckIt checks every 10 seconds during active sessions. If the lookup is unavailable, it keeps sessions running and checks again. An unapproved IP interrupts active sessions and holds queued work until you retry." |
 | Address field | "Approved public IP addresses" |
 | Address help | "One public IPv4 or IPv6 address per line." |
 | Save action | "Save addresses" |
@@ -164,7 +165,7 @@ Preserve specific guard explanations on the phone; do not turn them into "Not se
 - **Several addresses:** any approved current address is eligible, but an unapproved usable egress family cannot be ignored because another matched. Verify the relevant public families or block if verification is incomplete. The later plan must state the discovery limitations.
 - **Duplicate/equivalent IPv6:** compare canonical address identities; reject hostnames, CIDR ranges and private-only addresses.
 - **Disconnect during check:** block. A cancelled check can never dispatch after it resolves.
-- **Disconnect after check:** when VPN IP check is enabled, the next periodic mismatch or failure interrupts active work. Checks have a gap and stopping may take time; ongoing routing protection belongs to the VPN's kill switch.
+- **Disconnect after check:** the active session keeps running if a periodic lookup is unavailable. The monitor checks again and interrupts if it confirms an unapproved IP. Use the VPN's kill switch for continuous routing protection.
 - **Queued work:** preserve the blocked head and later messages in order; pause that conversation's automatic dispatch. Do not let the existing failed-turn draft recovery remove the wrong queued message.
 - **Error after dispatch:** Try again continues context; it cannot safely assume the original message was never processed. State-specific unsent retry is reserved for known blocked operations.
 - **Unrelated draft:** Try again never clears or submits text Alex typed after the error. Send again on a known unsent message uses that message's saved text and attachments, leaving the current draft untouched. If an earlier turn still works, the queued row shows the saved message; it must never queue an empty composer placeholder. The same saved payload survives another failed IP check. Once a retry is accepted into the queue, hide Send again for that message; the queued row owns its pending work and cancellation. Keep it visibly unsent until actual dispatch. Cancelling its queue entry restores per-message Send again when no held IP recovery owns it. Successful dispatch clears the unsent state and obsolete failure explanation; reopening the transcript must not bring either back. Repeated requests for an already queued retry do not add another copy.
@@ -207,7 +208,7 @@ Alex requested a separate Settings tab on 2026-10-11. Alex approved the proposed
 - VPN IP check defaults off. Its single switch governs both before-send verification and active-work monitoring. An older saved vpnStopOnFailure=false is ignored and cannot disable protection. No monitoring/probing when the main switch is off or no GeckIt-owned work is active.
 - Enabling during work starts an immediate shared check. Active means working, awaiting a permission/question answer, or holding active background/Remote Control work. Idle conversation readers and external terminal sessions are outside the monitor.
 - One shared periodic result applies across active conversations. Check the current policy at completion; settings changes invalidate obsolete results. A session that starts during the shared check is covered when that result remains current. Completing a session before the result means no unnecessary restart/continuation is invented.
-- On a failure, interrupt affected active work and hold existing queued work. Late provider finish/Stop events must not unpark the queue or erase the VPN error. Persist paused recovery, retain exact known unsent work and continue started work without replaying its original prompt. No automatic resume on recovery, disabling monitoring or app restart.
+- On an IP mismatch or invalid configuration, interrupt affected active work and hold existing queued work. An unavailable lookup leaves active work running and is retried at the next check. Late provider finish/Stop events must not unpark the queue or erase the VPN error. Persist paused recovery, retain exact known unsent work and continue started work without replaying its original prompt. No automatic resume on recovery, disabling monitoring or app restart.
 - Local provider interruption uses existing Stop plus termination fallback where supported. Stop background tasks and Remote Control too where the driver supports control. SSH/disconnected or independent providers can fail to acknowledge interruption; this cannot guarantee remote termination or replace the VPN kill switch.
 - A retained permission answer may no longer have a live request after interruption; remove expired cards and continue after that process/card expires. Queue cancellation remains available and cannot be resurrected by retry.
 - Try again disables immediately while recovery is pending, including waiting for supported stop/goal-pause acknowledgement. Keep the label; show Checking public IP only for the fresh IP probe. Native control requests use the existing bounded provider deadline.

@@ -1,4 +1,4 @@
-import { remoteAccess } from './remote/access'
+import { forRemote, remoteAccess } from './remote/access'
 import { remoteComputers } from './remote/computers'
 import type { RemoteComputers } from './remote/computers'
 import { setLiveServer, setTabHandoff } from '../cli/live-view'
@@ -17,6 +17,7 @@ import { ownDataDirectory } from '../core/ownership'
 import { applyConfigurationImport } from '../core/configuration-transfer'
 import { configureCorePlatform, defaultDataDirectory } from '../core/platform'
 import { createRuntime } from '../core/runtime'
+import { sessionListUpdates } from '../core/session-list-sync'
 import { application } from '../core/application'
 import { serveLocal } from '../core/socket'
 import { listenRpc } from '../core/rpc'
@@ -24,6 +25,7 @@ import type { RpcServer } from '../core/rpc'
 import { nativeIdle, nativeRequests, nativeScaler, serviceApplication, serviceSecurity } from './application'
 import { serveSecrets } from './secrets'
 import type { ServiceEvents, ServiceMethods } from './application'
+import { version } from '../shared/version'
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2)
@@ -54,6 +56,7 @@ async function main(): Promise<void> {
   if (appHome !== undefined) process.env['GECKIT_APP_HOME'] = appHome
   log.transports.file.level = false
   const release = await ownDataDirectory(directory)
+  log.info('GeckIt service starting', { pid: process.pid, version })
   const tokenPath = join(directory, 'operator-token')
   const token = randomBytes(32).toString('hex')
   let runtime: Awaited<ReturnType<typeof createRuntime>> | undefined
@@ -136,12 +139,29 @@ async function main(): Promise<void> {
       log: (line) => { console.log(line) },
     })
     listener = serveLocal(directory, serviceHandler(runtime, token, shutdown))
-    rpc = listenRpc<ServiceMethods, ServiceEvents>(directory, token, serviceApplication(runtime, directory, security, native, remote, computers, scaler, idler), undefined, (method) => {
-      if ((method === 'service:shutdownForUpdate' || method === 'service:importConfiguration') && runtime?.sessions.working().length === 0) shutdown()
+    rpc = listenRpc<ServiceMethods, ServiceEvents>(directory, token, serviceApplication(runtime, directory, security, native, remote, computers, scaler, idler), {
+      observeCloseAfter: 'service:bootstrap',
+      onSocketClose: (details) => log.info('GeckIt service RPC socket closed', { pid: process.pid, ...details }),
+      onAnswered: (method) => {
+        if ((method === 'service:shutdownForUpdate' || method === 'service:importConfiguration') && runtime?.sessions.working().length === 0) shutdown()
+      },
     })
     rooms = shareRooms(runtime.shares)
     rooms.keep(runtime.shares.rooms())
+    let previousSessions = targetRuntime.sessionList().sessions
+    let sessionUpdates: ReturnType<typeof sessionListUpdates> | undefined
     unsubscribe = runtime.subscribe((event) => {
+      if (event.name === 'chat:sessions') {
+        const { sessions, sessionRevision } = targetRuntime.sessionList()
+        if (rpc?.hasSubscribers('session-deltas') === true) {
+          sessionUpdates ??= sessionListUpdates(previousSessions)
+          const change = sessionUpdates(sessions, sessionRevision)
+          if (change !== undefined) rpc.broadcastTo('session-deltas', 'desktop:sessionsChanged', change)
+        } else sessionUpdates = undefined
+        previousSessions = sessions
+        rpc?.broadcastTo('legacy', 'chat:sessions', sessions)
+        return
+      }
       if (event.name === 'peer:shares') rooms?.keep(event.args[0])
       if (event.name === 'core:terminal' && rpc?.connections === 0) {
         const status = event.args[2]
@@ -149,6 +169,8 @@ async function main(): Promise<void> {
         console.warn('Open GeckIt desktop to use a terminal.')
         return
       }
+      // Desktop draws Manager as remote clients do; the full view is megabytes and changes on every note.
+      if (event.name === 'manager:view') { rpc?.broadcast(event.name, forRemote(event.args[0])); return }
       rpc?.broadcast(event.name, ...event.args)
     })
     await Promise.all([listener.ready, rpc.ready])

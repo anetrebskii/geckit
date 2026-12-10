@@ -20,7 +20,7 @@ Give a worker shortcut a checklist with `--items`, not a `--goal`, whenever the 
 - One item per step, in order, three to eight items. Write the title as the result that is true once the step is done ("Report saved in reports/<date>.md"), not as an action.
 - Put the how in the item's `description`: the skill to use, the source, the limit, the format. Keep it to the facts that step needs; rules for every step stay in the prompt.
 - The last item is the reply: what it contains and its format.
-- Use `check: none` for intermediate results and `check: person` for a step that must wait for the person's approval, for example before changing an external tracker.
+- Use `check: none` for intermediate results. No check waits for the person's approval.
 - Mark `final: true` on an item that later work can undo, such as a pushed commit or a logged publication.
 
 ## Push and publish

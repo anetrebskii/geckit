@@ -47,8 +47,11 @@ export class VpnSessionMonitor {
         new Promise<void>((resolve) => { this.#cancel = resolve }),
       ])
     } catch (error) {
+      const explanation = error instanceof Error ? error.message : VPN_IP_UNAVAILABLE_ERROR
+      // The next poll can verify the route after a network or lookup outage.
+      if (explanation === VPN_IP_UNAVAILABLE_ERROR) return
       if (!this.#disposed && generation === this.#generation && this.#deps.vpnMonitor() === this.#policy && this.#deps.active()) {
-        this.#deps.failed(error instanceof Error ? error.message : VPN_IP_UNAVAILABLE_ERROR)
+        this.#deps.failed(explanation)
       }
     } finally {
       clearTimeout(this.#deadline)

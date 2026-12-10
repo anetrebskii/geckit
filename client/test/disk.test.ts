@@ -1,10 +1,10 @@
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { claudeFile, deleteClaude, everyClaude, listClaude, readClaudeSession } from '../src/main/sessions/disk'
+import { claudeFile, deleteClaude, everyClaude, listClaude, readClaudeSession, readRecentClaudeSession } from '../src/main/sessions/disk'
 
 /**
  * Reading the tool's own conversations off disk.
@@ -46,6 +46,51 @@ afterEach(() => {
 })
 
 describe('the conversations about a folder', () => {
+  it('reads the latest Claude rows from a bounded tail and keeps the full history available', async () => {
+    const id = 'recent'
+    const turns = Array.from({ length: 40 }, (_, index) => [
+      said(`user-${String(index)}`, `Question ${String(index)}`),
+      answered(`reply-${String(index)}`, `Answer ${String(index)} · ${'é'.repeat(1600)}`),
+    ]).flat()
+    conversation(id, [
+      said('original', 'The oldest question'),
+      line({ type: 'attachment', data: 'x'.repeat(5 * 1024 * 1024) }),
+      ...turns,
+      '{"type":"assistant","uuid":"unfinished"',
+    ])
+
+    const recent = await readRecentClaudeSession(ROOT, id, 60)
+    const whole = await readClaudeSession(ROOT, id)
+    expect(whole?.items[0]).toMatchObject({ id: 'original' })
+    expect(recent?.[0]?.id).not.toBe('original')
+    expect(recent?.slice(-60)).toEqual(whole?.items.slice(-60))
+    expect(recent?.at(-1)).toMatchObject({ kind: 'theirs', text: expect.stringContaining('Answer 39 · é') })
+  })
+
+  it('lets the normal Claude history read handle short or sparse conversations', async () => {
+    conversation('short', [said('original', 'A question')])
+    conversation('sparse', [said('original', 'A question'), line({ type: 'attachment', data: 'x'.repeat(5 * 1024 * 1024) })])
+    await expect(readRecentClaudeSession(ROOT, 'short', 60)).resolves.toBeUndefined()
+    await expect(readRecentClaudeSession(ROOT, 'sparse', 60)).resolves.toBeUndefined()
+    await expect(readClaudeSession(ROOT, 'sparse')).resolves.toMatchObject({ items: [{ id: 'original' }] })
+  })
+
+  it('reuses unchanged summaries and notices appends, replacements, and deletions', async () => {
+    const path = join(config, 'projects', SLUG, 'cached.jsonl')
+    conversation('cached', [said('u1', 'First title')])
+    const [first] = await listClaude(ROOT)
+    expect((await listClaude(ROOT))[0]).toBe(first)
+
+    appendFileSync(path, `${answered('a1', 'Recently updated')}\n`)
+    expect((await listClaude(ROOT))[0]?.stands).toBe('Recently updated')
+
+    conversation('replacement', [said('u1', 'Replacement title')])
+    renameSync(join(config, 'projects', SLUG, 'replacement.jsonl'), path)
+    expect((await listClaude(ROOT))[0]?.title).toBe('Replacement title')
+    rmSync(path)
+    expect(await listClaude(ROOT)).toEqual([])
+  })
+
   it('names one after the first thing that was asked', async () => {
     conversation('aaa', [said('u1', 'Rename the button'), answered('a1', 'Done, it is renamed.')])
     const found = await listClaude(ROOT)

@@ -19,7 +19,7 @@ export function SwipeRow({
   readonly onOpen: (on: boolean) => void
   readonly onTap: () => void
   readonly onDelete: () => void
-  readonly lead?: { readonly label: string; readonly className: string; readonly icon: 'pin'; readonly run: () => void } | undefined
+  readonly lead?: { readonly label: string; readonly className: string; readonly icon: 'pin' | 'pencil'; readonly run: () => void } | undefined
   readonly children: React.ReactNode
 }): React.JSX.Element {
   const [x, setX] = useState(0)

@@ -2050,97 +2050,6 @@ html.phone .composer-inner:has(.quiet.sending) textarea {
   gap: 8px;
 }
 
-.dialog.conversation-transfer {
-  width: min(480px, 92vw);
-}
-
-.conversation-transfer > .new-task-label,
-.conversation-transfer > .new-task-models {
-  margin-block: 16px;
-}
-
-.conversation-transfer .new-task-where {
-  min-inline-size: 0;
-  inline-size: 100%;
-}
-
-.conversation-transfer .new-task-text {
-  min-block-size: 64px;
-  max-block-size: 200px;
-}
-
-.conversation-transfer :is(.new-task-where, .new-task-text):focus {
-  border-color: var(--border);
-}
-
-.conversation-transfer .transfer-problem {
-  color: var(--danger);
-  overflow-wrap: anywhere;
-}
-
-.transfer-export {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin-block: 12px;
-}
-
-.transfer-export > button {
-  flex-shrink: 0;
-}
-
-.transfer-export > span {
-  min-inline-size: 0;
-  color: var(--text-faint);
-  font-size: 11px;
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-
-.conversation-transfer .transfer-utilities {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 8px 16px;
-}
-
-.conversation-transfer .transfer-utilities > button {
-  padding-block: 6px;
-  color: var(--text-dim);
-  border-radius: var(--radius);
-}
-
-.conversation-transfer .transfer-utilities > button:hover:not(:disabled) {
-  color: var(--text);
-}
-
-.conversation-transfer .dialog-actions {
-  flex-wrap: nowrap;
-  margin-block-start: 12px;
-  padding-block-start: 12px;
-  border-block-start: 1px solid var(--border);
-  white-space: normal;
-}
-
-.conversation-transfer .dialog-actions > .quiet {
-  flex-shrink: 0;
-}
-
-.conversation-transfer .dialog-actions > .primary {
-  min-inline-size: 0;
-}
-
-.conversation-transfer :is(button, select, textarea):focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-@media (max-width: 480px) {
-  .conversation-transfer .new-task-models {
-    flex-direction: column;
-  }
-}
-
 /* Hidden conversations: the folders scroll between the title and Close. */
 .dialog.hidden-dialog {
   display: flex;
@@ -3719,6 +3628,12 @@ html:not(.phone) .talk {
   text-overflow: ellipsis;
 }
 
+/* The 11px number is centred in a 13px line, so its baseline rides above the project's and the title's; it is put back on theirs. */
+.talk-head > .task-number {
+  position: relative;
+  top: 1px;
+}
+
 .talk-head .title {
   overflow: hidden;
   font-weight: 500;
@@ -3844,6 +3759,13 @@ html.phone .find-bar .icon-button {
   margin-bottom: 1px;
 }
 
+/* Try again, and Start all when the VPN IP check paused others too: separate buttons, not one joined bar. */
+.turn.retry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .turn.step + .turn:not(.step) {
   margin-top: 12px;
 }
@@ -3881,7 +3803,6 @@ html:not(.phone):not(.remote-workspace-page) .step > .skeleton-line {
 }
 
 .skeleton-line,
-.skeleton-bubble,
 .skeleton-dot {
   background: var(--bg-hover);
   animation: breathe 1.6s ease-in-out infinite;
@@ -3897,21 +3818,30 @@ html:not(.phone):not(.remote-workspace-page) .step > .skeleton-line {
   width: 55%;
 }
 
-/* On this computer a conversation is read in a moment, so the placeholder shows only when it is not. */
-html:not(.phone):not(.remote-workspace-page) .transcript[aria-busy='true'] {
+.history-loading {
+  position: absolute;
+  z-index: 1;
+  inset: 3px 0 auto;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  margin-inline: auto;
+  padding: 1px 8px;
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text-dim);
+  font-size: 12px;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* Leave fast reads quiet on this computer. */
+html:not(.phone):not(.remote-workspace-page) .history-loading {
   animation: skeleton-wait 0s linear 150ms both;
 }
 @keyframes skeleton-wait {
   from { visibility: hidden; }
   to { visibility: visible; }
 }
-.skeleton-bubble {
-  width: 60%;
-  height: 38px;
-  margin-left: auto;
-  border-radius: var(--radius-lg);
-}
-
 .when {
   margin-top: 4px;
   font-size: 12px;
@@ -4644,12 +4574,23 @@ html.phone .request-foot .request-reply {
 
 /* The count on a parent's card opens the list of what it started, over the board. */
 .board-card-kids button {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  max-width: 100%;
   padding: 0;
+  text-align: left;
   font: inherit;
   color: inherit;
   background: none;
   border: 0;
   cursor: pointer;
+}
+
+.board-card-kids button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .board-card-kids button:hover {
@@ -4662,8 +4603,39 @@ html.phone .request-foot .request-reply {
   align-items: flex-start;
   gap: 9px;
   width: 340px;
-  padding: 7px 10px 7px calc(10px + var(--depth) * 16px);
+  padding: 7px 34px 7px calc(10px + var(--depth) * 16px);
   white-space: normal;
+}
+
+.started-item {
+  position: relative;
+}
+
+/* Whether that child reports to this conversation, over the row's right edge. */
+.started-follow {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-faint);
+  background: none;
+}
+
+.started-follow:hover,
+.started-follow:focus-visible {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.started-follow.off {
+  color: var(--text-faint);
+  opacity: 0.6;
 }
 
 .started-row > .state-said {
@@ -4691,20 +4663,6 @@ html.phone .request-foot .request-reply {
 .started-meta {
   font-size: 12px;
   color: var(--text-faint);
-}
-
-/* In a started conversation, the way back to the one that started it, where "Started 3" stands in that one. */
-.head-back {
-  display: inline-flex;
-  gap: 4px;
-  align-items: center;
-  max-width: 220px;
-}
-
-.head-back span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* The composer */
@@ -5253,6 +5211,21 @@ html:not(.phone) .composer-bar {
 html:not(.phone) .composer-bar > * {
   flex-shrink: 0;
   white-space: nowrap;
+}
+
+/* Send and Stop stay in view while the controls before them scroll under. */
+.composer-tail {
+  display: contents;
+}
+
+html:not(.phone) .composer-bar > .composer-tail {
+  position: sticky;
+  right: 0;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding-left: 4px;
+  background: var(--field);
 }
 
 html:not(.phone) .composer-bar > .goal-picker {
@@ -6204,6 +6177,11 @@ html:not(.phone) .composer-bar > .composer-hint {
   gap: 6px;
   min-width: 0;
   min-height: 0;
+  /* A long checklist scrolls inside the column instead of running under the summary; the padding keeps focus rings unclipped. */
+  margin: -3px;
+  padding: 3px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .shortcut-label {
@@ -6479,14 +6457,6 @@ html:not(.phone) .composer-bar > .composer-hint {
 
 .shortcut-when .trouble {
   color: var(--danger);
-}
-
-.shortcut-prompt {
-  overflow: hidden;
-  font-size: 12px;
-  color: var(--text-faint);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .shortcut-when > span + span::before {
@@ -8080,18 +8050,25 @@ html.framed .board-head {
 .new-task-top {
   display: flex;
   gap: 12px;
-  align-items: center;
+  align-items: baseline;
 }
 
 .new-task-head {
+  flex-shrink: 0;
   margin: 0;
   font-size: 14px;
   font-weight: 600;
 }
 
 .new-task-sub {
+  /* A follow-up names its chat, whose title can be a long first message: two lines, then cut. */
+  display: -webkit-box;
+  min-inline-size: 0;
+  overflow: hidden;
   color: var(--text-faint);
   font-size: 12px;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
 }
 
 /* The form's middle scrolls on its own, so a long checklist never takes Start out of view. */
@@ -8355,7 +8332,8 @@ html.framed .board-head {
   inset: 62px 40px 38px;
   z-index: 6;
   overflow: hidden;
-  width: min(1200px, calc(100% - 80px));
+  /* The whole window less the margins: a big screen gives the conversation the room. */
+  width: calc(100% - 80px);
   height: auto;
   margin: 0 auto;
   background: var(--bg);
@@ -8364,14 +8342,8 @@ html.framed .board-head {
   box-shadow: 0 18px 50px rgb(0 0 0 / 35%);
 }
 
-/* The checklist beside it widens the window rather than narrowing the conversation. */
-.talk.over.inspecting {
-  width: min(calc(1200px + var(--talk-panel, 380px)), calc(100% - 80px));
-}
-
 @media (width <= 900px) {
-  .talk.over,
-  .talk.over.inspecting {
+  .talk.over {
     inset: 52px 14px 22px;
     width: calc(100% - 28px);
   }
@@ -9534,6 +9506,19 @@ html.keyboard .sheet {
   border-radius: 12px;
 }
 
+.phone-task-name {
+  flex: 1;
+  min-inline-size: 0;
+  margin-inline-start: 16px;
+  padding: 0;
+  color: var(--text);
+  font: inherit;
+  text-align: end;
+  background: none;
+  border: 0;
+  outline: none;
+}
+
 .phone-task-cell span {
   display: flex;
   gap: 4px;
@@ -9812,6 +9797,16 @@ html.phone .talk.over {
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Renaming on the phone: the title becomes a field of its size; under 16px iOS would zoom into it. */
+.phone-nav-title .manager-title-edit {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  margin: 0;
+  font-size: 17px;
+  text-align: center;
 }
 
 .phone-nav-title > span {
@@ -15611,6 +15606,49 @@ html.phone .phone-team-block .employee-section-head h3 {
   white-space: nowrap;
 }
 
+/* The thread's name reads as a title and is renamed in place: a quiet fill on hover, then a field at the same size and spot. */
+/* The heading steps back by the button's padding, so the name stays where it was and nothing is clipped. */
+.manager-toolbar-title h3.renamable {
+  display: flex;
+  margin-inline-start: -6px;
+}
+
+.manager-title-button {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  padding: 1px 6px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: text;
+}
+
+.manager-title-button:hover {
+  background: var(--bg-hover);
+}
+
+.manager-title-edit {
+  flex: 0 1 320px;
+  min-inline-size: 120px;
+  margin-inline-start: -7px;
+  padding: 1px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  -webkit-app-region: no-drag;
+}
+
 .manager-toolbar-actions {
   display: flex;
   flex: none;
@@ -15626,30 +15664,86 @@ html.phone .phone-team-block .employee-section-head h3 {
   background: var(--border);
 }
 
-.manager-tasks {
-  display: inline-flex;
+/* The open thread's tasks, on the right of its chat on the computer, as the threads are on its left: the same sunken column and row recipe. A task another one started sits under it, on a hairline down from its parent's dot. */
+.manager-work {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-inline-size: 200px;
+  max-inline-size: 480px;
+  min-block-size: 0;
+  border-inline-start: 1px solid var(--border);
+  background: var(--bg-sunken);
+}
+
+.manager-work-head {
+  display: flex;
   flex: none;
   align-items: center;
-  gap: 5px;
-  padding: 1px 8px;
-  border: 0;
+  gap: 8px;
+  block-size: 56px;
+  padding: 0 16px;
+  border-block-end: 1px solid var(--border);
+}
+
+.manager-work-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.manager-work-count {
+  min-inline-size: 18px;
+  padding: 1px 6px;
   border-radius: 999px;
   background: var(--fill);
   color: var(--text-dim);
-  font-size: 12px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
-.manager-tasks:hover,
-.manager-tasks[aria-expanded='true'] {
-  background: var(--bg-hover);
-  color: var(--text);
+.manager-work-list {
+  flex: 1;
+  min-block-size: 0;
+  padding: 8px;
+  overflow-y: auto;
 }
 
+.manager-work-list .manager-work-row {
+  position: relative;
+  min-inline-size: 0;
+}
+
+.manager-work-list .manager-work-row[data-nested]::before {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc((var(--depth) - 1) * 16px + 15px);
+  inline-size: 1px;
+  background: var(--border);
+  content: '';
+}
+
+.manager-work-list .manager-work-open {
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+
+.manager-work-list .manager-work-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.manager-work-list .manager-work-says {
+  font-size: 11px;
+}
+
+/* A task another one started is indented under it, in the panel and the phone's menu alike. */
 .manager-work-row {
   display: flex;
   align-items: center;
   gap: 4px;
+  padding-inline-start: calc(var(--depth, 0) * 16px);
 }
 
 .manager-work-row {
@@ -15664,8 +15758,8 @@ html.phone .phone-team-block .employee-section-head h3 {
   min-inline-size: 0;
 }
 
-.manager-work-open > .manager-thread-dot {
-  margin-block-start: 6px;
+.manager-work-open > .manager-work-state {
+  margin-block-start: 2px;
 }
 
 .manager-work-text {
@@ -15707,16 +15801,51 @@ html.phone .phone-team-block .employee-section-head h3 {
   font-size: 12px;
 }
 
+/* Only the phone has the button: on the computer a task is let go from its right-click menu. */
 .manager-work-stop {
   flex: none;
-  opacity: 0;
 }
 
-.manager-work-row:hover .manager-work-stop,
-.manager-work-row:has(:focus-visible) .manager-work-stop,
-.manager-work-stop.is-leaving,
-html.phone .manager-work-stop {
-  opacity: 1;
+.manager-work-row.is-leaving {
+  opacity: 0.5;
+  transition: opacity var(--quick) var(--ease);
+}
+
+/* How the task stands, in the icons and colours its request row uses. */
+.manager-work-state {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-faint);
+}
+
+.manager-work-state.said-working {
+  color: var(--accent);
+}
+
+.manager-work-state.said-asks {
+  color: var(--warning-text);
+}
+
+.manager-work-state.said-done {
+  color: var(--done-solid);
+}
+
+/* The checklist's ticked items of all, as the phone's rows count them. */
+.manager-work-checklist {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--text-dim);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+}
+
+/* A finished checklist drops the fill: the green on the grey would fall under 4.5:1 in the light theme. */
+.manager-work-checklist.met {
+  background: none;
+  color: var(--success-text);
 }
 
 .manager-work-error {
@@ -16811,6 +16940,20 @@ html.phone .live-view-picture {
 .browser-location-fields input, .browser-location-fields select { box-sizing: border-box; width: 100%; min-width: 0; min-height: 28px; padding: 5px 8px; color: var(--text); background: var(--field); border: 1px solid var(--border-strong); border-radius: var(--radius); font: inherit; font-size: 12px; }
 .browser-location-fields input::placeholder { color: var(--text-dim); }
 .browser-location-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.proxy-guide summary { width: fit-content; color: var(--text-faint); font-size: 12px; cursor: pointer; }
+.proxy-guide summary:hover { color: var(--text); }
+.proxy-guide[open] summary { margin-bottom: 8px; }
+.proxy-guide-body { display: grid; gap: 10px; padding: 12px; background: var(--bg-raised); border: 1px solid var(--border); border-radius: var(--radius); font-size: 12px; line-height: 1.5; animation: pop var(--settle) var(--ease) both; }
+.proxy-guide-body .views { justify-self: start; max-width: 100%; flex-wrap: wrap; }
+.proxy-guide-command { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 10px; background: var(--code-bg); border: 1px solid var(--border); border-radius: var(--radius); }
+.proxy-guide-command code { flex: 1; min-width: 0; font-family: var(--font-code); font-size: 11px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+.proxy-guide-command button { flex: none; }
+.proxy-guide-use { justify-self: start; }
+.proxy-guide-steps { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; counter-reset: proxy-step; }
+.proxy-guide-steps > li { position: relative; display: grid; gap: 6px; padding-inline-start: 28px; counter-increment: proxy-step; }
+.proxy-guide-steps > li::before { content: counter(proxy-step); position: absolute; inset-inline-start: 0; top: 0; display: grid; place-items: center; width: 18px; height: 18px; color: var(--accent); background: var(--accent-soft); border-radius: 50%; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.proxy-guide-step, .proxy-guide-steps label { font-weight: 500; }
+.proxy-guide-steps label input { font-weight: 400; }
 .browser-location-clear { justify-self: start; }
 .browser-location-map-group { display: grid; gap: 8px; }
 .browser-location-city { display: grid; gap: 4px; }
@@ -17102,6 +17245,8 @@ html.phone .phone-checklist-done { width: 100%; min-height: 50px; font-size: 17p
 .checklist-tick:disabled { cursor: default; opacity: .4; }
 .checklist-tick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .checklist-item.passed .checklist-title { color: var(--text-faint); }
+/* A closed task's items not reached: struck through, so they read as skipped where the badge has no room. */
+.checklist-item.skipped .checklist-title { color: var(--text-faint); text-decoration: line-through; }
 .checklist-item.current .checklist-handle { color: var(--accent); }
 .checklist-now { flex: none; padding: 1px 6px; color: var(--accent); font-size: 11px; font-weight: 600; }
 .checklist-approve { flex: none; padding: 2px 8px; color: var(--accent); font-size: 11px; font-weight: 600; background: var(--fill); border: 0; border-radius: var(--radius); }
@@ -17125,7 +17270,7 @@ html.phone .task-checklist-phone .checklist-tick { margin-left: 4px; }
 
 /* The checklist beside the conversation, desktop */
 .talk-main { display: flex; flex: 1; min-height: 0; }
-.talk-column { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.talk-column { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .talk-main > .task-checklist-panel,
 .talk-main > .panel-grip { flex: none; }
 .task-checklist-panel { display: flex; flex-direction: column; width: var(--panel, 380px); max-width: calc(100% - 360px); min-width: 280px; min-height: 0; border-left: 1px solid var(--border); background: var(--bg); }
@@ -17143,7 +17288,9 @@ html.phone .task-checklist-phone .checklist-tick { margin-left: 4px; }
 .panel-grip { position: relative; z-index: 2; flex: none; width: 6px; margin: 0 -3px; cursor: col-resize; -webkit-app-region: no-drag; }
 .panel-grip::after { position: absolute; top: 0; bottom: 0; left: 2px; width: 2px; content: ''; transition: background-color var(--quick) var(--ease); }
 .panel-grip:hover::after { background: var(--accent); transition-delay: 200ms; }
-.panel-grip.on::after { background: var(--accent); }
+.panel-grip.on::after,
+.panel-grip:focus-visible::after { background: var(--accent); }
+.panel-grip:focus-visible { outline: none; }
 .talk-main.sizing, .talk-main.sizing * { cursor: col-resize; user-select: none; }
 .phone-row-tag.asks { color: var(--warning-text); background: var(--warning-bg); font-weight: 600; }
 
@@ -17158,6 +17305,12 @@ html.phone .task-checklist-phone .checklist-tick { margin-left: 4px; }
 .phone-group.computers-add {
   margin-top: 28px;
 }
+
+/* A link in the phone drawer's Related: how the task stands, its title, and the kind of link under it. */
+.phone-related-row { display: flex; grid-column: 1 / -1; gap: 12px; align-items: center; min-inline-size: 0; }
+.phone-related-row .phone-related-state { display: inline-flex; flex-shrink: 0; align-items: center; }
+.phone-related-row .phone-row-text { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; }
+.phone-related-row .phone-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .computer-row {
   display: flex;
@@ -17259,13 +17412,10 @@ html input.phone-field.computer-code {
   display: none;
 }
 
-/* Settings, Phone: the switch as the assistants' rows are, then the code to scan beside the steps that use it, as macOS pairs a device. */
-.phone-pair-title {
-  margin: 18px 0 8px;
-  font-size: 13px;
-  font-weight: 600;
-}
-
+/* Settings, Devices: Secrets' header and rows; the code to scan opens at the top of the list, beside the steps that use it, as macOS pairs a device. */
+.devices-section .secret-error { margin-inline-start: 0; }
+.device-pair { border-block-end: 1px solid var(--border); background: var(--bg-sunken); animation: pop var(--settle) var(--ease) both; }
+.device-pair:last-child { border-block-end: 0; }
 .phone-pair-body {
   display: flex;
   gap: 18px;
@@ -17306,10 +17456,6 @@ html input.phone-field.computer-code {
 
 .phone-pair-foot > span {
   flex: 1;
-}
-
-.phone-settings .phone-error {
-  margin: 8px 0 0;
 }
 
 /* An item's details as grouped rows: on the phone also where it is moved and deleted, as Reminders does. */
@@ -17394,3 +17540,195 @@ html.phone .tag-swatch { width: 44px; height: 44px; }
 div.phone-task-cell > span:first-child { color: var(--text); margin-inline-start: 0; }
 .phone-task-cell .tags-choice span { margin-inline-start: 0; color: inherit; }
 .phone-task-cell .tags-choice .tag-name { display: block; }
+
+/* Over text selected in a conversation: New task with the words quoted, or Quote in the reply (docs/ux/selection-task.md). */
+.selection-bar {
+  position: fixed;
+  z-index: 70;
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  height: 30px;
+  padding: 3px;
+  pointer-events: none;
+  background: var(--menu);
+  border-radius: 9px;
+  box-shadow: var(--lift);
+  opacity: 0;
+  transform: translateY(4px) scale(0.98);
+  transition: opacity 0.12s var(--ease), transform 0.12s var(--ease);
+  backdrop-filter: blur(18px) saturate(1.6);
+}
+
+.selection-bar.below {
+  transform: translateY(-4px) scale(0.98);
+}
+
+.selection-bar.on {
+  pointer-events: auto;
+  opacity: 0.5;
+  transform: none;
+}
+
+/* Faint over the words until the pointer or keyboard comes to it, so reading the selection is not covered. */
+.selection-bar.on:hover,
+.selection-bar.on:focus-within {
+  opacity: 1;
+}
+
+.selection-bar button {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  border-radius: 6px;
+}
+
+.selection-bar button:hover {
+  background: var(--bg-hover);
+}
+
+.selection-bar button.selection-bar-icon {
+  justify-content: center;
+  width: 26px;
+  padding: 0;
+  color: var(--text-dim);
+}
+
+.selection-bar button.selection-bar-icon:hover {
+  color: var(--text);
+}
+
+.selection-bar button.selection-bar-task,
+.selection-bar button.selection-bar-task:hover {
+  color: var(--accent-text);
+  background: var(--accent);
+}
+
+.selection-bar button.selection-bar-task:hover {
+  filter: brightness(1.08);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .selection-bar {
+    transition: none;
+  }
+}
+
+/* Task numbers and tasks that start after others (docs/ux/task-references.md). */
+.task-number { flex-shrink: 0; padding: 0; font: inherit; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text-faint); background: none; border: 0; border-radius: 4px; cursor: pointer; }
+.task-number:hover { color: var(--text); }
+.task-number:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.task-number.copied { color: var(--success-text); }
+/* Under the title: the line's padding, the checkbox and the gap. */
+.request-link { padding: 0 14px 8px 38px; font-size: 12px; color: var(--text-faint); }
+html.phone .request-link { padding-left: 42px; }
+.request-row.alone .request-link { padding-left: 14px; }
+.switcher-number { flex-shrink: 0; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text-faint); }
+.board-card-after .more { flex-shrink: 0; }
+.board-card-after.lost { color: var(--warning-text); }
+/* The board search's own rows; a refused one is greyed and says why, a linked one is ticked at its end. */
+/* Held to the room the window has (`--room`, set by Floating) with the rows scrolling, rather than pushed over the window's head. */
+.menu.start-after-picker { display: flex; flex-direction: column; width: 440px; max-height: var(--room, none); }
+.start-after-rows { flex: 0 1 auto; min-height: 0; max-height: 360px; padding: 2px 0; overflow-y: auto; }
+.start-after-rows mark { font-weight: 600; color: var(--text); background: none; }
+.start-after-rows .where mark { color: inherit; }
+.start-after-rows .row { cursor: default; }
+.start-after-rows .row.refused { opacity: 0.55; }
+.start-after-rows .row .picked-mark { flex-shrink: 0; align-self: center; color: var(--accent); }
+.wait-note { display: flex; gap: 8px; align-items: center; padding: 0 4px 6px; font-size: 11px; color: var(--text-faint); }
+.wait-note span { flex: 1; min-width: 0; }
+.wait-note button { flex-shrink: 0; height: 22px; padding: 0 8px; font: inherit; font-size: 11px; color: var(--text); background: var(--bg-raised); border: 1px solid var(--border); border-radius: 5px; cursor: pointer; }
+.wait-note button:hover { background: var(--bg-hover); }
+.wait-note.lost { color: var(--warning-text); }
+html.phone .wait-note { font-size: 13px; }
+html.phone .wait-note button { height: 32px; padding: 0 12px; font-size: 13px; }
+.phone-row-number { flex-shrink: 0; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-faint); }
+.phone-row-from.lost { color: var(--warning-text); }
+.task-link { padding: 0; font: inherit; color: var(--accent); background: none; border: 0; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 2px; cursor: pointer; }
+
+/* The details panel's Links: a group per kind and way, a row per linked task with its remove button (docs/ux/task-references.md). */
+.task-links { padding: 14px 16px 12px; border-bottom: 1px solid var(--border); }
+.task-links h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+/* The kind's word stands over its rows, so a title gets the panel's whole width even when the panel is narrow. */
+.task-links-group { margin-bottom: 8px; }
+.task-links-word { display: block; margin: 0 0 2px; padding-left: 4px; font-size: 11px; line-height: 16px; color: var(--text-faint); }
+.task-links-rows { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.task-links-row { display: flex; gap: 4px; align-items: center; min-width: 0; border-radius: 5px; }
+.task-links-row:hover, .task-links-row.on { background: var(--bg-hover); }
+.task-links-open { display: flex; flex: 1; gap: 6px; align-items: center; min-width: 0; padding: 2px 4px; font-size: 12px; line-height: 20px; color: var(--text); text-align: start; border-radius: 5px; }
+button.task-links-open:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.task-links-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-links-row.lost .task-links-open { color: var(--warning-text); }
+.task-links-follow { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 20px; height: 20px; color: var(--text-faint); border-radius: 4px; opacity: 0.55; }
+.task-links-follow.on { color: var(--text); opacity: 1; }
+.task-links-follow:hover, .task-links-follow:focus-visible { color: var(--text); background: var(--bg-raised); opacity: 1; }
+.task-links-add { margin-top: 2px; }
+.task-links-failed { margin-top: 6px; font-size: 12px; color: var(--danger-text, var(--warning-text)); }
+.task-links-open .task-links-state { display: inline-flex; flex-shrink: 0; align-items: center; }
+.task-props { display: flex; flex-direction: column; gap: 2px; }
+.task-props h3 { margin-bottom: 6px; }
+/* One row per property, icon column aligned, as in Linear. */
+.task-props .task-prop, .task-props .employee-assignment, .task-props .employee-chip { display: flex; width: calc(100% + 16px); max-width: none; }
+.task-props .task-prop, .task-props .employee-chip { gap: 10px; align-items: center; height: 30px; margin-left: -8px; padding: 0 8px; color: var(--text); font-size: 13px; border-radius: 6px; }
+.task-props .employee-assignment { flex-direction: column; margin-left: -8px; }
+.task-props .employee-chip { width: 100%; margin-left: 0; }
+.task-props .task-prop > svg:first-child, .task-props .employee-avatar, .task-props .employee-chip-blank { flex: none; inline-size: 18px; block-size: 18px; }
+.task-props .task-prop > svg:first-child { padding: 1px; }
+.task-props .task-prop > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-props .task-prop > svg:last-child, .task-props .employee-chip > svg:last-child { margin-left: auto; color: var(--text-faint); opacity: 0; transition: opacity 120ms; }
+.task-props .task-prop:hover > svg:last-child, .task-props .employee-chip:hover > svg:last-child, .task-props .employee-chip.open > svg:last-child { opacity: 1; }
+.task-props .task-prop > svg:first-child { color: var(--text-dim); }
+.task-props .task-prop.marked.progress > svg:first-child { color: var(--unread); }
+.task-props .task-prop.marked.blocked > svg:first-child { color: var(--danger); }
+.task-props .task-prop.marked.done > svg:first-child { color: var(--success-text); }
+.task-props .task-prop.marked.blocked { color: var(--text); }
+.task-props .task-prop.marked.archived, .task-props .employee-chip.none { color: var(--text-dim); }
+.task-props .employee-chip small { font-size: 12px; }
+.task-props .employee-chip-blank { border: 0; color: var(--text-dim); }
+.task-props .employee-chip small { display: none; }
+/* The status menu: the state's icon in its colour, its name, a check on the current one. */
+.menu-item:has(> .label > .status-choice) > span:first-child { display: none; }
+.menu-item:has(> .label > .status-choice) { padding: 7px 10px; }
+.menu-item > .label:has(> .status-choice) { flex: 1; }
+.status-choice { display: flex; gap: 10px; align-items: center; width: 100%; min-width: 150px; }
+.status-choice > svg:first-child { flex: none; color: var(--text-dim); }
+.status-choice.progress > svg:first-child { color: var(--unread); }
+.status-choice.blocked > svg:first-child { color: var(--danger); }
+.status-choice.done > svg:first-child { color: var(--success-text); }
+.status-choice > svg:last-child:not(:first-child) { margin-left: auto; color: var(--text-dim); }
+/* Top bar breadcrumb: <project> > ID Name. */
+.head-crumb { display: inline-flex; flex: none; gap: 6px; align-items: center; font-size: 13px; }
+.head-crumb > svg { color: var(--text-faint); }
+html.phone .phone-cell-value .status-choice { min-width: 0; gap: 6px; }
+html.phone .phone-cell-value .employee-assignment { display: flex; justify-content: flex-end; }
+/* Links said in the conversation, under the checklist, the newest first: one dense line each, named by what it points to. */
+.task-links-list { border-top: 1px solid var(--border); border-bottom: 0; }
+.task-links-list h3 > span { margin-left: 3px; color: var(--text-faint); font-weight: 400; }
+.task-links-list ul { margin: 0 -6px; padding: 0; list-style: none; }
+.task-links-list li { position: relative; display: flex; align-items: center; border-radius: 4px; }
+.task-links-list li:hover { background: var(--bg-hover); }
+.conversation-link { display: flex; flex: 1; gap: 7px; align-items: center; min-width: 0; height: 24px; padding: 0 6px; color: var(--text); font-size: 12px; text-align: left; }
+.conversation-link > svg { flex: none; color: var(--text-dim); }
+.conversation-link > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conversation-link > small { flex: none; max-width: 40%; margin-left: auto; overflow: hidden; color: var(--text-faint); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.conversation-link-copy { display: none; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; margin-right: 1px; color: var(--text-dim); border-radius: 4px; }
+.conversation-link-copy:hover { color: var(--text); }
+.task-links-list li:hover .conversation-link-copy, .conversation-link-copy:focus-visible { display: flex; }
+.task-links-list li:hover .conversation-link > small { display: none; }
+.task-links-more { margin-top: 4px; padding: 2px 0; background: none; border: 0; color: var(--text-dim); font-size: 12px; }
+.task-links-more:hover { color: var(--text); }
+/* The details panel scrolls as one, Properties to Links, rather than each part in a box of its own. */
+.task-checklist-panel { overflow-y: auto; }
+.task-checklist-panel > * { flex-shrink: 0; }
+.task-checklist-panel .task-checklist-body { flex: none; overflow: visible; }
+/* A linked task's checklist count, pushed to the row's end; orange while an item waits for the person's approval. */
+.task-links-progress, .phone-related-progress { display: inline-flex; gap: 3px; align-items: center; flex-shrink: 0; margin-left: auto; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text-faint); white-space: nowrap; }
+.task-links-progress.asks, .phone-related-progress.asks { color: var(--warning-text); }
+.task-links-progress.met, .phone-related-progress.met { color: var(--success-text); }
+.phone-related-progress { font-size: 13px; }

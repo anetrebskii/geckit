@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 
 import { assistantsIn, modelName, shownProjects } from '../../../shared/api'
 import { isCodexProvider, llmProviderInfo, providerModel, selectableProviders } from '../../../shared/providers'
@@ -8,11 +7,12 @@ import { isRemote } from '../../../shared/hosts'
 import { cronOf, describeCron, nextRun, WEEKDAYS, whenOf } from '../../../shared/schedule'
 import type { When } from '../../../shared/schedule'
 import { defaultRecurrence, describeRecurrence, nextRecurrence, recurrenceError } from '../../../shared/recurrence'
-import { clockText, dateField, dayText, civilDay, kindOf, onceError, onceFrom } from '../../../shared/prompt-kinds'
+import { clockText, dateField, dayText, civilDay, kindOf, onceError, onceFrom, scheduledLead } from '../../../shared/prompt-kinds'
 import type { PromptKind } from '../../../shared/prompt-kinds'
 import { saveShortcut } from '../../../shared/shortcut-save'
 import { shortcutChecklist } from '../../../shared/checklists'
 import { ChecklistField } from './ChecklistField'
+import { draftKey, keepDraft, keptDraft } from './prompt-drafts'
 import { CustomRecurrence } from './CustomRecurrence'
 import { ShortcutDestinationFields, useShortcutDestination } from './ShortcutDestinations'
 import { Icon } from '../ui/Icon'
@@ -100,12 +100,17 @@ export function PromptEditor({
   readonly onDone: () => void
 }): React.JSX.Element {
   const kind = kindOf(given)
-  const [draft, setDraft] = useState<ShortcutDraft>(() => {
+  const [start] = useState<ShortcutDraft>(() => {
     const { goal: _goal, checklist: _checklist, startWindowMinutes: legacyWindow, ...rest } = given
     const checklist = shortcutChecklist(given)
     const varied = rest.vary ?? (legacyWindow !== undefined && legacyWindow > 0)
     return { ...rest, ...(kind === 'shortcut' ? {} : { vary: varied }), ...(checklist === undefined ? {} : { checklist }) }
   })
+  // A saved prompt, or a blank new one, picks up the draft left when it was last closed; a duplicate or Schedule again starts from what it was given.
+  const keyOfDraft = draftKey(given)
+  const resumes = given.id !== undefined || (given.name === '' && given.prompt === '')
+  const [kept, setKept] = useState(() => resumes ? keptDraft(keyOfDraft) : undefined)
+  const [draft, setDraft] = useState<ShortcutDraft>(() => kept?.draft ?? start)
   useEffect(() => {
     const id = given.id
     if (id === undefined || kind !== 'scheduled') return
@@ -136,7 +141,7 @@ export function PromptEditor({
   const modelsSaid = available && askedModels?.provider === provider && askedModels.root === draft.root ? askedModels.said : 'unasked'
   const catalog: readonly ClaudeModel[] | undefined = Array.isArray(modelsSaid) ? modelsSaid : undefined
   // Kept apart from the line itself, so a cron being typed that happens to spell "every day" stays a cron line.
-  const [repeats, setRepeats] = useState<Repeats>(() => given.recurrence !== undefined ? 'custom' : whenOf(given.cron ?? FIRST_CRON).kind)
+  const [repeats, setRepeats] = useState<Repeats>(() => draft.recurrence !== undefined ? 'custom' : whenOf(draft.cron ?? FIRST_CRON).kind)
   const [custom, setCustom] = useState(false)
   const repeatTrigger = useRef<HTMLDivElement>(null)
   const customOpener = useRef<HTMLElement | null>(null)
@@ -153,16 +158,29 @@ export function PromptEditor({
     if (draft.recurrence !== undefined) return nextRecurrence(draft.recurrence, now, zone)
     return draft.cron === undefined ? undefined : nextRun(draft.cron, now)
   }, [draft.recurrence, draft.cron, now, zone])
-  const [onceDate, setOnceDate] = useState(() => dateField(given.at ?? now, zone))
-  const [onceTime, setOnceTime] = useState(() => clockText(given.at ?? now, zone))
+  const startOnce = `${dateField(given.at ?? now, zone)} ${clockText(given.at ?? now, zone)}`
+  const [onceDate, setOnceDate] = useState(() => (kept?.once ?? startOnce).split(' ')[0] ?? '')
+  const [onceTime, setOnceTime] = useState(() => (kept?.once ?? startOnce).split(' ')[1] ?? '')
   const once = kind === 'scheduled' ? onceFrom(onceDate, onceTime, zone) : Number.NaN
   const unchangedOnce = given.id !== undefined && once === given.at
   const wrongOnce = kind === 'scheduled' && !unchangedOnce ? onceError(once, now) : undefined
   const change = (change: Partial<ShortcutDraft>): void => { setFailedDraft(undefined); setDraft({ ...draft, ...change }) }
-  const [start] = useState(draft)
-  const [startOnce] = useState(`${onceDate} ${onceTime}`)
-  const dirty = JSON.stringify(draft) !== JSON.stringify(start) || (kind === 'scheduled' && `${onceDate} ${onceTime}` !== startOnce)
-  const [leaving, setLeaving] = useState(false)
+  const [firstOnce] = useState(startOnce)
+  const dirty = JSON.stringify(draft) !== JSON.stringify(start) || (kind === 'scheduled' && `${onceDate} ${onceTime}` !== firstOnce)
+  // Every change is kept as it is typed, so leaving the editor any way (Back, Escape, another page, quitting) loses nothing.
+  useEffect(() => {
+    if (dirty) keepDraft(keyOfDraft, { draft, once: `${onceDate} ${onceTime}`, at: Date.now() })
+    else if (resumes) keepDraft(keyOfDraft, undefined)
+  }, [dirty, draft, onceDate, onceTime, keyOfDraft, resumes])
+  const discard = (): void => {
+    keepDraft(keyOfDraft, undefined)
+    setKept(undefined)
+    setFailedDraft(undefined)
+    setDraft(start)
+    setRepeats(start.recurrence !== undefined ? 'custom' : whenOf(start.cron ?? FIRST_CRON).kind)
+    setOnceDate(firstOnce.split(' ')[0] ?? '')
+    setOnceTime(firstOnce.split(' ')[1] ?? '')
+  }
   const closeCustom = (): void => { setCustom(false); (customOpener.current?.isConnected === true ? customOpener.current : repeatTrigger.current?.querySelector('button'))?.focus() }
 
   const models = [
@@ -188,17 +206,15 @@ export function PromptEditor({
     if (!ready) return
     setSaving(true)
     setFailedDraft(undefined)
-    void saveShortcut(window.geckit.shortcuts, chat.settings, { ...draft, mode: 'auto', ...(manager ? {} : { provider }), ...(manager || !isCodexProvider(provider) ? {} : { reasoning }), ...(kind === 'scheduled' ? { at: once, on: true } : {}), name, prompt: draft.prompt.trim() }).then(onDone).catch(() => setFailedDraft(draft)).finally(() => setSaving(false))
+    void saveShortcut(window.geckit.shortcuts, chat.settings, { ...draft, mode: 'auto', ...(manager ? {} : { provider }), ...(manager || !isCodexProvider(provider) ? {} : { reasoning }), ...(kind === 'scheduled' ? { at: once, on: true } : {}), name, prompt: draft.prompt.trim() }).then(() => { keepDraft(keyOfDraft, undefined); onDone() }).catch(() => setFailedDraft(draft)).finally(() => setSaving(false))
   }
 
   const leave = (): void => {
-    if (saving) return
-    if (dirty) setLeaving(true)
-    else onDone()
+    if (!saving) onDone()
   }
   const leaveNow = useRef(leave)
   const covered = useRef(false)
-  useEffect(() => { leaveNow.current = leave; covered.current = custom || leaving })
+  useEffect(() => { leaveNow.current = leave; covered.current = custom })
   useEffect(() => {
     const open = (): boolean => covered.current || document.querySelector('[role="menu"]') !== null
     const key = (event: KeyboardEvent): void => {
@@ -265,6 +281,7 @@ export function PromptEditor({
         <button type="button" className="shortcut-crumb" title={`Back to ${PAGE_NAME[kind]}`} onClick={leave}>{PAGE_NAME[kind]}</button>
         <span className="shortcut-crumb-sep" aria-hidden="true">/</span>
         <h2 className="shortcut-heading">{given.id === undefined ? NEW_LABEL[kind] : given.name.trim() || KIND_NAME[kind]}</h2>
+        {dirty ? <span className="shortcut-chip draft" title="Changes are kept as a draft until you save">Unsaved changes</span> : null}
       </header>
 
       <div className="shortcut-editor-body">
@@ -426,6 +443,10 @@ export function PromptEditor({
         </aside>
       </div>
 
+      {kept === undefined || !dirty ? null : <p className="shortcut-draft" role="status">
+        <span>{given.id === undefined ? `Unsaved draft, last changed ${scheduledLead(kept.at, now, zone)}.` : `Unsaved draft, last changed ${scheduledLead(kept.at, now, zone)}. Runs use the saved version until you save.`}</span>
+        <button type="button" onClick={discard}>Discard draft</button>
+      </p>}
       <p className="shortcut-summary">{summary}</p>
       {saveError ? <p className="shortcut-next wrong" role="alert">Couldn't save. Try again.</p> : null}
       <div className="dialog-actions">
@@ -435,6 +456,7 @@ export function PromptEditor({
             className="primary danger"
             onClick={() => {
               if (given.id !== undefined) window.geckit.shortcuts.remove(given.id)
+              keepDraft(keyOfDraft, undefined)
               onDone()
             }}
           >
@@ -447,8 +469,8 @@ export function PromptEditor({
         )}
         <span className="spacer" />
         <span className="together">
-          <button type="button" className="quiet" onClick={onDone}>
-            Cancel
+          <button type="button" className="quiet" title={dirty ? 'Throw away the changes and go back' : undefined} onClick={() => { if (dirty) keepDraft(keyOfDraft, undefined); onDone() }}>
+            {dirty ? 'Discard' : 'Cancel'}
           </button>
           <button type="button" className="primary" disabled={!ready} title={`Save (${MOD}+Enter)`} onClick={save}>
             {saving ? 'Saving...' : 'Save'}
@@ -461,55 +483,6 @@ export function PromptEditor({
         setRepeats('custom')
         closeCustom()
       }} /> : null}
-      {leaving ? <SaveChanges
-        name={name === '' ? `this new ${NEW_NOUN[kind]}` : `"${name}"`}
-        canSave={ready}
-        onSave={() => { setLeaving(false); save() }}
-        onDiscard={() => { setLeaving(false); onDone() }}
-        onKeep={() => setLeaving(false)}
-      /> : null}
     </div>
-  )
-}
-
-const NEW_NOUN: Record<PromptKind, string> = { repeating: 'repeating job', scheduled: 'scheduled prompt', shortcut: 'shortcut' }
-
-/** Asked when the editor is left by Escape, Back or the page button with changes not saved. */
-function SaveChanges({ name, canSave, onSave, onDiscard, onKeep }: { readonly name: string; readonly canSave: boolean; readonly onSave: () => void; readonly onDiscard: () => void; readonly onKeep: () => void }): React.JSX.Element {
-  const dialog = useRef<HTMLDivElement>(null)
-  const kept = useRef(onKeep)
-  useEffect(() => { kept.current = onKeep }, [onKeep])
-  useEffect(() => {
-    const opener = document.activeElement
-    const buttons = (): HTMLButtonElement[] => [...(dialog.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])]
-    buttons().at(-1)?.focus()
-    const key = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); kept.current(); return }
-      if (event.key !== 'Tab') return
-      const all = buttons()
-      const at = all.findIndex((one) => one === document.activeElement)
-      event.preventDefault()
-      all[(at + (event.shiftKey ? -1 : 1) + all.length) % all.length]?.focus()
-    }
-    window.addEventListener('keydown', key, true)
-    return () => { window.removeEventListener('keydown', key, true); if (opener instanceof HTMLElement && opener.isConnected) opener.focus() }
-  }, [])
-  const title = `Save changes to ${name}?`
-  return createPortal(
-    <div className="dialog-scrim prompt-leave" onMouseDown={onKeep}>
-      <div ref={dialog} className="dialog" role="alertdialog" aria-modal="true" aria-label={title} onMouseDown={(event) => event.stopPropagation()}>
-        <h2>{title}</h2>
-        <p>Your changes will be lost if you don't save them.</p>
-        <div className="dialog-actions">
-          <button type="button" className="quiet" onClick={onDiscard}>Don't Save</button>
-          <span className="spacer" />
-          <span className="together">
-            <button type="button" className="quiet" onClick={onKeep}>Cancel</button>
-            <button type="button" className="primary" disabled={!canSave} onClick={onSave}>Save</button>
-          </span>
-        </div>
-      </div>
-    </div>,
-    document.body,
   )
 }

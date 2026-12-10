@@ -354,6 +354,9 @@ describe('what Claude Code is told about GeckIt', () => {
       expect(commands).toContain('/bin/geckit.cmd start --conversations conversations.json')
       expect(commands).not.toContain("<<'EOF'")
       expect(commands).toContain('with the file holding')
+      // The link kinds start takes come from the table, so a new kind reaches the skill without editing it.
+      expect(commands).toContain('[--after T-140,T-141] <text>')
+      expect(commands).toContain('`after`: what must be Done before this conversation starts.')
     } finally {
       Object.defineProperty(process, 'platform', { value: was })
       await keepCodexGuide(false)

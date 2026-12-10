@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process'
 import type * as ChildProcess from 'node:child_process'
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { BROWSER_HOST, EXTENSION_ID, installBrowserBridge, removeBrowserBridge, setBrowserBridgeOn } from '../src/cli/browser'
+import { BROWSER_HOST, EXTENSION_ID, installBrowserBridge, removeBrowserBridge, setBrowserBridgeOn, updatingMarker } from '../src/cli/browser'
 import { BROWSER, BROWSER_SKILL, SECRETS, browserSkillFiles, secretsSkillFiles } from '../src/main/guide'
 
 vi.mock('node:child_process', async (load) => ({ ...await load<typeof ChildProcess>(), execFileSync: vi.fn() }))
@@ -28,7 +28,7 @@ describe('browser bridge install', () => {
       expect(registry).toHaveBeenNthCalledWith(1, expect.stringMatching(/reg\.exe$/), register, options)
       expect(JSON.parse(readFileSync(manifest, 'utf8'))).toEqual({ name: BROWSER_HOST, description: 'GeckIt Browser', path: host, type: 'stdio', allowed_origins: [`chrome-extension://${EXTENSION_ID}/`, 'chrome-extension://mjllmbfhnbeihgghghnbbkfcpahljnkp/'] })
       const launcher = readFileSync(host, 'utf8')
-      expect(launcher).toContain('setlocal DisableDelayedExpansion\r\nchcp 65001 >nul\r\nset "ELECTRON_RUN_AS_NODE=1"\r\n')
+      expect(launcher).toContain(`setlocal DisableDelayedExpansion\r\nchcp 65001 >nul\r\nif exist "${updatingMarker(root)}" exit /b 1\r\nset "ELECTRON_RUN_AS_NODE=1"\r\n`)
       expect(launcher).toContain('set "GECKIT_LLAMA_SERVER=C:\\Program Files\\GeckIt\\llama-server.exe"')
       expect(launcher).toContain(`"${executable.replaceAll('%', '%%')}" "${script.replaceAll('%', '%%')}" browser-host\r\n`)
 
@@ -38,7 +38,10 @@ describe('browser bridge install', () => {
       expect(existsSync(manifest)).toBe(false)
       expect(existsSync(extension)).toBe(true)
 
+      mkdirSync(join(root, '.geckit', 'browser'), { recursive: true })
+      writeFileSync(updatingMarker(root), '')
       installBrowserBridge(executable, script, 'win32', root)
+      expect(existsSync(updatingMarker(root))).toBe(false)
       expect(registry).toHaveBeenNthCalledWith(3, expect.stringMatching(/reg\.exe$/), register, options)
       expect(existsSync(host)).toBe(true)
       expect(existsSync(manifest)).toBe(true)

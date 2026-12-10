@@ -16,7 +16,7 @@ import type { SessionNotice, SessionsDeps } from '../src/main/sessions'
 import type { BackgroundTask, ChatSession, ClaudeAccount, SessionItem, SessionItems, SessionMode, SessionProvider } from '../src/shared/api'
 import { letsGo } from '../src/shared/api'
 import { providerChange } from '../src/main/provider-changes'
-import { VPN_IP_UNAVAILABLE_ERROR } from '../src/shared/vpn-ip'
+import { VPN_IP_UNAVAILABLE_ERROR, vpnIpMismatchError } from '../src/shared/vpn-ip'
 
 vi.mock('../src/main/sessions/account', () => ({
   claudeAccount: async (): Promise<ClaudeAccount> => ({ here: true, signedIn: true, plan: 'Max' }),
@@ -716,6 +716,28 @@ describe('holding a conversation', () => {
     built.sessions.dispose()
   })
 
+  it('keeps card links unavailable during a provider outage and reads them again after recovery', async () => {
+    const row = { id: 'plugin:other:saved', root: ROOT, title: 'Saved task', stands: '', at: 1_000, driven: false }
+    const found = [{ url: 'https://example.com/report', text: 'Report' }]
+    const failure = new Error('MCode control process exited.')
+    const links = vi.fn<LlmProvider['links']>()
+      .mockResolvedValueOnce(found)
+      .mockRejectedValueOnce(failure)
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValueOnce(found)
+      .mockResolvedValueOnce([])
+    const provider: LlmProvider = { ...llmProvider({}, 'claude'), id: 'plugin:other', family: 'plugin:other', name: 'Other AI', list: async () => [row], links }
+    const built = build({ plugins: [provider] })
+    await built.sessions.list([ROOT])
+
+    await expect(built.sessions.links(row.id, 'card')).resolves.toEqual(found)
+    await expect(built.sessions.links(row.id, 'card')).resolves.toBeNull()
+    await expect(built.sessions.links(row.id)).rejects.toBe(failure)
+    await expect(built.sessions.links(row.id, 'card')).resolves.toEqual(found)
+    await expect(built.sessions.links(row.id, 'card')).resolves.toEqual([])
+    built.sessions.dispose()
+  })
+
   it('retains Codex history on errors and removes it only after a successful empty list', async () => {
     const row = { id: 'codex:saved', root: ROOT, title: 'Saved task', stands: '', at: 1_000, driven: false }
     const list = vi.fn<NonNullable<SessionsDeps['codex']>['list']>().mockResolvedValueOnce([row]).mockRejectedValueOnce(new Error('Codex unavailable')).mockResolvedValue([])
@@ -1150,7 +1172,7 @@ describe('a task checklist', () => {
   const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5))
   const metNote = (condition: string): GoalRead => ({ ended: { kind: 'note', id: '', note: 'goal', text: `Goal met: ${condition}` }, met: true })
 
-  it('sets each item as the goal in turn, ticks it when met, and waits for the person on their item', async () => {
+  it('sets each item as the goal in turn, ticks it when met, and passes the person item once its turn ends', async () => {
     let read: GoalRead = {}
     const built = build({
       later: soon,
@@ -1172,21 +1194,14 @@ describe('a task checklist', () => {
     await settled()
     read = metNote('Tests pass')
     built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
-    await vi.waitFor(() => expect(built.fake.sent.at(-1)?.text).toMatch(/^Next on the checklist: Lint clean\. Work on it until it is ready for the person to review, then stop and say what is ready\. Do not ask them to approve it/))
+    await vi.waitFor(() => expect(built.fake.sent.at(-1)?.text).toMatch(/^Next on the checklist: Lint clean\. Work on it until it is ready, then stop and say what is ready\. Do not ask the person to approve it/))
     expect(built.fake.sent.some((one) => one.text.startsWith('/goal Lint clean'))).toBe(false)
     expect(of(built.rows, id)?.checklist?.items.map((one) => one.state)).toEqual(['passed', undefined, undefined])
 
     read = {}
     built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
-    await vi.waitFor(() => expect(of(built.rows, id)?.checklist?.items.map((one) => one.state)).toEqual(['passed', 'approval', undefined]))
-    expect(built.notes.at(-1)).toMatchObject({ session: id, body: 'Lint clean', asks: true, title: expect.stringContaining('Waiting for your approval') })
-    const sent = built.fake.sent.length
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(built.fake.sent.length).toBe(sent)
-
-    const checklist = of(built.rows, id)?.checklist
-    built.sessions.setChecklist(id, { ...checklist, items: (checklist?.items ?? []).map((one) => (one.id === 'b' ? { ...one, state: 'passed' as const } : one)) })
-    expect(built.notes.at(-1)).toMatchObject({ session: id, title: '', asks: false })
+    await vi.waitFor(() => expect(of(built.rows, id)?.checklist?.items.map((one) => one.state)).toEqual(['passed', 'passed', undefined]))
+    expect(built.notes.some((one) => one.title.includes('Waiting for your approval'))).toBe(false)
     await vi.waitFor(() => expect(built.fake.sent.at(-1)).toEqual({ text: '/goal Docs updated' }))
   })
 
@@ -1257,6 +1272,17 @@ describe('a task checklist', () => {
     await vi.waitFor(() => expect(built.fake.sent.at(-1)).toEqual({ text: '/goal Page loads' }))
   })
 
+  it('moves the card to Done only once every item is passed', async () => {
+    const built = build({ later: soon })
+    const id = await started(built)
+    built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
+    const items = [{ id: 'a', title: 'Page loads', check: 'none' }, { id: 'b', title: 'Tests pass', check: 'none' }] as const
+    built.sessions.setChecklist(id, { items: [{ ...items[0], state: 'passed' }, items[1]] })
+    expect(of(built.rows, id)?.status).toBeUndefined()
+    built.sessions.setChecklist(id, { items: items.map((one) => ({ ...one, state: 'passed' as const })) })
+    expect(of(built.rows, id)?.status).toBe('done')
+  })
+
   it('starts the latest edit of an idle Codex checklist immediately when requested', async () => {
     const id = 'codex:checklist-start-now'
     const objective = 'Development build is published'
@@ -1325,6 +1351,36 @@ describe('a task checklist', () => {
     } finally { built.sessions.dispose() }
   })
 
+  it.each(['done', 'archived'] as const)('sets no next goal while a task is %s, and starts it again back in progress', async (status) => {
+    const built = build({ later: soon })
+    try {
+      const id = await started(built)
+      built.sessions.setChecklist(id, { items: [{ id: 'a', title: 'Page loads', check: 'none' }] })
+      await settled()
+      built.sessions.mark(id, status)
+      built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
+      await settled()
+      expect(built.fake.sent.some((one) => one.text.startsWith('/goal'))).toBe(false)
+
+      built.sessions.mark(id, undefined)
+      await vi.waitFor(() => expect(built.fake.sent.at(-1)?.text).toBe('/goal Page loads'))
+    } finally { built.sessions.dispose() }
+  })
+
+  it.each(['done', 'archived'] as const)('clears the goal when a task is moved to %s, and keeps it there', async (status) => {
+    const built = build({ later: soon, disk: { list: async () => [], read: async () => undefined, has: async () => false, goal: async () => ({ goal: { condition: 'Page loads', checks: 0 } }) } })
+    try {
+      const id = await started(built)
+      built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
+      await built.sessions.send({ session: id, root: ROOT, mode: 'manual', text: '/goal Page loads' })
+      built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
+      await settled()
+      built.sessions.mark(id, status)
+      await vi.waitFor(() => expect(built.fake.sent.at(-1)?.text).toBe('/goal clear'))
+      expect(of(built.rows, id)?.status).toBe(status)
+    } finally { built.sessions.dispose() }
+  })
+
   it('uses the latest settled edit when the working turn finishes', async () => {
     const built = build({ later: soon })
     try {
@@ -1364,7 +1420,7 @@ describe('a task checklist', () => {
     expect(built.fake.sent.slice(before).filter((one) => one.text.startsWith('/goal'))).toHaveLength(1)
   })
 
-  it('takes a message to a task waiting for approval as more work on the item, which waits for approval again when that turn ends', async () => {
+  it('takes a message to a task waiting for approval as more work on the item, which passes when that turn ends', async () => {
     const built = build({ later: soon })
     const id = await started(built)
     built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
@@ -1380,19 +1436,18 @@ describe('a task checklist', () => {
     await settled()
     built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
     await settled()
-    await vi.waitFor(() => expect(of(built.rows, id)?.checklist?.items[1]?.state).toBe('approval'))
+    await vi.waitFor(() => expect(of(built.rows, id)?.checklist?.items[1]?.state).toBe('passed'))
     expect(built.fake.sent.slice(before).map((one) => one.text)).toEqual(['/compact', 'Split the table by person'])
-    expect(built.notes.at(-1)).toMatchObject({ session: id, asks: true, body: 'Report ready' })
   })
 
-  it('ends a goal left on a person item by an earlier version: the item waits for approval and the goal is cleared', async () => {
+  it('ends a goal left on a person item by an earlier version: the item passes and the goal is cleared', async () => {
     const built = build({ later: soon })
     const id = await started(built)
     built.sessions.setChecklist(id, { items: [{ id: 'a', title: 'Tests pass', check: 'none', state: 'passed' }, { id: 'b', title: 'Report ready', check: 'person' }] })
     const condition = 'Report ready - check: stop and ask the person to approve before going on'
     built.fake.hear({ signals: [{ kind: 'goal', goal: { condition, checks: 3 }, status: 'active' }] })
     built.fake.hear({ signals: [{ kind: 'ended', how: 'stopped' }] })
-    await vi.waitFor(() => expect(of(built.rows, id)?.checklist?.items[1]?.state).toBe('approval'))
+    await vi.waitFor(() => expect(of(built.rows, id)?.checklist?.items[1]?.state).toBe('passed'))
     await vi.waitFor(() => expect(built.fake.sent.at(-1)).toEqual({ text: '/goal clear' }))
   })
 
@@ -2128,7 +2183,7 @@ describe('the list', () => {
   })
 
   it('stops the process of a conversation it deletes', async () => {
-    const built = build({ disk: { list: async () => [], read: async () => undefined, has: async () => false } })
+    const built = build({ disk: { list: async () => [], read: async () => undefined, has: async () => true } })
     const id = await started(built)
     expect(await built.sessions.remove([id])).toEqual([])
     expect(built.fake.ended).toBe(1)
@@ -2159,12 +2214,18 @@ describe('the list', () => {
     expect(order).toEqual(['gone', 'deleted'])
   })
 
+  it('deletes a conversation whose provider kept no transcript, though it says nothing was deleted', async () => {
+    const built = build({ disk: { list: async () => [], read: async () => undefined, has: async () => false, delete: async () => false } })
+    const id = await started(built)
+    expect(await built.sessions.remove([id])).toEqual([id])
+  })
+
   it('deletes many at once and sends the list once', async () => {
     const built = build({
       disk: {
         list: async () => ['a', 'b', 'c'].map((id, at) => ({ id, title: id, stands: '', at, driven: false })),
         read: async () => undefined,
-        has: async () => false,
+        has: async () => true,
         delete: async (_root, id) => id !== 'b',
       },
     })
@@ -2181,7 +2242,7 @@ describe('the list', () => {
       if (failure === 'throw') throw new Error('Provider unavailable')
       return false
     })
-    const built = build({ notes, disk: { list: async () => [], read: async () => undefined, has: async () => false, delete: remove } })
+    const built = build({ notes, disk: { list: async () => [], read: async () => undefined, has: async () => true, delete: remove } })
     const id = await started(built)
     notes.set(id, { ...notes.all()[id], managerOwner: 'manager', managerUntracked: true })
     await built.sessions.send({ session: id, root: ROOT, mode: 'manual', text: 'Never send this' })
@@ -3780,6 +3841,30 @@ describe('public IP dispatch guard', () => {
     expect(built.fake.sent.at(-1)?.before?.join('\n')).toContain('changes')
   })
 
+  it('holds VPN-blocked conversations under one notice and puts them back in line with Start all', async () => {
+    let allowed = true
+    const waits: (() => void)[] = []
+    const built = build({ limit: () => 1, later: (run) => { waits.push(run); return () => undefined }, beforeSend: async () => { if (!allowed) throw new Error(VPN_IP_UNAVAILABLE_ERROR) } })
+    const id = await started(built)
+    await built.sessions.send({ session: id, root: ROOT, mode: 'manual', text: 'next' })
+    allowed = false
+    built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
+    built.sessions.carryOn(id)
+    await vi.waitFor(() => expect(of(built.rows, id)?.heldSend).toBe(true))
+    expect(built.notes.filter((one) => one.session === id && one.title.startsWith('Not sent'))).toEqual([])
+    expect(of(built.rows, id)?.vpnHeld).toBe(true)
+    await expect(built.sessions.retryVpn()).rejects.toThrow(VPN_IP_UNAVAILABLE_ERROR)
+    expect(of(built.rows, id)?.heldSend).toBe(true)
+    allowed = true
+    const sent = built.fake.sent.length
+    expect(await built.sessions.retryVpn()).toBe(1)
+    expect(of(built.rows, id)?.vpnHeld).toBeUndefined()
+    expect(of(built.rows, id)?.heldSend).toBeUndefined()
+    expect(built.fake.sent.length).toBe(sent)
+    waits.splice(0).forEach((run) => run())
+    await vi.waitFor(() => expect(built.fake.sent.at(-1)?.text).toBe('next'))
+  })
+
   it('returns an explained remote-control refusal and preserves retry', async () => {
     let allowed = true
     const built = build({ beforeSend: async () => { if (!allowed) throw new Error('Not sent: VPN required.') } })
@@ -4165,6 +4250,30 @@ describe('periodic active-session VPN protection', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => { vi.clearAllTimers(); vi.useRealTimers() })
 
+  it('keeps active work and its queue through a lookup outage, then stops on a verified mismatch', async () => {
+    let error: string | undefined
+    const built = build({
+      vpnMonitor: () => 'approved',
+      beforeSend: async () => { if (error !== undefined) throw new Error(error) },
+    })
+    const id = await started(built)
+    await built.sessions.send({ session: id, root: ROOT, mode: 'manual', text: 'follow-up' })
+
+    error = VPN_IP_UNAVAILABLE_ERROR
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(built.fake.stopped).toBe(0)
+    expect(of(built.rows, id)?.state).toBe('working')
+    expect(of(built.rows, id)?.heldSend).toBeUndefined()
+    expect(of(built.rows, id)?.queued?.map((one) => one.text)).toEqual(['follow-up'])
+
+    error = vpnIpMismatchError('8.8.8.8')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(built.fake.stopped).toBe(1)
+    expect(of(built.rows, id)?.heldSend).toBe(true)
+    expect(of(built.rows, id)?.queued?.map((one) => one.text)).toEqual(['follow-up'])
+    built.sessions.dispose()
+  })
+
   it('ignores replaced driver emissions after manual recovery', async () => {
     let policy: string | undefined = undefined
     let allowed = true
@@ -4261,6 +4370,9 @@ describe('periodic active-session VPN protection', () => {
       expect(of(built.rows, id)?.heldSend).toBe(true)
       expect(await built.sessions.items(id)).toContainEqual(expect.objectContaining({ text: 'Paused by VPN IP check. VPN mismatch' }))
     }
+    // Work that was stopped says so in its transcript, apart from the retry note; a conversation only queued does not.
+    expect(await built.sessions.items(first)).toContainEqual(expect.objectContaining({ note: 'stopped', text: 'Paused by VPN IP check: GeckIt stopped this conversation. Send a message to go on.' }))
+    expect((await built.sessions.items(waiting)).some((one) => one.id.startsWith('vpn-paused:'))).toBe(false)
     built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }, { kind: 'begun' }, { kind: 'asks', ask: 'late', wanted: { kind: 'write', paths: ['file.ts'] } }] })
     expect(of(built.rows, second)).toMatchObject({ state: 'failed', heldSend: true })
     allowed = true
@@ -4532,6 +4644,35 @@ it('reports direct native steering failure without retaining or replaying the co
 describe('discovered helper activity', () => {
   const id = 'plugin:claude-tmux:parent'
   const first: BackgroundTask = { id: 'child-a', kind: 'local_agent', what: 'Browser checks', started: 500, observedAt: 900, status: 'running', activity: 'browser', activityTool: 'mcp__claude-in-chrome__navigate' }
+  it('lists owned summaries before background discovery and keeps the previous tasks while refreshing', async () => {
+    const owned = { id, root: ROOT, title: 'Parent', stands: 'Answer ended', driven: false, at: 900 }
+    const external = { ...owned, id: 'plugin:claude-tmux:external' }
+    const notes = memoryNotes()
+    notes.set(id, { here: true })
+    const listBackgroundTasks = vi.fn<NonNullable<LlmProvider['listBackgroundTasks']>>()
+    let release = (): void => undefined
+    listBackgroundTasks.mockReturnValueOnce(new Promise((resolve) => { release = () => resolve([{ id, tasks: [first] }]) })).mockResolvedValue([{ id, tasks: [] }])
+    const provider: LlmProvider = {
+      ...llmProvider({}, 'claude'), id: 'plugin:claude-tmux', family: 'plugin:claude-tmux',
+      list: async (_roots, include) => [owned, external].filter((row) => include?.(row.id) ?? true),
+      listBackgroundTasks,
+    }
+    const built = build({ notes, plugins: [provider] })
+    try {
+      expect(await built.sessions.list([ROOT])).toMatchObject([{ id, state: 'idle' }])
+      expect(built.sessions.backgroundTasksPending(id)).toBe(true)
+      await vi.waitFor(() => expect(listBackgroundTasks).toHaveBeenCalledWith([owned]))
+      release()
+      await vi.waitFor(() => expect(of(built.rows, id)).toMatchObject({ state: 'working', tasks: [first] }))
+      expect((await built.sessions.list([ROOT]))[0]).toMatchObject({ state: 'working', tasks: [first] })
+      await expect(built.sessions.checkedBackgroundTasks(id)).resolves.toBeUndefined()
+      expect(built.sessions.backgroundTasksPending(id)).toBe(false)
+      expect(of(built.rows, id)?.state).toBe('idle')
+    } finally {
+      built.sessions.dispose()
+    }
+  })
+
   function discovered(tasks: readonly BackgroundTask[], now = 1000): Built {
     const provider: LlmProvider = { ...llmProvider({}, 'claude'), id: 'plugin:claude-tmux', family: 'plugin:claude-tmux', list: async () => [{ id, root: ROOT, title: 'Parent', stands: 'Answer ended', driven: false, at: 900, tasks }] }
     const notes = memoryNotes()

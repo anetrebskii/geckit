@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { pictureData, picturePath } from '../src/shared/pictures'
 vi.stubGlobal('window', {})
-const { Prose } = await import('../src/renderer/src/chat/Prose')
+const { Files, Prose } = await import('../src/renderer/src/chat/Prose')
 
 describe('links in answers', () => {
   it('keeps valid sign-in links and filters other GeckIt URLs', () => {
@@ -38,5 +38,16 @@ describe('pictures in answers', () => {
     expect(html).not.toContain('<script>')
     expect(html).not.toContain('href="javascript:')
     expect(html).not.toContain('<img')
+  })
+})
+
+describe('task numbers in answers', () => {
+  it('opens a task said as T-142 and leaves a number that is no task here, or one in code, as text', () => {
+    const value = { root: '/p', onFile: () => undefined, task: (number: number) => (number === 142 ? { id: 'a', title: 'Write tests' } : undefined), onTask: () => undefined }
+    const html = renderToStaticMarkup(createElement(Files.Provider, { value }, createElement(Prose, { text: 'After T-142, not T-9 or `T-142`.' })))
+    expect(html.match(/class="task-link"/g)).toHaveLength(1)
+    expect(html).toContain('title="Open T-142 Write tests"')
+    expect(html).toContain('T-9')
+    expect(html).toContain('<code>T-142</code>')
   })
 })

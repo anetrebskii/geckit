@@ -28,6 +28,8 @@ export interface PhoneCalls {
   readonly pushToken: (token: string) => void
   /** Sent to the background, or back: while away, what happens comes as a push. */
   readonly away: (on: boolean) => void
+  /** A conversation opened from a notification, held until Chat listens for it. */
+  readonly show?: (id: string) => void
 }
 
 export const phoneCalls = (): PhoneCalls | undefined => (window as { geckitPhone?: PhoneCalls }).geckitPhone

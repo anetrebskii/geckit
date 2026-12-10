@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -37,6 +38,18 @@ func listen(name string) (net.Listener, error) {
 }
 
 func harden() {
+	// VirtualLock uses the minimum working set minus system overhead. Leave
+	// room for packed redaction patterns and leases from concurrent commands.
+	const minimum = 4 << 20
+	process := windows.CurrentProcess()
+	var minSize, maxSize uintptr
+	var flags uint32
+	windows.GetProcessWorkingSetSizeEx(process, &minSize, &maxSize, &flags)
+	if minSize < minimum {
+		if err := windows.SetProcessWorkingSetSizeEx(process, minimum, max(maxSize, 2*minimum), 0); err != nil {
+			fmt.Fprintf(os.Stderr, "geckit-broker: could not raise the Windows working set: %v\n", err)
+		}
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return

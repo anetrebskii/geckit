@@ -2,6 +2,7 @@ import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } fro
 
 import type { ChatSession, SessionItem, SessionItems, Settings } from '../../../shared/api'
 import { columnOf } from '../../../shared/api'
+import { parentOf } from '../../../shared/task-links'
 import type { ManagerDecision, ManagerThread, ManagerView } from '../../../shared/manager'
 import { MANAGER_MAIN_THREAD } from '../../../shared/manager'
 import { llmProviderInfo } from '../../../shared/providers'
@@ -11,6 +12,8 @@ import { Icon } from '../ui/Icon'
 import { Menu } from '../ui/Menu'
 import type { Choice } from '../ui/Menu'
 import { Files } from './Prose'
+import { childSaid } from './Request'
+import { checklistDone, checklistProgress } from '../../../shared/checklists'
 import { Transcript } from './Transcript'
 import { ManagerHistory } from './ManagerHistory'
 import { ManagerComposer, NEW_CONVERSATION } from './ManagerComposer'
@@ -22,6 +25,8 @@ import { ago } from './time'
 
 interface InspectionRead extends Pick<SessionItems, 'id' | 'items'> { readonly attempt: number; readonly left: number }
 const EMPTY: readonly SessionItem[] = []
+const SIDE_WIDTH = 272
+const WORK_WIDTH = 300
 const noop = (): void => undefined
 
 function Decision({ decision, session, disabled }: { readonly decision: ManagerDecision; readonly session: string; readonly disabled: boolean }): React.JSX.Element {
@@ -117,13 +122,15 @@ export function threadOrder(threads: readonly ManagerThread[]): readonly Manager
   return threads.toSorted((a, b) => Number(b.state === 'asks') - Number(a.state === 'asks') || b.at - a.at)
 }
 
-export const threadName = (thread: ManagerThread): string => thread.id === MANAGER_MAIN_THREAD ? 'GeckIt' : thread.title
+export const threadName = (thread: ManagerThread): string => thread.id === MANAGER_MAIN_THREAD && thread.named !== true ? 'GeckIt' : thread.title
 export const threadFrom = (thread: ManagerThread): string => thread.id === MANAGER_MAIN_THREAD ? 'Manager chat' : thread.place === undefined ? 'GeckIt' : [thread.place, thread.from].filter((part) => part !== undefined && part !== '').join(' · ')
 
-export function Threads({ threads, picked, workers, onPick, onNew }: { readonly threads: readonly ManagerThread[]; readonly picked: string; readonly workers: ManagerView['workers']; readonly onPick: (id: string) => void; readonly onNew?: (() => void) | undefined }): React.JSX.Element {
+export function Threads({ threads, picked, workers, onPick, onNew, onMenu }: { readonly threads: readonly ManagerThread[]; readonly picked: string; readonly workers: ManagerView['workers']; readonly onPick: (id: string) => void; readonly onNew?: (() => void) | undefined; readonly onMenu?: ((thread: ManagerThread, at: DOMRect) => void) | undefined }): React.JSX.Element {
   return <nav className="manager-threads" aria-label="Manager threads">{onNew === undefined ? null : <button type="button" className="manager-thread manager-thread-new" onClick={onNew}><Icon name="compose" size={14} /><span className="manager-thread-text"><strong>New conversation</strong></span></button>}{threads.map((thread) => {
     const working = workers.filter((one) => one.state === 'working' && thread.owns.includes(one.id)).length
-    return <button key={thread.id} type="button" className="manager-thread" aria-current={thread.id === picked ? 'true' : undefined} onClick={() => onPick(thread.id)}>
+    return <button key={thread.id} type="button" className="manager-thread" aria-current={thread.id === picked ? 'true' : undefined} onClick={() => onPick(thread.id)}
+      onContextMenu={onMenu === undefined || thread.id === NEW_CONVERSATION ? undefined : (event) => { event.preventDefault(); onMenu(thread, new DOMRect(event.clientX, event.clientY, 0, 0)) }}
+      onKeyDown={onMenu === undefined || thread.id === NEW_CONVERSATION ? undefined : (event) => { if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') { event.preventDefault(); const at = event.currentTarget.getBoundingClientRect(); onMenu(thread, new DOMRect(at.left + 24, at.bottom, 0, 0)) } }}>
       <span className="manager-thread-text"><strong>{threadName(thread)}</strong><span>{threadFrom(thread)}</span></span>
       {thread.state === 'idle' ? null : <span className="manager-thread-dot" data-state={thread.state} aria-label={thread.state === 'asks' ? 'Needs your answer' : thread.state === 'failed' ? 'Stopped' : 'Working'} />}
       {working === 0 ? null : <span className="manager-thread-count" aria-label={`${String(working)} working`}>{working}</span>}
@@ -133,39 +140,141 @@ export function Threads({ threads, picked, workers, onPick, onNew }: { readonly 
 
 const workSays = (one: ChatSession): string => [one.status === 'blocked' ? 'Blocked' : columnOf(one.status).title, one.stands].filter((part) => part !== '').join(' · ')
 
-function Tasks({ thread, workers, connected, onOpen, inline = false }: { readonly thread: ManagerThread; readonly workers: ManagerView['workers']; readonly connected: boolean; readonly onOpen?: ((id: string) => void) | undefined; readonly inline?: boolean }): React.JSX.Element | null {
-  const [anchor, setAnchor] = useState<DOMRect>()
-  const [now, setNow] = useState(0)
+/** The tasks in the order shown: each one under the task that started it, where that task is in the list too. */
+export function workTree(owns: readonly ChatSession[]): readonly { readonly one: ChatSession; readonly depth: number }[] {
+  const ids = new Set(owns.map((one) => one.id))
+  const top = (one: ChatSession): boolean => { const parent = parentOf(one); return parent === undefined || !ids.has(parent) || parent === one.id }
+  const out: { one: ChatSession; depth: number }[] = []
+  const seen = new Set<string>()
+  const add = (one: ChatSession, depth: number): void => {
+    if (seen.has(one.id)) return
+    seen.add(one.id)
+    out.push({ one, depth })
+    for (const child of owns) if (child.id !== one.id && parentOf(child) === one.id) add(child, depth + 1)
+  }
+  for (const one of owns) if (top(one)) add(one, 0)
+  // A loop of parents has no top: show what is left flat.
+  for (const one of owns) add(one, 0)
+  return out
+}
+
+function WorkList({ thread, owns, connected, onOpen, onClose = noop }: { readonly thread: ManagerThread; readonly owns: readonly ChatSession[]; readonly connected: boolean; readonly onOpen?: ((id: string) => void) | undefined; readonly onClose?: () => void }): React.JSX.Element {
+  const [now] = useState(() => Date.now())
   const [leaving, setLeaving] = useState<string>()
   const [error, setError] = useState('')
-  const owns = workers.filter((one) => thread.owns.includes(one.id))
-  if (owns.length === 0) return null
-  const close = (): void => { setAnchor(undefined); setError('') }
+  const [menu, setMenu] = useState<{ readonly id: string; readonly at: DOMRect }>()
   const stop = (id: string): void => {
     setLeaving(id)
     setError('')
     const last = owns.length === 1
     void window.geckit.manager.unfollow(thread.id, id).then(() => { if (last) document.querySelector<HTMLElement>('.manager-toolbar [aria-label="Details"]')?.focus() }, (caught: Error) => setError(caught.message)).finally(() => setLeaving(undefined))
   }
+  const open = (id: string): void => { onClose(); onOpen?.(id) }
   return <>
-    <button type="button" className={inline ? 'phone-nav-started' : 'manager-tasks'} aria-haspopup="menu" aria-expanded={anchor !== undefined} onClick={(event) => { setNow(Date.now()); setAnchor(event.currentTarget.getBoundingClientRect()) }}>
-      {owns.some((one) => one.state === 'asks') ? <span className="manager-thread-dot" data-state="asks" aria-label="Needs your answer" /> : null}
-      {owns.length} {owns.length === 1 ? 'task' : 'tasks'}{inline ? null : <Icon name="down" size={10} />}
-    </button>
-    {anchor === undefined ? null : <Menu anchor={anchor} title="Tracked by this thread" autoFocus choices={[]} onPick={noop} onClose={close}>
-      {owns.map((one) => <div key={one.id} className="manager-work-row">
-        <button type="button" className="menu-item manager-work-open" disabled={onOpen === undefined} title={`${one.title}\n${workSays(one)}`} onClick={() => { close(); onOpen?.(one.id) }}>
-          <span className="manager-thread-dot" data-state={one.state === 'asks' ? 'asks' : one.state === 'failed' ? 'failed' : one.state === 'working' ? 'working' : 'idle'} aria-hidden="true" />
+    {workTree(owns).map(({ one, depth }) => {
+      const said = childSaid(one)
+      const list = one.checklist !== undefined && one.checklist.items.length > 0 ? one.checklist : undefined
+      const progress = list === undefined ? undefined : checklistProgress(list)
+      return <div key={one.id} className={`manager-work-row${leaving === one.id ? ' is-leaving' : ''}`} data-nested={depth === 0 ? undefined : 'true'} style={{ '--depth': depth } as React.CSSProperties}
+        // On the computer a tracked task is let go from its own menu, as a card on the board is acted on.
+        onContextMenu={ON_PHONE ? undefined : (event) => { event.preventDefault(); setMenu({ id: one.id, at: new DOMRect(event.clientX, event.clientY, 0, 0) }) }}>
+        <button type="button" className="menu-item manager-work-open" disabled={onOpen === undefined} title={`${one.title}\n${workSays(one)}`} onClick={() => open(one.id)}
+          onKeyDown={ON_PHONE ? undefined : (event) => { if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') { event.preventDefault(); const at = event.currentTarget.getBoundingClientRect(); setMenu({ id: one.id, at: new DOMRect(at.left + 24, at.bottom, 0, 0) }) } }}>
+          <span className={`manager-work-state ${said.tone}`} role="img" aria-label={said.words}><Icon name={said.icon} size={14} /></span>
           <span className="manager-work-text">
-            <span className="manager-work-line"><span className="manager-work-title">{one.title}</span><time className="manager-work-at" dateTime={new Date(one.at).toISOString()}>{ago(one.at, now)}</time></span>
-            <span className="manager-work-says">{workSays(one)}</span>
+            <span className="manager-work-line">
+              <span className="manager-work-title">{one.title}</span>
+              {list === undefined || progress === undefined ? null : <span className={`manager-work-checklist${checklistDone(list) ? ' met' : ''}`} title={list.items.map((item, at) => `${item.state === 'passed' ? '✓' : String(at + 1)} ${item.title}`).join('\n')} aria-label={`Checklist ${String(progress.passed)} of ${String(progress.all)}`}>{`${String(progress.passed)}/${String(progress.all)}`}</span>}
+              <time className="manager-work-at" dateTime={new Date(one.at).toISOString()}>{ago(one.at, now)}</time>
+            </span>
+            <span className="manager-work-says">{one.stands === '' ? workSays(one) : one.stands}</span>
           </span>
         </button>
-        <button type="button" className={`icon-button manager-work-stop${leaving === one.id ? ' is-leaving' : ''}`} aria-label={`Stop tracking ${one.title}`} title="Stop tracking" disabled={!connected || leaving !== undefined} onClick={() => stop(one.id)}><Icon name={leaving === one.id ? 'spinner' : 'unlink'} size={14} /></button>
-      </div>)}
-      {error === '' ? null : <p className="manager-work-error" role="alert">{error}</p>}
+        {ON_PHONE ? <button type="button" className="icon-button manager-work-stop" aria-label={`Stop tracking ${one.title}`} title="Stop tracking" disabled={!connected || leaving !== undefined} onClick={() => stop(one.id)}><Icon name={leaving === one.id ? 'spinner' : 'unlink'} size={14} /></button> : null}
+      </div>
+    })}
+    {error === '' ? null : <p className="manager-work-error" role="alert">{error}</p>}
+    {menu === undefined ? null : <Menu anchor={menu.at} choices={[{ value: 'open', label: 'Open', disabled: onOpen === undefined }, { value: 'stop', label: 'Stop tracking', icon: 'unlink', disabled: !connected || leaving !== undefined, divided: true }]} onPick={(value) => { const id = menu.id; setMenu(undefined); if (value === 'open') open(id); else stop(id) }} onClose={() => setMenu(undefined)} />}
+  </>
+}
+
+/** A side panel's width as last left, kept in this window as the checklist panel's is. */
+function useWidth(key: string, usual: number): readonly [number, (width: number, done: boolean) => void] {
+  const [width, setWidth] = useState(() => { try { return Number(localStorage.getItem(key)) || usual } catch { return usual } })
+  const set = useCallback((next: number, done: boolean): void => {
+    setWidth(next)
+    if (done) try { localStorage.setItem(key, String(next)) } catch { /* a window without storage just forgets */ }
+  }, [key])
+  return [width, set]
+}
+
+/** The line between a side panel and the chat: drag to resize, double-click for the usual width. The panel is the grip's neighbour on its side. */
+function Grip({ side, label, width, usual, onWidth }: { readonly side: 'start' | 'end'; readonly label: string; readonly width: number; readonly usual: number; readonly onWidth: (width: number, done: boolean) => void }): React.JSX.Element {
+  const [dragging, setDragging] = useState(false)
+  const fit = (next: number): number => Math.round(Math.min(Math.max(next, 200), 480))
+  const at = (grip: HTMLElement, x: number): number => {
+    const panel = (side === 'start' ? grip.previousElementSibling : grip.nextElementSibling)?.getBoundingClientRect()
+    if (panel === undefined) return usual
+    return fit(side === 'start' ? x - panel.left : panel.right - x)
+  }
+  // Arrows move the line itself, so Right widens a panel on the left and narrows one on the right.
+  const key = (event: React.KeyboardEvent): void => {
+    const step = event.key === 'ArrowRight' ? 16 : event.key === 'ArrowLeft' ? -16 : 0
+    if (step === 0) return
+    event.preventDefault()
+    onWidth(fit(width + (side === 'start' ? step : -step)), true)
+  }
+  return <div className={`panel-grip${dragging ? ' on' : ''}`} role="separator" aria-orientation="vertical" aria-label={label} aria-valuenow={width} aria-valuemin={200} aria-valuemax={480} tabIndex={0} title="Drag to resize, double-click for the usual width" onKeyDown={key}
+    onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); setDragging(true) }}
+    onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) onWidth(at(event.currentTarget, event.clientX), false) }}
+    onPointerUp={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) onWidth(at(event.currentTarget, event.clientX), true) }}
+    onLostPointerCapture={() => setDragging(false)}
+    onDoubleClick={() => onWidth(usual, true)} />
+}
+
+/** On the computer, the tasks the open thread tracks, in a panel on the right of its chat. */
+function WorkPanel({ thread, workers, connected, onOpen, width }: { readonly thread: ManagerThread; readonly workers: ManagerView['workers']; readonly connected: boolean; readonly onOpen?: ((id: string) => void) | undefined; readonly width: number }): React.JSX.Element | null {
+  const owns = workers.filter((one) => thread.owns.includes(one.id))
+  if (owns.length === 0) return null
+  return <aside className="manager-work" aria-label="Tasks tracked by this thread" style={{ inlineSize: width }}>
+    <div className="manager-work-head"><h3>Tasks</h3><span className="manager-work-count">{owns.length}</span></div>
+    <div className="manager-work-list"><WorkList key={thread.id} thread={thread} owns={owns} connected={connected} onOpen={onOpen} /></div>
+  </aside>
+}
+
+/** On the phone, the tasks the thread tracks, in a menu from its bar. */
+function Tasks({ thread, workers, connected, onOpen }: { readonly thread: ManagerThread; readonly workers: ManagerView['workers']; readonly connected: boolean; readonly onOpen?: ((id: string) => void) | undefined }): React.JSX.Element | null {
+  const [anchor, setAnchor] = useState<DOMRect>()
+  const owns = workers.filter((one) => thread.owns.includes(one.id))
+  if (owns.length === 0) return null
+  const close = (): void => setAnchor(undefined)
+  return <>
+    <button type="button" className="phone-nav-started" aria-haspopup="menu" aria-expanded={anchor !== undefined} onClick={(event) => setAnchor(event.currentTarget.getBoundingClientRect())}>
+      {owns.some((one) => one.state === 'asks') ? <span className="manager-thread-dot" data-state="asks" aria-label="Needs your answer" /> : null}
+      {owns.length} {owns.length === 1 ? 'task' : 'tasks'}
+    </button>
+    {anchor === undefined ? null : <Menu anchor={anchor} title="Tracked by this thread" autoFocus choices={[]} onPick={noop} onClose={close}>
+      <WorkList thread={thread} owns={owns} connected={connected} onOpen={onOpen} onClose={close} />
     </Menu>}
   </>
+}
+
+/** The open thread's name in its toolbar; pressed, it is edited in place: Enter or leaving keeps it, Escape puts it back. */
+function ThreadTitle({ thread, editing, disabled, onEdit, onRename }: { readonly thread: ManagerThread; readonly editing: boolean; readonly disabled: boolean; readonly onEdit: (editing: boolean) => void; readonly onRename: (name: string) => void }): React.JSX.Element {
+  const name = threadName(thread)
+  // Enter or Escape has settled the edit, so the blur that follows as the field goes keeps nothing.
+  const settled = useRef(false)
+  if (!editing) return <h3 title={name} className={disabled ? undefined : 'renamable'}>{disabled ? name : <button type="button" className="manager-title-button" title="Rename" aria-label={`${name}, rename`} onClick={() => onEdit(true)}>{name}</button>}</h3>
+  const done = (field: HTMLInputElement, keep: boolean): void => {
+    if (settled.current) return
+    settled.current = true
+    onEdit(false)
+    const next = field.value.replace(/\s+/g, ' ').trim()
+    if (keep && next !== '' && next !== name) onRename(next)
+  }
+  return <input className="manager-title-edit" aria-label="Conversation name" defaultValue={name} maxLength={120} autoFocus onFocus={(event) => { settled.current = false; event.currentTarget.select() }}
+    onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); done(event.currentTarget, true) } else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); done(event.currentTarget, false) } }}
+    onBlur={(event) => done(event.currentTarget, true)} />
 }
 
 function Details({ rows, actions = [], onAction = noop }: { readonly rows: readonly (readonly [string, string])[]; readonly actions?: readonly Choice[]; readonly onAction?: (value: string) => void }): React.JSX.Element {
@@ -179,8 +288,10 @@ function Details({ rows, actions = [], onAction = noop }: { readonly rows: reado
   </>
 }
 
-export function ManagerChat({ view: all, settings, connected = true, onSettings, onOpen, onBack, head, tail, initial = MANAGER_MAIN_THREAD }: { readonly initial?: string; readonly onBack?: (() => void) | undefined; readonly view: ManagerView; readonly settings: Settings; readonly connected?: boolean; readonly onSettings?: (() => void) | undefined; readonly onOpen?: ((id: string) => void) | undefined; readonly head?: React.ReactNode; readonly tail?: React.ReactNode }): React.JSX.Element {
+export function ManagerChat({ view: all, settings, connected = true, onSettings, onOpen, onBack, head, tail, initial = MANAGER_MAIN_THREAD, renameFirst = false }: { readonly initial?: string; readonly renameFirst?: boolean; readonly onBack?: (() => void) | undefined; readonly view: ManagerView; readonly settings: Settings; readonly connected?: boolean; readonly onSettings?: (() => void) | undefined; readonly onOpen?: ((id: string) => void) | undefined; readonly head?: React.ReactNode; readonly tail?: React.ReactNode }): React.JSX.Element {
   const [chosen, setChosen] = useState(initial)
+  const [sideWidth, setSideWidth] = useWidth('managerThreadsWidth', SIDE_WIDTH)
+  const [workWidth, setWorkWidth] = useWidth('managerTasksWidth', WORK_WIDTH)
   const [draftModel, setDraftModel] = useState<string>()
   const [made, setMade] = useState<string>()
   // A new conversation is opened once its first message made it on the computer.
@@ -216,6 +327,9 @@ export function ManagerChat({ view: all, settings, connected = true, onSettings,
     setError('')
     void window.geckit.manager.setModel(thread.id, model).catch((caught: Error) => setError(caught.message))
   }
+  const [renaming, setRenaming] = useState<string | undefined>(renameFirst ? initial : undefined)
+  const [threadMenu, setThreadMenu] = useState<{ readonly thread: ManagerThread; readonly at: DOMRect }>()
+  const rename = (id: string, name: string): void => { setError(''); void window.geckit.manager.rename(id, name).catch((caught: Error) => setError(caught.message)) }
   const [error, setError] = useState('')
   const [history, setHistory] = useState<{ readonly id: string; readonly ready: boolean }>()
   const historyRead = useCallback((id: string, ready: boolean): void => setHistory({ id, ready }), [])
@@ -234,7 +348,8 @@ export function ManagerChat({ view: all, settings, connected = true, onSettings,
   const clear = (): void => setClearAsked((count) => count + 1)
   const spend = drafting ? undefined : view.session?.spend
   const spendRows: (readonly [string, string])[] = spend?.used === undefined ? [] : [['Context', spend.window === undefined ? `${tokens(spend.used)} tokens` : `${tokens(spend.used)} / ${tokens(spend.window)}`], ...(spend.cost === undefined ? [] : [[spend.costKind === 'billed' ? 'Billed cost' : 'API equivalent', money(spend.cost, spend.currency)] as const])]
-  const phoneActions: readonly Choice[] = drafting || view.session === undefined ? [] : [{ value: 'compact', label: 'Compact', says: cant ?? 'Summarise it so far to free up its context', disabled: cant !== undefined }, { value: 'clear', label: 'Clear', says: 'Remove its messages and context', danger: true, disabled: !connected || view.appChat !== true }]
+  const naming: readonly Choice[] = drafting || thread === undefined ? [] : [{ value: 'rename', label: 'Rename', disabled: !connected }, ...(thread.named === true ? [{ value: 'original', label: 'Use original name', disabled: !connected }] : [])]
+  const phoneActions: readonly Choice[] = [...naming, ...(drafting || view.session === undefined ? [] : [{ value: 'compact', label: 'Compact', says: cant ?? 'Summarise it so far to free up its context', disabled: cant !== undefined }, { value: 'clear', label: 'Clear', says: 'Remove its messages and context', danger: true, disabled: !connected || view.appChat !== true }])]
   const details: (readonly [string, string])[] = [['Assistant', assistantName], ['Model', thread === undefined ? view.session?.model ?? 'Default' : thread.model === '' ? 'Default' : thread.model], ['Managed workers', String(all.workers.length)], ...Object.entries(thread?.labels ?? {})]
   const notices = [
     !view.config.enabled ? <p key="off">{ON_PHONE && view.session === undefined ? 'Set up Manager on your computer, then chat here.' : 'Manager disabled. History is kept.'}</p> : view.state === 'paused' ? <p key="paused">Manager paused</p> : view.state === 'blocked' ? <p key="blocked">Manager unavailable</p> : null,
@@ -246,8 +361,8 @@ export function ManagerChat({ view: all, settings, connected = true, onSettings,
   const setUp = !view.config.enabled && onSettings !== undefined
   const toolbar = <div className="manager-toolbar">
     {thread === undefined || threads.length === 0 ? head : <div className="manager-toolbar-title">
-      <h3 title={threadName(thread)}>{threadName(thread)}</h3>
-      <p><span>{threadFrom(thread)}</span><Tasks thread={thread} workers={all.workers} connected={connected} onOpen={onOpen} /></p>
+      <ThreadTitle key={thread.id} thread={thread} editing={renaming === thread.id} disabled={drafting || !connected} onEdit={(on) => setRenaming(on ? thread.id : undefined)} onRename={(name) => rename(thread.id, name)} />
+      <p><span>{threadFrom(thread)}</span></p>
     </div>}
     <div className="manager-toolbar-actions">
       {!channel || thread.link === undefined ? null : <button type="button" className="icon-button" aria-label={`Open in ${thread.place ?? 'channel'}`} title={`Open in ${thread.place ?? 'channel'}`} onClick={() => { if (thread.link !== undefined) window.geckit.chat.openLink(thread.link) }}><Icon name="external" /></button>}
@@ -260,14 +375,14 @@ export function ManagerChat({ view: all, settings, connected = true, onSettings,
   const phoneBar = thread === undefined || onBack === undefined ? undefined : <div className="phone-nav manager-phone-nav">
     <button type="button" className="phone-back" onClick={onBack}><Icon name="left" size={22} />Back</button>
     <div className="phone-nav-title">
-      <b>{drafting ? 'New conversation' : threadName(thread)}</b>
+      {!drafting && renaming === thread.id ? <ThreadTitle key={thread.id} thread={thread} editing disabled={false} onEdit={(on) => setRenaming(on ? thread.id : undefined)} onRename={(name) => rename(thread.id, name)} /> : <b>{drafting ? 'New conversation' : threadName(thread)}</b>}
       {drafting ? null : <span>
         {!channel || thread.link === undefined ? threadFrom(thread) : <button type="button" className="phone-nav-started" aria-label={`Open in ${thread.place ?? 'channel'}`} onClick={() => { if (thread.link !== undefined) window.geckit.chat.openLink(thread.link) }}>{threadFrom(thread)}</button>}
-        {!all.workers.some((one) => thread.owns.includes(one.id)) ? null : <>{' · '}<Tasks thread={thread} workers={all.workers} connected={connected} onOpen={onOpen} inline /></>}
+        {!all.workers.some((one) => thread.owns.includes(one.id)) ? null : <>{' · '}<Tasks thread={thread} workers={all.workers} connected={connected} onOpen={onOpen} /></>}
       </span>}
     </div>
     <span className="phone-nav-end manager-toolbar-actions">
-      <Details rows={[...details.slice(0, 2), ...spendRows, ...details.slice(2)]} actions={phoneActions} onAction={(action) => { if (action === 'compact') setAskCompact(true); else if (action === 'clear') clear() }} />
+      <Details rows={[...details.slice(0, 2), ...spendRows, ...details.slice(2)]} actions={phoneActions} onAction={(action) => { if (action === 'rename') setRenaming(thread.id); else if (action === 'original') rename(thread.id, ''); else if (action === 'compact') setAskCompact(true); else if (action === 'clear') clear() }} />
       {drafting ? null : <ManagerHistory view={view} thread={thread} connected={connected} clearAsked={clearAsked} onDeleted={() => setPicked(MANAGER_MAIN_THREAD)} />}
     </span>
   </div>
@@ -283,6 +398,9 @@ export function ManagerChat({ view: all, settings, connected = true, onSettings,
     {ON_PHONE || drafting ? null : <ManagerStatus view={view} cant={cant} onCompact={compact} onClear={clear} />}
     {!askCompact ? null : <Menu anchor={new DOMRect()} title="Compact this thread?" note={COMPACT_ASK} choices={[{ value: 'compact', label: 'Compact' }]} onPick={compact} onClose={() => setAskCompact(false)} />}
   </div>
-  if (threads.length === 0 || ON_PHONE) return chat
-  return <div className="manager-chat-threads"><div className="manager-side">{head === undefined ? null : <div className="manager-side-head">{head}</div>}<Threads threads={threads} picked={thread?.id ?? MANAGER_MAIN_THREAD} workers={all.workers} onPick={setPicked} onNew={all.config.enabled && connected ? start : undefined} /></div>{chat}</div>
+  if (ON_PHONE) return chat
+  const menu = threadMenu === undefined ? null : <Menu anchor={threadMenu.at} choices={[{ value: 'rename', label: 'Rename' }, ...(threadMenu.thread.named === true ? [{ value: 'original', label: 'Use original name' }] : [])]} onPick={(value) => { const one = threadMenu.thread; setThreadMenu(undefined); if (value === 'original') rename(one.id, ''); else { setPicked(one.id); setRenaming(one.id) } }} onClose={() => setThreadMenu(undefined)} />
+  const work = thread === undefined || !all.workers.some((one) => thread.owns.includes(one.id)) ? null : <><Grip side="end" label="Resize tasks" width={workWidth} usual={WORK_WIDTH} onWidth={setWorkWidth} /><WorkPanel thread={thread} workers={all.workers} connected={connected} onOpen={onOpen} width={workWidth} /></>
+  if (threads.length === 0) return work === null ? chat : <div className="manager-chat-threads">{chat}{work}</div>
+  return <div className="manager-chat-threads"><div className="manager-side" style={{ inlineSize: sideWidth }}>{head === undefined ? null : <div className="manager-side-head">{head}</div>}<Threads threads={threads} picked={thread?.id ?? MANAGER_MAIN_THREAD} workers={all.workers} onPick={setPicked} onNew={all.config.enabled && connected ? start : undefined} onMenu={connected ? (one, at) => setThreadMenu({ thread: one, at }) : undefined} /></div><Grip side="start" label="Resize threads" width={sideWidth} usual={SIDE_WIDTH} onWidth={setSideWidth} />{chat}{work}{menu}</div>
 }

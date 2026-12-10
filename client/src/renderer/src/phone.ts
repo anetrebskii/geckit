@@ -358,6 +358,7 @@ export function installGeckit(first: Link | undefined, boot: Boot, mac: string):
       pause: () => call('manager.pause'),
       stop: () => Promise.reject(new Error('Pair this phone again.')),
       setModel: () => Promise.reject(new Error('Pair this phone again.')),
+      rename: () => Promise.reject(new Error('Pair this phone again.')),
       resume: () => call('manager.resume'),
       retry: () => call('manager.retry'),
       history: (request) => call('manager.history', request),
@@ -435,6 +436,7 @@ export function installGeckit(first: Link | undefined, boot: Boot, mac: string):
       deleteTest: (name) => call('browser.deleteTest', name),
       updateTest: (name, next, note) => call('browser.updateTest', name, next, note),
       locationSettings: (name, location) => call('browser.locationSettings', name, location),
+      proxySettings: () => Promise.reject(new Error('Set a proxy in GeckIt on the computer.')),
       account: (name, note) => call('browser.account', name, note),
       viewStart: (name, url, token) => call('browser.viewStart', name, url, token),
       viewFrame: (name) => call('browser.viewFrame', name),
@@ -491,6 +493,7 @@ export function installGeckit(first: Link | undefined, boot: Boot, mac: string):
         return call('chat.send', message)
       },
       retry: (id) => call('chat.retry', id),
+      retryVpn: () => call('chat.retryVpn'),
       shell: (command) => call('chat.shell', command),
       stopShell: (id, item) => send('chat.stopShell', id, item),
       typeShell: (id, item, text) => send('chat.typeShell', id, item, text),
@@ -514,6 +517,7 @@ export function installGeckit(first: Link | undefined, boot: Boot, mac: string):
       transport: (id, transport) => send('chat.transport', id, transport),
       assignEmployee: (id, employeeId) => call('chat.assignEmployee', id, employeeId),
       tag: (ids, change) => call('chat.tag', ids, change),
+      link: (id, kind, to) => call('chat.link', id, kind, to),
       editTag: (id, change) => call('tags.edit', id, change),
       deleteTag: (id) => call('tags.delete', id),
       rename: (id, title) => send('chat.rename', id, title),
@@ -521,6 +525,7 @@ export function installGeckit(first: Link | undefined, boot: Boot, mac: string):
       mark: (id, status) => send('chat.mark', id, status),
       hide: (id) => send('chat.hide', id),
       keep: (id, stays) => send('chat.keep', id, stays),
+      followParent: (id, on) => send('chat.followParent', id, on),
       remove: (ids) => call('chat.remove', ids),
       watching: (id) => {
         watched = id
@@ -657,7 +662,7 @@ export function installGeckit(first: Link | undefined, boot: Boot, mac: string):
     },
     panel: { onText: never },
     gecko: { state: () => Promise.resolve({ pose: 'asleep', count: 0 }), onState: never, onHop: never, onCursor: never, onRing: never, onCamera: never, onListen: never, press: nothing, drop: nothing, menu: nothing, move: nothing, moved: nothing, resize: nothing, onRingShow: never, ringShown: nothing, onRingHide: never, aim: nothing, act: nothing, close: nothing },
-    phone: { state: () => Promise.resolve({ count: 0 }), onState: never, newCode: nothing },
+    phone: { state: () => Promise.resolve({ count: 0 }), onState: never, newCode: nothing, hideCode: nothing, remove: nothing },
     peer: {
       pairing: () => Promise.resolve(undefined),
       call: () => Promise.resolve(undefined),

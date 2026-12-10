@@ -8,6 +8,7 @@ import { corePlatform, dataDirectory } from '../core/platform'
 import { forwardSlashes } from '../cli/endpoint'
 import { browserBridgeOn, installBrowserBridge, removeBrowserBridge, setBrowserBridgeOn } from '../cli/browser'
 import { serveTestLaunches } from '../cli/testing'
+import { proxyLogin } from '../core/secrets'
 import { startCamoufoxPreparation, stopCamoufoxPreparation } from '../cli/camoufox'
 import { knownComputers } from '../cli/computer'
 import { fetchFindModel, findModelServer } from '../cli/find-model'
@@ -15,6 +16,7 @@ import type { Employee } from '../shared/employees'
 import type { Settings } from '../shared/api'
 import type { BrowserBridge } from './sessions/provider'
 import { fill, PROMPTS, SKILL_TEMPLATES } from '../prompts/prompts'
+import { LINK_USAGE, START_LINKS_SAID } from '../shared/task-links'
 import { speechModelPath, whisperCli } from './whisper'
 
 /**
@@ -56,7 +58,7 @@ export function keepBrowserBridge(on: boolean): void {
     if (!on) { stopLaunches?.(); stopLaunches = undefined; void stopCamoufoxPreparation(); removeBrowserBridge(); return }
     const launcher = corePlatform().launcher?.()
     if (launcher !== undefined) installBrowserBridge(launcher.executable, launcher.script)
-    if (launcher !== undefined && stopLaunches === undefined) stopLaunches = serveTestLaunches(launcher.executable, launcher.script)
+    if (launcher !== undefined && stopLaunches === undefined) stopLaunches = serveTestLaunches(launcher.executable, launcher.script, undefined, undefined, proxyLogin)
     if (launcher !== undefined) startCamoufoxPreparation(launcher.executable, launcher.script)
     if (findModelServer()) void fetchFindModel()
   } catch { /* the bridge is worth having when it can be written and nothing when it cannot */ }
@@ -145,9 +147,11 @@ export function skillFiles(command: string, sourceName: string, name: string): R
     paired: knownComputers().length === 0 ? 'None is paired now.' : `Paired now: ${knownComputers().map((one) => one.name).join(', ')}.`,
     send: SEND(said, process.platform === 'win32' && !claude ? 'file' : 'heredoc'),
     otherComputers: OTHER_COMPUTERS(said), exactForm: claude ? `${PROMPTS.guide.exactForm} ` : '',
+    startLinkFlags: LINK_USAGE, startLinks: START_LINKS_SAID,
     secrets: `the \`${skillSaid(SECRETS_SKILL_NAME, claude)}\` skill`,
     employeeReviewSkill: skillSaid('review-employee-work', claude), employeeReviewPath: skillPath('review-employee-work', claude),
     profilesSkill: skillSaid('configure-browser-profile', claude), profilesPath: skillPath('configure-browser-profile', claude),
+    proxySkill: skillSaid('configure-browser-proxy', claude), proxyPath: skillPath('configure-browser-proxy', claude),
     lifecycleSkill: skillSaid('manage-worker-lifecycle', claude), lifecyclePath: skillPath('manage-worker-lifecycle', claude),
     scheduleSkill: skillSaid('schedule-tasks', claude), schedulePath: skillPath('schedule-tasks', claude),
     checklistsSkill: skillSaid('define-checklists', claude), checklistsPath: skillPath('define-checklists', claude),
@@ -310,6 +314,7 @@ const COMMAND = (path: string, claude = true): string => {
     remoteGeckitSkill: skillSaid('configure-remote-geckit', claude), remoteGeckitPath: skillPath('configure-remote-geckit', claude),
     slackSkill: skillSaid('configure-slack', claude), slackPath: skillPath('configure-slack', claude),
     profilesSkill: skillSaid('configure-browser-profile', claude), profilesPath: skillPath('configure-browser-profile', claude),
+    proxySkill: skillSaid('configure-browser-proxy', claude), proxyPath: skillPath('configure-browser-proxy', claude),
     lifecycleSkill: skillSaid('manage-worker-lifecycle', claude), lifecyclePath: skillPath('manage-worker-lifecycle', claude),
     progressSkill: skillSaid('review-progress-tasks', claude), progressPath: skillPath('review-progress-tasks', claude),
     scheduleSkill: skillSaid('schedule-tasks', claude), schedulePath: skillPath('schedule-tasks', claude),

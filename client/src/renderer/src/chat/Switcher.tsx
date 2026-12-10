@@ -5,7 +5,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 
 import type { ChatFound, ChatSession, TaskTag } from '../../../shared/api'
-import { SESSION_STATUSES, homeOf } from '../../../shared/api'
+import { SESSION_STATUSES, homeOf, numberAsked, taskNumber } from '../../../shared/api'
 import { Icon } from '../ui/Icon'
 import { projectColor } from '../../../shared/project-color'
 import { homePath, projectLabel, rootLabel, tint } from './project'
@@ -39,7 +39,7 @@ export interface Seek {
 const WAIT = 150
 const MOST = 50
 
-const used = (session: ChatSession): number => Math.max(session.seen ?? 0, session.at)
+export const used = (session: ChatSession): number => Math.max(session.seen ?? 0, session.at)
 
 /** Whether the words are all in its name, folder, last line or the names of its tags; a word starting with # is looked for in the tags alone. */
 export const named = (session: Pick<ChatSession, 'title' | 'root' | 'project' | 'stands'>, words: readonly string[], tags = ''): boolean => {
@@ -53,7 +53,7 @@ export const named = (session: Pick<ChatSession, 'title' | 'root' | 'project' | 
 export const seeks = (row: Row, words: readonly string[]): boolean => row.hit !== undefined && !named(row.session, words, row.tagged)
 
 /** How closely the title answers: 0 starts with what was typed, 1 has a word starting with it, 2 holds it, 3 only the project or the last line does. */
-function closeness(session: ChatSession, words: readonly string[]): number {
+export function closeness(session: ChatSession, words: readonly string[]): number {
   const title = session.title.toLowerCase()
   if (!words.every((word) => title.includes(word))) return 3
   if (title.startsWith(words[0] ?? '')) return 0
@@ -74,7 +74,7 @@ function Status({ session }: { readonly session: ChatSession }): React.JSX.Eleme
 }
 
 /** The folder, where it is the folder that was typed rather than the project's name. */
-function place(home: string, root: string, words: readonly string[]): string {
+export function place(home: string, root: string, words: readonly string[]): string {
   const name = projectLabel(home)
   const path = words.find((word) => !name.toLowerCase().includes(word) && (home.toLowerCase().includes(word) || root.toLowerCase().includes(word)))
   if (path === undefined) return name
@@ -101,7 +101,7 @@ export function Marked({ text, words }: { readonly text: string; readonly words:
   return <>{parts}</>
 }
 
-interface Row {
+export interface Row {
   readonly session: ChatSession
   /** The names of its tags, which a search matches too. */
   readonly tagged?: string
@@ -160,11 +160,15 @@ export function useFound(chat: Chat, asked: string): { readonly found: readonly 
         .map((session) => withTags(session))
       return { found: recent, words }
     }
-    const byName = [...all]
+    // A task's number, typed as T-142, t142 or 142, finds that task first.
+    const number = numberAsked(asked)
+    const byNumber = number === undefined ? [] : all.filter((one) => one.number === number)
+    const byName = [...byNumber, ...[...all]
+      .filter((one) => one.number !== number || number === undefined)
       .filter((one) => named(one, words, tagged(one)))
       .map((session) => ({ session, close: closeness(session, words) }))
       .sort((one, other) => one.close - other.close || used(other.session) - used(one.session))
-      .map(({ session }) => session)
+      .map(({ session }) => session)]
     const shown = new Set(byName.map((one) => one.id))
     const bySaid = [...said.values()].flatMap((hit) => {
       const session = byId.get(hit.id)
@@ -232,7 +236,7 @@ function Rows({
 }
 
 // Pointing at another row draws that one and the one it left, not all fifty.
-const FoundRow = memo(function FoundRow({
+export const FoundRow = memo(function FoundRow({
   showProviders,
   row,
   index,
@@ -242,6 +246,8 @@ const FoundRow = memo(function FoundRow({
   color,
   onAt,
   onTake,
+  picked,
+  refused,
 }: {
   readonly showProviders: boolean
   readonly row: Row
@@ -252,30 +258,41 @@ const FoundRow = memo(function FoundRow({
   readonly color: number
   readonly onAt: (at: number) => void
   readonly onTake: (row: Row) => void
+  /** In a picker: ticked when chosen, and why it cannot be, in place of its last line. */
+  readonly picked?: boolean
+  readonly refused?: string
 }): React.JSX.Element {
   return (
     <div>
       {row.heads === true ? <div className="switcher-head">In what was said</div> : null}
       <div
-        className={`row${on ? ' on' : ''}${row.session.state === 'asks' || row.session.state === 'unread' ? ` waits ${row.session.state}` : ''}`}
-        role="button"
+        className={`row${on ? ' on' : ''}${refused === undefined ? '' : ' refused'}${row.session.state === 'asks' || row.session.state === 'unread' ? ` waits ${row.session.state}` : ''}`}
+        role={picked === undefined ? 'button' : 'menuitemcheckbox'}
+        {...(picked === undefined ? {} : { 'aria-checked': picked })}
+        {...(refused === undefined ? {} : { 'aria-disabled': true })}
         tabIndex={-1}
         title={rootLabel(row.session.root)}
         // Drawn at once, rather than left to React for later, so the choice keeps up with the pointer.
         onMouseMove={() => {
           if (!on) flushSync(() => onAt(index))
         }}
-        onMouseDown={() => onTake(row)}
+        onMouseDown={() => {
+          if (refused === undefined) onTake(row)
+        }}
       >
         <Dot session={row.session} />
         <span className="lines">
           <span className="head">
             {showProviders ? <ProviderIcon id={row.session.id} transport={row.session.transport} /> : null}
+            {row.session.number === undefined ? null : <span className="switcher-number">{taskNumber(row.session.number)}</span>}
             <span className="title">
               <Marked text={row.session.title === '' ? 'Untitled' : row.session.title} words={words} />
             </span>
             <span className="changed">{ago(used(row.session), now)}</span>
           </span>
+          {refused !== undefined ? (
+            <span className="stands">{refused}</span>
+          ) : (
           <span className="stands">
             <Status session={row.session} />
             {row.tags === undefined ? null : <TagChips tags={row.tags} />}
@@ -291,7 +308,9 @@ const FoundRow = memo(function FoundRow({
               </>
             )}
           </span>
+          )}
         </span>
+        {picked === true ? <Icon name="check" size={13} className="picked-mark" /> : null}
       </div>
     </div>
   )

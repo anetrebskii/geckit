@@ -1,4 +1,7 @@
 import { assistantsIn, providerOf } from '../shared/api'
+import type { ChatSession, RequestLink } from '../shared/api'
+import { LINK_KINDS, START_LINK_KINDS } from '../shared/task-links'
+import type { StartLinkKind } from '../shared/task-links'
 import type { Sessions, Asking } from '../main/sessions'
 import type { StartAsked, StartAnswered } from '../main/asked'
 import { firstLine } from '../main/sessions/wording'
@@ -6,6 +9,9 @@ import { projectSaid } from '../main/orders'
 import { getSettings } from '../main/store'
 import type { TaskChecklist } from '../shared/checklists'
 import { taskPlan } from '../shared/checklists'
+
+/** From this many tasks in one request, a conversation's request waits for the person; fewer start at once. */
+const ASK_FROM = 5
 
 export async function requestTasks(held: Sessions, ask: StartAsked, gone: AbortSignal, hostNamed: (id: string) => string | undefined): Promise<StartAnswered> {
   // A program names itself; the name is only shown, since nothing starts before the person says so.
@@ -40,9 +46,50 @@ export async function requestTasks(held: Sessions, ask: StartAsked, gone: AbortS
     const enabled = assistantsIn(getSettings())
     const provider = task.provider ?? (from === undefined ? enabled[0] ?? 'claude' : providerOf(from))
     if (!enabled.includes(provider)) return { ok: false, error: `Task ${String(index + 1)}: provider ${provider} is not enabled.` }
-    asking.push({ provider, project: task.project, root, title: firstLine(title, 100), text, ...(goal === undefined ? {} : { goal }), ...(checklist === undefined ? {} : { checklist }) })
+    const linked = requestLinks(held, listed, task, index)
+    if (typeof linked === 'string') return { ok: false, error: `Task ${String(index + 1)}: ${linked}` }
+    asking.push({ provider, project: task.project, root, title: firstLine(title, 100), text, ...(goal === undefined ? {} : { goal }), ...(checklist === undefined ? {} : { checklist }), ...(linked.length === 0 ? {} : { linked }) })
   }
   const mode = getSettings().chatMode
-  const answered = from === undefined ? await held.requestFromApp(app, asking, mode, gone) : await held.request(from, asking, mode, gone)
+  const answered = from === undefined ? await held.requestFromApp(app, asking, mode, gone) : await held.request(from, asking, mode, gone, asking.length < ASK_FROM)
   return answered === undefined ? { ok: false, error: 'The requesting conversation stopped waiting.' } : { ok: true, ...answered }
+}
+
+/** A requested task's links of every kind `geckit start` takes, each read from the field of its name. */
+export function requestLinks(held: Pick<Sessions, 'taskId'>, listed: readonly Pick<ChatSession, 'id' | 'status'>[], task: { readonly [Kind in StartLinkKind]?: unknown }, index: number): readonly RequestLink[] | string {
+  const linked: RequestLink[] = []
+  for (const kind of START_LINK_KINDS) {
+    const one = linksSaid(held, listed, kind, task[kind], index)
+    if (typeof one === 'string') return one
+    linked.push(...one)
+  }
+  return linked
+}
+
+/**
+ * One kind of a requested task's links, read from what the command sent: `T-140` (or an id) for a task on the board,
+ * a number for an earlier task of the same request. An earlier one only, so a request cannot link itself in a loop.
+ */
+export function linksSaid(held: Pick<Sessions, 'taskId'>, listed: readonly Pick<ChatSession, 'id' | 'status'>[], kind: StartLinkKind, said: unknown, index: number): readonly RequestLink[] | string {
+  const rule = LINK_KINDS[kind]
+  const shape = `${kind} is a list of tasks: T-140, or the number of an earlier task in this request.`
+  if (said === undefined) return []
+  if (!Array.isArray(said)) return shape
+  const linked: RequestLink[] = []
+  for (const one of said as readonly unknown[]) {
+    if (typeof one === 'number') {
+      if (!Number.isInteger(one) || one < 1 || one > index) return `${kind} ${String(one)} must name an earlier task in this request.`
+      if (!linked.some((kept) => 'task' in kept && kept.task === one)) linked.push({ kind, task: one })
+      continue
+    }
+    if (typeof one !== 'string' || one.trim() === '') return shape
+    let id: string
+    try { id = held.taskId(one.trim()) } catch (error) { return error instanceof Error ? error.message : String(error) }
+    const row = listed.find((kept) => kept.id === id)
+    if (row === undefined) return `No task ${one.trim()} on this computer.`
+    if (rule.waits && row.status === 'done') return `${one.trim()} is Done already.`
+    if (!linked.some((kept) => 'id' in kept && kept.id === id)) linked.push({ kind, id })
+  }
+  if (rule.one && linked.length > 1) return `${kind} takes one task.`
+  return linked
 }

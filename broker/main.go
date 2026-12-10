@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -51,16 +52,21 @@ func main() {
 		fail("could not open the credential store: %v", err)
 	}
 	m, err := secrets.New(st, *dir)
-	if err != nil {
+	indexUnavailable := errors.Is(err, secrets.ErrIndex)
+	if err != nil && !indexUnavailable {
 		fail("%v", err)
 	}
-	m.Sweep()
-	m.TrimHistory()
-	go func() {
-		for range time.Tick(time.Minute) {
-			m.Sweep()
-		}
-	}()
+	if indexUnavailable {
+		fmt.Fprintf(os.Stderr, "geckit-broker: %v\n", err)
+	} else {
+		m.Sweep()
+		m.TrimHistory()
+		go func() {
+			for range time.Tick(time.Minute) {
+				m.Sweep()
+			}
+		}()
+	}
 	addr := *socket
 	if addr == "" {
 		addr = defaultSocket(*dir)
@@ -75,7 +81,7 @@ func main() {
 		memguard.SafeExit(0)
 	}()
 	fmt.Printf("ready %s\n", addr)
-	srv := &protocol.Server{Token: token, Version: version, M: m, P: accept.NewPending()}
+	srv := &protocol.Server{Token: token, Version: version, M: m, P: accept.NewPending(), IndexUnavailable: indexUnavailable}
 	_ = srv.Serve(ln)
 	memguard.SafeExit(0)
 }

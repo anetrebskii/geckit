@@ -1,5 +1,8 @@
 import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
-import type { BrowserCoordinates, BrowserLocationOverrides, BrowserLocationSettings } from '../../../shared/api'
+import type { BrowserCoordinates, BrowserLocationOverrides, BrowserLocationSettings, BrowserProxy, BrowserProxySettings } from '../../../shared/api'
+import type { SecretMetadata } from '../../../shared/secrets'
+import { PROXY_ADDRESS, PROXY_ADDRESS_SAID, saveProxy } from '../../../shared/proxy-setup'
+import { ProxyGuide } from './ProxyGuide'
 
 const WorldMap = lazy(() => import('./BrowserLocationMap'))
 const languageNames = new Intl.DisplayNames('en', { type: 'language' })
@@ -12,6 +15,8 @@ interface Props {
   readonly name: string | null
   readonly open: boolean
   readonly settings: BrowserLocationSettings
+  /** Absent on a host that has no proxy setting yet. */
+  readonly proxy?: BrowserProxySettings
   readonly onClose: () => void
   readonly onSaved: () => Promise<void>
 }
@@ -23,9 +28,12 @@ const coordinates = (latitude: string, longitude: string): BrowserCoordinates | 
   return Number.isFinite(lat) && Math.abs(lat) <= 90 && Number.isFinite(lon) && Math.abs(lon) <= 180 ? { latitude: lat, longitude: lon } : undefined
 }
 
+type Connection = 'inherit' | 'direct' | 'proxy'
+const connectionOf = (proxy: BrowserProxy | undefined, shared: boolean): Connection => proxy === undefined ? (shared ? 'direct' : 'inherit') : proxy.server === 'direct' ? 'direct' : 'proxy'
+
 const defaultLabel = (value?: string): string => value === undefined ? 'Browser default' : `Default: ${value}`
 
-export function BrowserLocationEditor({ name, open, settings, onClose, onSaved }: Props): React.JSX.Element {
+export function BrowserLocationEditor({ name, open, settings, proxy, onClose, onSaved }: Props): React.JSX.Element {
   const prefix = useId()
   const form = useRef<HTMLFormElement>(null)
   const saving = useRef(false)
@@ -36,7 +44,32 @@ export function BrowserLocationEditor({ name, open, settings, onClose, onSaved }
   const savedCustom = Object.keys(overrides).length > 0
   const [custom, setCustom] = useState(savedCustom)
   const showFields = !shared || custom
-  const title = shared ? 'Camoufox defaults' : 'Location and language'
+  const title = shared ? 'Camoufox defaults' : proxy === undefined ? 'Location and language' : 'Location, language and proxy'
+  const savedConnection = connectionOf(proxy?.own, shared)
+  const [connection, setConnection] = useState<Connection>(savedConnection)
+  const [server, setServer] = useState(proxy?.own?.server === 'direct' ? '' : proxy?.own?.server ?? '')
+  const [user, setUser] = useState('')
+  const [password, setPassword] = useState('')
+  const [secrets, setSecrets] = useState<readonly SecretMetadata[]>([])
+  useEffect(() => {
+    if (proxy === undefined) return
+    let live = true
+    window.geckit.secrets.list().then((list) => {
+      if (!live) return
+      setSecrets(list)
+      setUser(list.find((one) => one.name === proxy.own?.secret)?.user ?? '')
+    }, () => undefined)
+    return () => { live = false }
+  }, [proxy])
+  const nextServer = server.trim().toLowerCase()
+  const serverInvalid = connection === 'proxy' && nextServer !== '' && !PROXY_ADDRESS.test(nextServer)
+  const savedUser = secrets.find((one) => one.name === proxy?.own?.secret)?.user ?? ''
+  const nextAddress = connection === 'inherit' ? null : connection === 'direct' ? (shared ? null : 'direct') : nextServer
+  const savedAddress = proxy?.own === undefined ? null : proxy.own.server
+  const proxyChanged = proxy !== undefined && (nextAddress !== savedAddress || (connection === 'proxy' && (user.trim() !== savedUser || password !== '')))
+  const needsPassword = connection === 'proxy' && user.trim() !== '' && password === '' && proxy?.own?.secret === undefined
+  const proxyReady = connection !== 'proxy' || (nextServer !== '' && !serverInvalid && !needsPassword)
+  const throughProxy = connection === 'proxy' || (connection === 'inherit' && proxy?.inherited !== undefined && proxy.inherited.server !== 'direct')
   const [latitude, setLatitude] = useState(overrides.geolocation?.latitude.toString() ?? '')
   const [longitude, setLongitude] = useState(overrides.geolocation?.longitude.toString() ?? '')
   const [language, setLanguage] = useState(overrides.language ?? '')
@@ -50,7 +83,7 @@ export function BrowserLocationEditor({ name, open, settings, onClose, onSaved }
   const nextRegion = region.trim().toUpperCase()
   const nextTimezone = timezone.trim()
   const changed = showFields ? point?.latitude !== overrides.geolocation?.latitude || point?.longitude !== overrides.geolocation?.longitude || nextLanguage !== (overrides.language ?? '') || nextRegion !== (overrides.region ?? '') || nextTimezone !== (overrides.timezone ?? '') : savedCustom
-  const ready = changed && !invalid
+  const ready = (changed || proxyChanged) && !invalid && proxyReady
   const update = (setter: (value: string) => void, value: string): void => { setter(value); setProblem('') }
   const pick = (next: BrowserCoordinates | undefined): void => {
     setLatitude(next?.latitude.toString() ?? '')
@@ -69,7 +102,8 @@ export function BrowserLocationEditor({ name, open, settings, onClose, onSaved }
       ...(nextTimezone === '' ? {} : { timezone: nextTimezone }),
     }
     try {
-      await window.geckit.browser.locationSettings(name, location)
+      if (changed) await window.geckit.browser.locationSettings(name, location)
+      if (proxyChanged) await saveProxy({ ...window.geckit.secrets, proxy: window.geckit.browser.proxySettings }, name, nextAddress, user.trim(), password)
       await onSaved()
     } catch (error) {
       setProblem(error instanceof Error ? error.message : String(error))
@@ -84,7 +118,7 @@ export function BrowserLocationEditor({ name, open, settings, onClose, onSaved }
   }}>
     <div className="browser-location-heading">
       <h4>{title}</h4>
-      <p className="browser-profiles-hint">{shared ? 'Applies to Camoufox profiles on this computer. Profiles can override these settings.' : `geckit:${name} · Your public IP stays the same.`}</p>
+      <p className="browser-profiles-hint">{shared ? 'Applies to Camoufox profiles on this computer. Profiles can override these settings.' : `geckit:${name} · ${throughProxy ? "Sites see the proxy's IP." : 'Your public IP stays the same.'}`}</p>
     </div>
     {shared ? <fieldset className="browser-location-fields" disabled={busy}>
       <label>Defaults source<select value={custom ? 'custom' : 'system'} onChange={(event) => { setCustom(event.target.value === 'custom'); setProblem('') }}>
@@ -122,6 +156,24 @@ export function BrowserLocationEditor({ name, open, settings, onClose, onSaved }
       <p className="browser-profiles-hint">{shared ? 'Blank fields use system and browser defaults.' : 'Clear any field to inherit its default.'}</p>
     </fieldset>
     </>}
+    {proxy === undefined ? null : <fieldset className="browser-location-fields" disabled={busy}>
+      <legend>Proxy</legend>
+      <label>Connection<select value={connection} onChange={(event) => { setConnection(event.target.value as Connection); setProblem('') }}>
+        {shared ? null : <option value="inherit">{`Default: ${proxy.inherited === undefined || proxy.inherited.server === 'direct' ? 'direct' : proxy.inherited.server}`}</option>}
+        <option value="direct">Direct</option>
+        <option value="proxy">Proxy</option>
+      </select></label>
+      {connection !== 'proxy' ? null : <>
+        <label>Proxy address<input value={server} placeholder="http://proxy.example.com:8000" inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false} aria-invalid={serverInvalid || undefined} onChange={(event) => update(setServer, event.target.value)} /></label>
+        {serverInvalid ? <p className="browser-profile-error" role="alert">{PROXY_ADDRESS_SAID}</p> : null}
+        <div className="browser-location-pair">
+          <label>Username<input value={user} placeholder="None" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} onChange={(event) => update(setUser, event.target.value)} /></label>
+          <label>Password<input type="password" value={password} placeholder={proxy.own?.secret === undefined ? 'None' : 'Saved'} autoComplete="new-password" onChange={(event) => update(setPassword, event.target.value)} /></label>
+        </div>
+        <p className="browser-profiles-hint">{needsPassword ? 'Enter the password for this username.' : 'The password is kept by GeckIt\'s secrets and never shown to assistants.'}</p>
+        <ProxyGuide disabled={busy} onUse={(address) => { setServer(address); setUser(''); setPassword(''); setProblem('') }} />
+      </>}
+    </fieldset>}
     {shared || open ? <p className="browser-profiles-hint">{shared ? 'Changes apply the next time each profile starts.' : 'Changes apply the next time this profile starts.'}</p> : null}
     {problem === '' ? null : <p className="browser-profile-error" role="alert">{problem}</p>}
     <div className="browser-profiles-form-actions">

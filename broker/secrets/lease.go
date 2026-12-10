@@ -105,29 +105,58 @@ func (l *Lease) Done(ok bool, place string) {
 	}
 }
 
-func (m *Manager) Cleaner() *clean.Cleaner {
+type cleanerSnapshot struct {
+	cleaner *clean.Cleaner
+	users   int
+}
+
+// Cleaner retains the patterns for the whole operation, including both streams of a command.
+func (m *Manager) Cleaner() (*clean.Cleaner, func(), error) {
 	m.mu.Lock()
-	if !m.dirty && m.cleaner != nil {
-		c := m.cleaner
-		m.mu.Unlock()
-		return c
-	}
-	m.mu.Unlock()
-	values := map[string][]byte{}
-	for _, x := range m.List() {
-		if p, err := m.load(x.Name); err == nil {
-			values[x.Name] = p.Value
+	defer m.mu.Unlock()
+	if m.cleaner == nil || m.dirty || !m.cleaner.cleaner.Alive() {
+		values := map[string][]byte{}
+		defer func() {
+			for _, v := range values {
+				memguard.WipeBytes(v)
+			}
+		}()
+		for name := range m.metas {
+			p, err := m.load(name)
+			if err != nil {
+				return nil, nil, err
+			}
+			values[name] = p.Value
 		}
+		c := clean.New(values)
+		if !c.Alive() {
+			return nil, nil, clean.ErrPurged
+		}
+		if m.cleaner != nil && m.cleaner.users == 0 {
+			m.cleaner.cleaner.Destroy()
+		}
+		m.cleaner, m.dirty = &cleanerSnapshot{cleaner: c}, false
 	}
-	c := clean.New(values)
-	for _, v := range values {
-		memguard.WipeBytes(v)
-	}
+	snapshot := m.cleaner
+	snapshot.users++
+	return snapshot.cleaner, func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		snapshot.users--
+		if snapshot != m.cleaner && snapshot.users == 0 {
+			snapshot.cleaner.Destroy()
+		}
+	}, nil
+}
+
+func (m *Manager) CheckCleaner(c *clean.Cleaner) error {
 	m.mu.Lock()
-	if m.cleaner != nil {
-		m.cleaner.Destroy()
+	defer m.mu.Unlock()
+	if !c.Alive() {
+		return clean.ErrPurged
 	}
-	m.cleaner, m.dirty = c, false
-	m.mu.Unlock()
-	return c
+	if m.dirty || m.cleaner.cleaner != c {
+		return refuse("redaction", "A secret changed while preparing the command. Try again.")
+	}
+	return nil
 }

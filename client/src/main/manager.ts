@@ -79,6 +79,8 @@ type AppReceipt = Omit<ManagerRequestReceipt, 'state'> & Required<Pick<Operation
 
 /** What each thread keeps for itself. GeckIt's own thread keeps it at the top of the record, where it always was. */
 interface ThreadState extends Pick<Message, 'commandScope'> {
+  /** The name the person gave the thread; it holds over the title a channel sends with each message. */
+  readonly named?: string | undefined
   readonly sessionId?: ChatSession['id'] | undefined
   readonly previousSessions: readonly ChatSession['id'][]
   readonly responseOrigin?: ManagerReplyOrigin | undefined
@@ -239,7 +241,7 @@ export class Manager {
     const settings = deps.settings()
     const config = configuration(deps.directory).manager
     const provider = settings.chatProviders.includes(settings.chatProvider) ? settings.chatProvider : settings.chatProviders[0] ?? DEFAULT_MANAGER_CONFIG.provider
-    this.#record = { channelReplies: (stored.channelReplies ?? []).map((one) => one.state === 'sending' ? { ...one, state: 'uncertain' } : one), historyBoundaries: stored.historyBoundaries ?? [], historyPurges: stored.historyPurges ?? [], config: { ...DEFAULT_MANAGER_CONFIG, provider, ...config }, paused: stored.paused ?? false, pauseReason: stored.pauseReason, previousSessions: stored.previousSessions ?? [], inbox: stored.inbox ?? [], receipts: stored.receipts ?? [], operations: stored.operations ?? [], decisions: stored.decisions ?? [], workerEvents: stored.workerEvents ?? [], threads: (stored.threads ?? []).map((thread) => ({ ...thread, previousSessions: thread.previousSessions ?? [], labels: thread.labels ?? {} })), manualRecovery: stored.manualRecovery ?? false, ...(stored.responseOrigin === undefined ? {} : { responseOrigin: stored.responseOrigin }), ...(stored.sessionId === undefined ? {} : { sessionId: stored.sessionId }), ...(stored.error === undefined ? {} : { error: stored.error }), ...(stored.limit === undefined ? {} : { limit: stored.limit }), ...(stored.language === undefined ? {} : { language: stored.language }) }
+    this.#record = { channelReplies: (stored.channelReplies ?? []).map((one) => one.state === 'sending' ? { ...one, state: 'uncertain' } : one), historyBoundaries: stored.historyBoundaries ?? [], historyPurges: stored.historyPurges ?? [], config: { ...DEFAULT_MANAGER_CONFIG, provider, ...config }, paused: stored.paused ?? false, pauseReason: stored.pauseReason, previousSessions: stored.previousSessions ?? [], inbox: stored.inbox ?? [], receipts: stored.receipts ?? [], operations: stored.operations ?? [], decisions: stored.decisions ?? [], workerEvents: stored.workerEvents ?? [], threads: (stored.threads ?? []).map((thread) => ({ ...thread, previousSessions: thread.previousSessions ?? [], labels: thread.labels ?? {} })), manualRecovery: stored.manualRecovery ?? false, ...(stored.responseOrigin === undefined ? {} : { responseOrigin: stored.responseOrigin }), ...(stored.sessionId === undefined ? {} : { sessionId: stored.sessionId }), ...(stored.error === undefined ? {} : { error: stored.error }), ...(stored.limit === undefined ? {} : { limit: stored.limit }), ...(stored.language === undefined ? {} : { language: stored.language }), ...(stored.named === undefined ? {} : { named: stored.named }) }
     if (stored.commandScope !== undefined) this.#record = { ...this.#record, commandScope: stored.commandScope }
     if (stored.config !== undefined) {
       const { config: _config, ...runtime } = stored
@@ -320,7 +322,7 @@ export class Manager {
     return this.#deps.settings().chatProviders.includes(provider) ? undefined : `${llmProviderInfo(provider).name} is turned off in Assistants. Turn it on there, or start a new conversation.`
   }
 
-  #threadOfSession(session: string): string | undefined { return this.#threadIds().find((thread) => this.#state(thread).sessionId === session) }
+  #threadOfSession(session: string): string | undefined { return this.#record.sessionId === session ? MAIN : this.#record.threads.find((thread) => thread.sessionId === session)?.id }
 
   #l(thread: string): Live {
     let live = this.#live.get(thread)
@@ -382,7 +384,8 @@ export class Manager {
       ...this.#pendingHistory(thread),
       ...(this.historyBoundary(thread) === undefined ? {} : { historyRevision: this.historyBoundary(thread)?.revision }),
       ...(record === undefined || record.channel === GECKIT_CHANNEL ? {} : { place: record.place }),
-      title: record?.title ?? 'Manager',
+      title: state.named ?? record?.title ?? 'Manager',
+      ...(state.named === undefined ? {} : { named: true as const }),
       provider: this.#provider(thread),
       model: this.#model(thread),
       labels: record?.labels ?? {},
@@ -455,10 +458,11 @@ export class Manager {
     const message = this.#record.inbox.find((one) => one.id === id)
     return message === undefined ? undefined : message.completed === true ? 'answered' : message.state === 'queued' ? 'queued' : 'accepted'
   }
+  /** The snapshot's off, paused and blocked states without building it: shortcut runs ask this on every conversation change. */
   working(thread: string = MAIN): boolean {
-    const view = this.#snapshot()
+    if (this.#stopped || !this.#record.config.enabled || this.#record.paused) return false
     const session = this.#sessions.find((one) => one.id === this.#state(thread).sessionId)
-    return !this.#stopped && session?.state !== 'asks' && view.state !== 'off' && view.state !== 'paused' && (thread === MAIN ? view.state !== 'blocked' : this.#state(thread).error === undefined)
+    return session?.state !== 'asks' && (thread === MAIN ? (this.#providerOff(MAIN) ?? this.#record.error) === undefined : this.#state(thread).error === undefined)
   }
   #requests(message: Message): readonly Message['id'][] { return message.source === 'channel' ? [message.id] : message.requests ?? [] }
   shared(thread: string): boolean { return this.#threadRecord(thread)?.shared === true }
@@ -466,8 +470,10 @@ export class Manager {
   enabled(): boolean { return this.#record.config.enabled }
   owns(id: string): boolean { return this.#threadIds().some((thread) => { const state = this.#state(thread); return id === state.sessionId || state.previousSessions.includes(id) }) }
   manages(id: string): boolean {
+    // The note first: this runs for every conversation on every change, and the lookup is linear.
+    if (this.#deps.notes.all()[id]?.managerOwner !== 'manager') return false
     const worker = this.#sessions.find((one) => one.id === id)
-    return this.#deps.notes.all()[id]?.managerOwner === 'manager' && worker !== undefined && managerProjects(this.#deps.settings()).includes(worker.project ?? worker.root)
+    return worker !== undefined && managerProjects(this.#deps.settings()).includes(worker.project ?? worker.root)
   }
 
   /** The thread for a place a channel names, made the first time it is asked for. */
@@ -510,6 +516,15 @@ export class Manager {
       if (selected === undefined || selected.disabled === true) throw new Error('That model is unavailable. Refresh the model list and choose another.')
     }
     this.#saveThread(thread, { model })
+    this.#emit()
+    return this.view()
+  }
+
+  /** The person's own name for a thread; an empty name gives it back the one it came with. */
+  async rename(thread: string, name: string): Promise<ManagerView> {
+    if (!this.#exists(thread)) throw new Error('That Manager thread does not exist.')
+    const named = name.replace(/\s+/g, ' ').trim().slice(0, 120)
+    this.#saveThread(thread, { named: named === '' ? undefined : named })
     this.#emit()
     return this.view()
   }
@@ -1168,6 +1183,7 @@ export class Manager {
     const events = new Map<string, { readonly thread: string; readonly request?: ManagerRequestSource; readonly lines: string[]; readonly workers: string[] }>()
     const positions = [...this.#record.workerEvents]
     for (const worker of sessions.filter((one) => this.manages(one.id))) {
+      if (this.#deps.sessions.backgroundTasksPending(worker.id)) continue
       const tasks = (worker.tasks ?? []).map((task): [string, string] => [task.id, task.status])
       const signature = JSON.stringify(['v2', worker.state, worker.status, worker.goalMet ?? null, worker.queued?.length ?? 0, worker.delivery ?? null, tasks, carriesOn(worker)])
       const old = positions.find((one) => one.id === worker.id)

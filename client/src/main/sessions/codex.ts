@@ -1,4 +1,4 @@
-import type { Answered, ChatFound, ClaudeAccount, ClaudeModel, CodexRateLimit, ReasoningEffort, SessionGoal, SessionMode } from '../../shared/api'
+import type { Answered, ChatFound, ClaudeAccount, ClaudeModel, CodexRateLimit, ReasoningEffort, SessionGoal, SessionItem, SessionMode } from '../../shared/api'
 import { computersFolder } from '../../cli/computer'
 import { elicitationAccessKey, elicitationAnswer, elicitationForm, elicitationUrl } from '../../shared/elicitation'
 import type { Elicitation } from '../../shared/elicitation'
@@ -6,6 +6,8 @@ import { modelVersion } from '../../shared/providers'
 import { readFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
+import { setImmediate } from 'node:timers/promises'
 import type { Held, ClaudeOptions } from './claude'
 import type { Conversation, Found } from './disk'
 import type { Driver, Heard, Signal } from './heard'
@@ -14,10 +16,11 @@ import { codexHistory, codexItem } from './codex-read'
 import { codexOptions, nativeSessionGoal } from './codex-protocol'
 import { browserBridgeOn, browserFolder } from '../../cli/browser'
 import type { ApprovalEvent, CodexEvent, CodexGoal, CodexInput, CodexItem, CodexTurn, RpcId, RpcParams, RpcResults } from './codex-protocol'
-import { CodexRpc, launchCodex } from './codex-rpc'
+import { CodexRpc, CodexRpcError, launchCodex } from './codex-rpc'
 import { firstLine } from './wording'
 import { workItemsInText } from '../../shared/links'
 import { visibleWork } from '../../shared/work-items'
+import { collapse } from '../../shared/steps'
 import { searchCodex } from './search'
 import { PROMPTS } from '../../prompts/prompts'
 
@@ -25,6 +28,15 @@ const native = (id: string): string => id.slice('codex:'.length)
 const shownGoal = (goal: CodexGoal | null): SessionGoal | undefined => goal === null ? undefined : nativeSessionGoal({ condition: goal.objective, checks: 0 }, goal.status)
 const isDraining = (message?: string): boolean => message?.toLowerCase().includes('server is draining') ?? false
 const hasOtherWriter = (message: string): boolean => message.endsWith('already has an active writer')
+const REPAIR_LIST_INTERVAL = 5 * 60_000
+type CodexListRow = Found & { root: string; created?: number; importedFrom?: string; actualReasoning?: ReasoningEffort }
+const RECENT_TURN_LIMIT = 30
+const HISTORY_TURN_LIMIT = 100
+
+interface OpeningHistory {
+  readonly recent: Promise<SessionItem[] | undefined>
+  readonly turns: Promise<CodexTurn[] | undefined>
+}
 
 interface Listener {
   event: (event: CodexEvent) => void
@@ -56,9 +68,13 @@ export class CodexSessions {
   #limits: readonly CodexRateLimit[] = []
   #models: readonly ClaudeModel[] = []
   #rpc: CodexRpc | undefined
+  #legacyList: CodexRpc | undefined
+  #repairingList = false
+  readonly #listRepairAt = new Map<string, number>()
   readonly #listeners = new Map<string, Listener>()
   readonly #new = new Map<string, RpcResults['thread/start']>()
   readonly #files = new Map<string, { id: string; root: string; path: string }>()
+  readonly #openingHistory = new Map<string, OpeningHistory>()
   #corrections: Promise<Answered | undefined> = Promise.resolve(undefined)
 
   constructor(launch: () => Held = launchCodex, changed?: (account: ClaudeAccount) => void) {
@@ -227,7 +243,7 @@ export class CodexSessions {
     return asked
   }
 
-  async list(roots: readonly string[]): Promise<(Found & { root: string; created?: number; importedFrom?: string; actualReasoning?: ReasoningEffort })[]> {
+  async list(roots: readonly string[], indexed = false): Promise<CodexListRow[]> {
     if (roots.length === 0) return []
     let rpc: CodexRpc
     try {
@@ -237,12 +253,19 @@ export class CodexSessions {
       if (codexMissing(error)) return []
       throw error
     }
-    const rows: (Found & { root: string; created?: number; importedFrom?: string; actualReasoning?: ReasoningEffort })[] = []
+    const rows: CodexListRow[] = []
     const imports = await readFile(join(process.env['CODEX_HOME'] ?? join(homedir(), '.codex'), 'external_agent_session_imports.json'), 'utf8').then((text) => JSON.parse(text) as { records: { source_path: string; imported_thread_id: string }[] }).catch(() => undefined)
     const imported = new Map((imports?.records ?? []).filter((one) => one.source_path.includes('/.claude/projects/')).map((one) => [one.imported_thread_id, basename(one.source_path, '.jsonl')]))
     let cursor: string | null = null
     do {
-      const page: RpcResults['thread/list'] = await rpc.request('thread/list', { cwd: [...roots], cursor, limit: 100, sortKey: 'updated_at', sourceKinds: ['cli', 'vscode', 'exec', 'appServer', 'unknown'] })
+      const params: RpcParams['thread/list'] = { cwd: [...roots], cursor, limit: 100, sortKey: 'updated_at', sourceKinds: ['cli', 'vscode', 'exec', 'appServer', 'unknown'] }
+      const page: RpcResults['thread/list'] = indexed && this.#legacyList !== rpc
+        ? await rpc.request('thread/list', { ...params, useStateDbOnly: true }).catch((error: Error) => {
+          if (!(error instanceof CodexRpcError) || error.code !== -32602 || cursor !== null) throw error
+          this.#legacyList = rpc
+          return rpc.request('thread/list', params)
+        })
+        : await rpc.request('thread/list', params)
       for (const thread of page.data) if (typeof thread.path === 'string') this.#files.set(thread.id, { id: `codex:${thread.id}`, root: thread.cwd, path: thread.path })
       rows.push(...page.data.map((thread) => {
         const importedFrom = imported.get(thread.id)
@@ -255,16 +278,76 @@ export class CodexSessions {
     return rows
   }
 
+  async repairList(roots: readonly string[], indexed: readonly CodexListRow[]): Promise<boolean> {
+    if (this.#rpc === undefined || this.#legacyList === this.#rpc || this.#repairingList) return false
+    const now = Date.now()
+    const due = roots.filter((root) => now - (this.#listRepairAt.get(root) ?? -Infinity) >= REPAIR_LIST_INTERVAL)
+    if (due.length === 0) return false
+    this.#repairingList = true
+    for (const root of due) this.#listRepairAt.set(root, now)
+    try {
+      const repaired = await this.list(due)
+      const before = new Map(indexed.map((row) => [row.id, row]))
+      const after = new Set(repaired.map((row) => row.id))
+      return repaired.some((row) => !isDeepStrictEqual(before.get(row.id), row))
+        || indexed.some((row) => due.includes(row.root) && !after.has(row.id))
+    } finally {
+      this.#repairingList = false
+    }
+  }
+
   async turns(id: string): Promise<CodexTurn[]> {
     const rpc = await this.#connection()
     const turns: CodexTurn[] = []
     let cursor: string | null = null
     do {
-      const page: RpcResults['thread/turns/list'] = await rpc.request('thread/turns/list', { threadId: native(id), cursor, limit: 100, sortDirection: 'asc', itemsView: 'full' })
+      const page: RpcResults['thread/turns/list'] = await rpc.request('thread/turns/list', { threadId: native(id), cursor, limit: HISTORY_TURN_LIMIT, sortDirection: 'asc', itemsView: 'full' })
       turns.push(...page.data)
       cursor = page.nextCursor
     } while (cursor !== null)
     return turns
+  }
+
+  /** Read the end first. An ordinary read made while this is running shares the same pages. */
+  recent(root: string, id: string, count: number): Promise<SessionItem[] | undefined> {
+    const opening = this.#openingHistory.get(id)
+    if (opening !== undefined) return opening.recent
+
+    let showRecent: (items: SessionItem[] | undefined) => void = () => {}
+    const recent = new Promise<SessionItem[] | undefined>((resolve) => { showRecent = resolve })
+    const turns = this.#newestFirst(root, id, count, showRecent).catch(() => {
+      showRecent(undefined)
+      return this.turns(id).catch(() => undefined)
+    }).finally(() => this.#openingHistory.delete(id))
+    this.#openingHistory.set(id, { recent, turns })
+    return recent
+  }
+
+  async #newestFirst(root: string, id: string, count: number, showRecent: (items: SessionItem[]) => void): Promise<CodexTurn[]> {
+    const rpc = await this.#connection()
+    const turns: CodexTurn[] = []
+    let cursor: string | null = null
+    let shown = false
+    let rows = 0
+    let oldest: SessionItem | undefined
+    do {
+      const page: RpcResults['thread/turns/list'] = await rpc.request('thread/turns/list', {
+        threadId: native(id), cursor, limit: shown ? HISTORY_TURN_LIMIT : RECENT_TURN_LIMIT, sortDirection: 'desc', itemsView: 'full',
+      })
+      turns.push(...page.data)
+      cursor = page.nextCursor
+      if (shown) continue
+
+      const folded = collapse(codexHistory([...page.data].reverse(), root))
+      // A run of steps can extend across the boundary between pages.
+      rows += folded.length - Number(oldest?.kind === 'steps' && folded.at(-1)?.kind === 'steps')
+      oldest = folded[0] ?? oldest
+      if (cursor !== null && (rows < count || (rows === count && oldest?.kind === 'steps'))) continue
+      showRecent(codexHistory([...turns].reverse(), root))
+      shown = true
+      if (cursor !== null) await setImmediate()
+    } while (cursor !== null)
+    return turns.reverse()
   }
 
   async goal(id: string): Promise<CodexGoal | null> {
@@ -299,7 +382,8 @@ export class CodexSessions {
 
   async read(root: string, id: string): Promise<Conversation | undefined> {
     try {
-      const [turns, goal] = await Promise.all([this.turns(id), this.goal(id)])
+      const [turns, goal] = await Promise.all([this.#openingHistory.get(id)?.turns ?? this.turns(id), this.goal(id)])
+      if (turns === undefined) return undefined
       const visible = shownGoal(goal)
       return { items: codexHistory(turns, root), tasks: [], ...(visible === undefined ? {} : { goal: visible }) }
     } catch {

@@ -265,6 +265,20 @@ it('lets a device with full control make a code that pairs another device', asyn
   await vi.waitFor(() => expect(second.responses.some((one) => one.type === 'trusted')).toBe(true))
 })
 
+it('shows when a device was last here, and lets it take itself off the list', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'geckit-device-leave-'))
+  folders.push(directory)
+  const security = serviceSecurity(directory, { key: Buffer.alloc(32, 98).toString('base64') })
+  const result = await remoteAccess(runtime, directory, security, {})
+  opened.push(result)
+  const first = await enroll((await result.pair()).code)
+  await vi.waitFor(() => expect(first.responses.some((one) => one.type === 'trusted')).toBe(true))
+  expect(result.devices()).toEqual([expect.objectContaining({ live: true, seen: expect.any(Number) })])
+  first.send({ type: 'core-call', id: 60, call: { method: 'remote:leave', args: [] } as never })
+  await vi.waitFor(() => expect(first.responses.some((one) => one.type === 'core-result' && one.id === 60)).toBe(true))
+  await vi.waitFor(() => expect(result.devices()).toEqual([expect.objectContaining({ revoked: expect.any(Number) })]))
+})
+
 it('does not silently upgrade an existing scoped device to full control', async () => {
   const { result } = await access()
   const invitation = result.create(['/srv/allowed'])

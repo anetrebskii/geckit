@@ -46,7 +46,7 @@ function Preview(): React.JSX.Element {
   const chat = new Proxy(base, { get: (target, key) => (key in target ? target[key as keyof typeof target] : noop) }) as unknown as Chat
   return (
     <main style={{ position: 'relative', height: '100vh', background: 'var(--bg)' }}>
-      {open ? <><div className="talk-scrim form-scrim" /><NewTask chat={chat} onClose={() => setOpen(false)} onStarting={noop} onChecklists={() => setSection(true)} /></> : (
+      {open ? <><div className="talk-scrim form-scrim" /><NewTask chat={chat} quote={query.get("quote") ?? undefined} onClose={() => setOpen(false)} onStarting={noop} onChecklists={() => setSection(true)} /></> : (
         <div style={{ padding: 24, color: 'var(--text)', font: '13px var(--font-ui)' }}>
           <p>Goal sent:</p><pre data-goal style={{ whiteSpace: 'pre-wrap' }}>{last}</pre>
           <button type="button" className="quiet" onClick={() => setOpen(true)}>Open New task</button>

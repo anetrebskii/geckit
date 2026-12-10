@@ -99,9 +99,9 @@ export interface RpcParams {
   'thread/start': ThreadOptions & { ephemeral?: boolean; baseInstructions?: string; config?: { web_search: 'disabled'; features: { shell_tool: false; unified_exec: false } } }
   'thread/resume': ThreadOptions & { threadId: string; excludeTurns: boolean }
   'thread/fork': ThreadOptions & { threadId: string; lastTurnId?: string; excludeTurns: boolean }
-  'thread/list': { cwd: string[]; cursor?: string | null; limit: number; sortKey: 'updated_at'; sourceKinds: string[] }
+  'thread/list': { cwd: string[]; cursor?: string | null; limit: number; sortKey: 'updated_at'; sourceKinds: string[]; useStateDbOnly?: boolean }
   'thread/read': { threadId: string; includeTurns: boolean }
-  'thread/turns/list': { threadId: string; cursor?: string | null; limit: number; sortDirection: 'asc'; itemsView: 'full' }
+  'thread/turns/list': { threadId: string; cursor?: string | null; limit: number; sortDirection: 'asc' | 'desc'; itemsView: 'full' }
   'thread/name/set': { threadId: string; name: string }
   'thread/goal/set': { threadId: string; objective?: string; status?: CodexGoal['status'] }
   'thread/goal/get': { threadId: string }

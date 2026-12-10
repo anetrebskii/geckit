@@ -8,6 +8,7 @@ import type { ProjectAssistant } from './manager'
 import type { Employee } from './employees'
 import type { ChannelSetting } from './channels'
 import type { Checklist, TaskChecklist } from './checklists'
+import type { SessionLink, StartLinkKind, TaskLink } from './task-links'
 
 /**
  * The contract between the main process and the windows.
@@ -202,7 +203,12 @@ export interface RequestTask {
   /** The conversation it was started as, once it was. */
   readonly started?: string
   readonly note?: string
+  /** Its links: to tasks on the board, and to earlier tasks of the same request. */
+  readonly linked?: readonly RequestLink[]
 }
+
+/** A requested task's link: to a task on the board by its id, or to an earlier task of the same request, counted from 1. */
+export type RequestLink = { readonly kind: StartLinkKind } & ({ readonly id: ChatSession['id'] } | { readonly task: number })
 
 export interface RequestAnswer {
   readonly how: 'answered' | 'withdrawn'
@@ -407,12 +413,20 @@ export interface ChatSession {
   readonly delivery?: SessionDeliveryReceipt
   readonly manager?: true
   readonly managerManaged?: true
+  /** It reports to the conversation that started it; off unless turned on. */
+  readonly parentFollowed?: true
   /** The Manager thread its updates go to, and the threads that follow it, as they read. */
   readonly managerThread?: ManagerThreadName
   /** What the channel that started it says about it. */
   readonly labels?: ManagerLabels
   /** The person's own tags on it, in the order added. */
   readonly tags?: readonly TaskTag['id'][]
+  /** Its number on this service's board, said as `T-<n>`. */
+  readonly number?: number
+  /** Its links to other conversations, both ways: who started it and whom it started, what it waits for and what waits for it. */
+  readonly linked?: readonly SessionLink[]
+  /** It has a message of its own held until the tasks it starts after are Done. */
+  readonly waitsForTask?: true
   readonly provider?: SessionProvider
   readonly transport?: ClaudeTransport
   readonly reasoning?: ReasoningEffort | ''
@@ -466,6 +480,8 @@ export interface ChatSession {
   readonly queued?: readonly QueuedMessage[]
   readonly checkingIp?: true
   readonly heldSend?: true
+  /** Paused by the VPN IP check, so the VPN notice's Start all puts it back in line. */
+  readonly vpnHeld?: true
   readonly canInject?: true
   readonly canStopTasks?: true
   readonly injecting?: QueuedMessage['id']
@@ -479,7 +495,7 @@ export interface ChatSession {
   readonly goes?: number
   /** A general question kept for good. */
   readonly stays?: boolean
-  /** The conversation that asked for this one with `geckit start`. */
+  /** Who started it, the `from` link; still sent for clients older than `linked`. Read it with `parentOf`. */
   readonly parent?: string
   /** When GeckIt first wrote anything about it, which orders what one conversation started. */
   readonly created?: number
@@ -622,6 +638,8 @@ export interface SessionMessage {
   readonly employeeId?: Employee['id']
   /** A new task's tags. */
   readonly tags?: readonly TaskTag['id'][]
+  /** A new task's links, as `{ kind: 'after', to }`: one that waits is kept with its message held until the others are Done. */
+  readonly linked?: readonly TaskLink[]
   readonly submission?: string
   readonly provider?: SessionProvider
   readonly reasoning?: ReasoningEffort | ''
@@ -641,6 +659,8 @@ export interface SessionMessage {
   readonly again?: string
   /** A general question, in no project: kept off the board and the list, and deleted a day after its last answer. */
   readonly question?: boolean
+  /** A new task's source chat: a link to it goes under the prompt, and the task is shown as started from it. */
+  readonly follows?: ChatSession['id']
 }
 
 export interface ConversationSnapshot extends Pick<ChatSession, 'at'> {
@@ -913,6 +933,10 @@ export interface BrowserLocationOverrides {
   readonly region?: string
   readonly timezone?: string
 }
+/** A Camoufox profile's way out: a proxy's address with the Website secret that signs in to it, or `direct` to turn a default proxy off. */
+export interface BrowserProxy { readonly server: string; readonly secret?: string }
+/** own: what the profile or the defaults set; inherited: what a profile gets without its own. */
+export interface BrowserProxySettings { readonly own?: BrowserProxy; readonly inherited?: BrowserProxy }
 export interface BrowserLocationSettings {
   readonly overrides: BrowserLocationOverrides
   readonly defaults: BrowserLocationOverrides
@@ -925,9 +949,10 @@ export interface TestBrowsersState {
   readonly version?: string
   readonly migrated?: boolean
   readonly locationDefaults?: BrowserLocationSettings
+  readonly proxyDefaults?: BrowserProxySettings
   readonly download?: { readonly received: number; readonly total: number; readonly phase?: 'downloading' | 'installing'; readonly error?: string }
-  /** note: which account a profile made for one account is signed in to. */
-  readonly profiles: readonly { readonly name: string; readonly open: boolean; readonly note?: string; readonly locationSettings?: BrowserLocationSettings }[]
+  /** note: which account a profile made for one account is signed in to; sites: the sites it holds a sign-in cookie for. */
+  readonly profiles: readonly { readonly name: string; readonly open: boolean; readonly note?: string; readonly sites?: readonly string[]; readonly locationSettings?: BrowserLocationSettings; readonly proxySettings?: BrowserProxySettings }[]
 }
 
 /** The model dictation hears with on this computer, and how far its one download has come. */
@@ -1182,13 +1207,32 @@ export function updateText(update: UpdateView): string {
   }
 }
 
-/** The phone as Settings shows it: the connection code while the switch is on, as text and as a QR code, and how many phones are joined. */
+/** Devices as Settings shows them: those connected, the connection code while one is being added, as text and as a QR code, and how many phones are joined over the old link. */
 export interface PhoneView {
   readonly qr?: string
   readonly code?: string
   readonly count: number
+  /** Absent where this client cannot list them, as in a workspace on a server. */
+  readonly devices?: readonly { readonly id: string; readonly name: string; readonly created: number; readonly seen?: number; readonly live: boolean }[]
   /** Why phones cannot find this Mac, when they cannot. */
   readonly trouble?: string
+}
+
+/** Another task named on a card: by its number and title, or deleted while this one waited for it. */
+export interface TaskRef {
+  readonly id: ChatSession['id']
+  readonly number?: number
+  readonly title: string
+  readonly deleted?: true
+}
+
+/** How a task's number is said. */
+export const taskNumber = (number: number): string => `T-${String(number)}`
+
+/** The number a person typed: `T-142`, `t142` or `142`. */
+export function numberAsked(text: string): number | undefined {
+  const found = /^\s*(?:t-?)?(\d+)\s*$/i.exec(text)
+  return found === null ? undefined : Number(found[1])
 }
 
 /** A tag the person marks tasks with: shared by every folder on this computer; the colour is a place in the project palette. */
@@ -1266,6 +1310,8 @@ export interface Settings {
   readonly boardHeight: number
   /** The board's columns shown, by id. Empty is every one. */
   readonly boardColumns: readonly string[]
+  /** The board shows tasks started by another conversation; false shows only top-level ones. */
+  readonly boardChildren: boolean
   /** The chat window lists every project's conversations, and opens that way again. False is the newest project's. */
   readonly chatAll: boolean
   /** The projects whose conversations are listed. Empty is every one of them. */
@@ -1320,7 +1366,7 @@ export interface Settings {
   readonly columnOrders: Readonly<Record<string, readonly string[]>>
   /** The first-start sheet was finished or skipped. False shows it again. */
   readonly welcomed: boolean
-  /** Phones with GeckIt's app can reach the conversations. */
+  /** No longer read: devices connect whenever one is paired. Kept so older settings files and exports still parse. */
   readonly phone: boolean
   /** What the QR code carries; made on the first start, and again by New code. */
   readonly phoneKey: string
@@ -1480,6 +1526,7 @@ export const DEFAULT_SETTINGS: Settings = {
   conversationPlace: 'over',
   boardHeight: 240,
   boardColumns: [],
+  boardChildren: true,
   chatAll: false,
   chatProjects: [],
   favorites: [],

@@ -17,6 +17,7 @@ Object.assign(window, { geckit: { platform: 'darwin', home: '/Users/alex', copy:
 const { cardSays } = await import('./chat/Tasks')
 const { Composer } = await import('./chat/Composer')
 const { Transcript } = await import('./chat/Transcript')
+const { SelectionBar } = await import('./chat/SelectionBar')
 const scenarios = ['ready', 'unsupported', 'idle', 'approval', 'pending', 'failure', 'many', 'helpers'] as const
 type Scenario = typeof scenarios[number]
 const initial: readonly QueuedMessage[] = [
@@ -58,13 +59,13 @@ function Preview(): React.JSX.Element {
     employees: [], employeesById: new Map(), tagsOf: () => [],
     settings: { ...DEFAULT_SETTINGS, phrases: [] }, hosts: [], prompts: [], lineup: { working: 1, limit: 6 }, full: false, change: noop,
     root: session.root, scope: session.root, sessions: [session], listed: true, listLoading: false, listProblem: undefined, listStatus: [], everyone: [session], questions: [], waiting: [], notices: [], shown: { kind: 'session', id: session.id }, session,
-    items, itemsFor: session.id, earlier: 0, showEarlier: () => Promise.resolve(), loadSteps: noop, draft, pictures: [], trouble, checkingIp: false, retrying: false, retry: noop, uploading: false,
+    items, itemsFor: session.id, loadingTranscript: false, vpnHeld: 0, startVpnHeld: () => undefined, earlier: 0, showEarlier: () => Promise.resolve(), loadSteps: noop, draft, pictures: [], trouble, checkingIp: false, retrying: false, retry: noop, uploading: false,
     account: { provider: 'codex', here: true, signedIn: true, plan: 'Plus' }, plan: undefined, plans: [], plansAt: {}, models: [{ value: 'gpt-preview', name: 'Preview model' }],
     mode, transport: 'stream', provider: scenario === 'helpers' ? 'plugin:claude-tmux' : 'codex', showProviders: true, reasoning: '', setReasoning: noop, model, working: session.state !== 'idle', focusSeed: 0, chosen: [session.root],
     setScope: noop, alsoScope: noop, choose: noop, setRoot: noop, addProject: noop, forgetProject: noop, open: noop, show: noop, goTo: noop, dismiss: noop, startNew: noop,
     setDraft, addFiles: noop, dropPicture: noop, setMode, setModel, setProvider: noop, askModels: noop,
     send: () => { if (draft.trim() === '') return; setQueued((rows) => [...rows, { id: `queued:${String(Date.now())}`, text: draft, images: 0 }]); setDraft('') },
-    ask: async () => undefined, startTask: async () => undefined, planTask: async () => undefined, say: noop, answer: noop, stop: noop,
+    ask: async () => undefined, startTask: async () => undefined, planTask: async () => undefined, clearDraft: noop, say: noop, answer: noop, stop: noop,
     unqueue: (id) => setQueued((rows) => rows.filter((row) => row.id !== id)),
     injectQueued: async (id) => {
       const selected = shownQueue.find((row) => row.id === id)
@@ -78,7 +79,7 @@ function Preview(): React.JSX.Element {
     requeue: (id, text) => setQueued((rows) => rows.map((row) => row.id === id ? { ...row, text } : row)),
     reorderQueued: (id, target, after) => setQueued((rows) => { const selected = rows.find((row) => row.id === id); if (selected === undefined) return rows; const next = rows.filter((row) => row.id !== id); next.splice(next.findIndex((row) => row.id === target) + (after ? 1 : 0), 0, selected); return next }),
     delegate: noop, stopShell: noop, typeShell: noop, toBackground: noop, stopTask: noop, clearTask: (id) => setHelperTasks((rows) => rows.filter((row) => row.id !== id)), tasksShown, showTasks, compacting: undefined, setCompacting: noop,
-    rename: noop, setChecklist: noop, mark: noop, hide: noop, keep: noop, remove: noop, terminal: noop, copyTerminal: async () => false, letGo: noop, refresh: noop,
+    rename: noop, setChecklist: noop, mark: noop, hide: noop, keep: noop, followParent: noop, remove: noop, terminal: noop, copyTerminal: async () => false, letGo: noop, refresh: noop,
   }
   return <main style={{ height: '100vh', minWidth: 0, width: '100%', display: 'flex', flexDirection: 'column', background: 'var(--bg)' }}>
     <header className="provider-preview-controls" style={{ flexWrap: 'wrap', minWidth: 0 }}>
@@ -87,9 +88,10 @@ function Preview(): React.JSX.Element {
       {query.has('stop-fixture') ? <><button type="button" onClick={() => setHelperTasks((tasks) => tasks.map((task, index) => index === 0 ? { ...task, status: 'stopped', ended: Date.now(), observedAt: Date.now() } : task))}>Confirm fixture stop</button><button type="button" onClick={() => setHelperTasks((tasks) => tasks.map((task, index) => { if (index !== 0) return task; const { ended: _ended, ...resumed } = task; return { ...resumed, status: 'running', observedAt: Date.now() } }))}>Resume fixture helper</button></> : null}
       <label>Theme <select aria-label="Theme" value={theme} onChange={(event) => { document.documentElement.dataset.theme = event.target.value; setTheme(event.target.value) }}><option>light</option><option>dark</option></select></label>
     </header>
-    <div className="talk" style={{ flex: 1, minHeight: 0, minWidth: 0, width: '100%' }}>
+    <div className="talk talk-column" style={{ flex: 1, minHeight: 0, minWidth: 0, width: '100%' }}>
       <header className="talk-head" style={{ flexWrap: 'wrap', minWidth: 0, height: 'auto', minHeight: 'var(--topbar)', paddingBlock: 8 }}><strong style={{ minWidth: 0, flexShrink: 1, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{session.title}</strong>{scenario === 'helpers' ? <span className={cardSays(session)?.tone} style={{ minWidth: 0, flexShrink: 1, whiteSpace: 'normal' }}>{cardSays(session)?.words}</span> : null}<span className="place">geckit / client</span></header>
       <Transcript at={session.id} items={items} working={chat.working} onAnswer={noop} onAgain={noop} onFile={noop} onStopShell={noop} onTypeShell={noop} onBackground={noop} onContinue={noop} onRetry={noop} tasks={undefined} onTasks={noop} />
+      <SelectionBar onTask={(quote) => { document.body.dataset.took = `task:${quote}` }} onQuote={(quote) => { document.body.dataset.took = `quote:${quote}` }} />
       <Composer chat={chat} />
     </div>
   </main>

@@ -1,3 +1,4 @@
+import { proxyServe } from './proxy-serve'
 import { product } from './product'
 import { productCommand, PRODUCT_COMMANDS } from '../shared/product-cli'
 import { formatStatusMove } from '../shared/status-history'
@@ -14,6 +15,7 @@ import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { providerOf } from '../shared/api'
+import { LINK_USAGE, START_LINK_KINDS, START_LINKS_SAID, noteLinks } from '../shared/task-links'
 import type { ChatSession, SessionItem, SessionStatus } from '../shared/api'
 import { claudeFile, listClaude, readClaudeSession, readSessionAt, slug } from '../main/sessions/disk'
 import type { Conversation, Found } from '../main/sessions/disk'
@@ -25,6 +27,8 @@ import { answerLines, appNamed, requestingSession, tasksFrom } from './start'
 import type { Answer } from './start'
 import { migrate } from './migrate'
 import { manage, managerCommand } from './manage'
+import { children } from './children'
+import { CHILD_COMMANDS } from '../shared/children'
 import { browser, browserHost } from './browser'
 import { secrets } from './secrets'
 import { launchFailure, testBrowser } from './testing'
@@ -179,6 +183,8 @@ const HELP = `geckit service - control a running headless service (run service h
   geckit browser <command>
       The person's own Chrome through the GeckIt Browser extension: tabs, page text, clicks, typing, screenshots. geckit browser help lists the commands.
 
+  geckit proxy serve [--port <port>] [--new-password]
+      Run a signed-in HTTP proxy on this computer, so a GeckIt on another computer browses from this network's IP. The person's step, not for conversations.
   geckit secrets <command>
       Keys and passwords a conversation asks the person for through a link and uses without seeing them. geckit secrets help lists the commands.
 
@@ -192,16 +198,23 @@ const HELP = `geckit service - control a running headless service (run service h
       When it was created and moved between columns, then what the person and assistant said, without what the tools printed.
       The id is the one sessions prints; the first few characters are enough. --last keeps only the last n things said.
 
-  geckit start --project <name> [--title <title>] [--goal <condition>|--checklist <id-or-name>|--items <JSON array>] [--provider <provider>] <text>
+  geckit start --project <name> [--title <title>] [--goal <condition>|--checklist <id-or-name>|--items <JSON array>] [--provider <provider>] ${LINK_USAGE} <text>
   geckit start --conversations <file> [--json]
       Asks GeckIt to start conversations, one or a batch of up to 20, and waits for the answer.
-      The file, or - for stdin, is an array of { "project", "title", "text", "goal", "provider" }.
+      The file, or - for stdin, is an array of { "project", "title", "text", "goal", "provider"${START_LINK_KINDS.map((kind) => `, "${kind}"`).join('')} }.
+      Links, each a list of "T-140" for a task on the board or 1 for an earlier conversation in the same request: ${START_LINKS_SAID}
       GeckIt shows the request in this conversation; nothing starts until the person answers there.
       Another program asks with --app <its name>: the request is a card of its own on the board, in the first project, gone once answered.
-      Prints a line per conversation in the order sent, started or queued with its id, or refused, with the person's note, then their reply.
+      Prints a line per conversation in the order sent, started or queued with its number and id, or refused, with what it is linked to and the person's note, then their reply.
 
   geckit linked [<id>] [--json]
       The conversation this one was started from, the ones it started and how each stands, and what it asked for and was refused.
+
+  geckit children ${CHILD_COMMANDS.join('|')} --id <task> [...]
+      Manages a task this conversation started, as Manager manages its workers, with the flags of the same sessions command:
+      send/steer --text, mark --status, rename --title, tag --add/--remove, stop-task/task-output --task, show --last.
+      Its updates to this conversation are off until follow turns them on; unfollow turns them off. The person can do the same from Children.
+      Refused for any task not started from this conversation. Permission cards in the task stay with the person.
 
   geckit migrate-codex [--imports <file>] [--dry-run] [--json]
       Copies Claude conversation metadata to imported Codex conversations using Codex's import manifest.
@@ -383,10 +396,11 @@ async function linked(args: readonly string[]): Promise<string> {
     status: standing(row),
     title: row.title,
   })
-  const up = notes[me]?.parent
+  const startedBy = (id: string): string | undefined => noteLinks(notes[id]).find((one) => one.kind === 'from')?.to
+  const up = startedBy(me)
   const parentRow = up === undefined ? undefined : all.find((row) => row.id === up)
   const parent = parentRow === undefined ? undefined : said(parentRow)
-  const started = all.filter((row) => notes[row.id]?.parent === me).map(said)
+  const started = all.filter((row) => startedBy(row.id) === me).map(said)
   const requests = (notes[me]?.requests ?? []).flatMap((one) => (one.item.kind === 'request' ? [one.item] : []))
   const answered = requests.filter((item) => item.answer?.how === 'answered').flatMap((item) => item.tasks)
   const refused = answered.filter((task) => task.started === undefined).map((task) => ({ project: task.project, title: task.title }))
@@ -422,6 +436,7 @@ export async function run(args: readonly string[]): Promise<string> {
     if (what === 'sessions') return await sessions(rest)
     if (what === 'show') return await show(rest)
     if (what === 'linked') return await linked(rest)
+    if (what === 'children') return (await children(rest, data())).said
     if (what === 'migrate-codex') return (await migrate(rest, data())).said
     return HELP
   } finally {
@@ -444,6 +459,10 @@ if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync
     await testBrowser(rest[0] ?? '').catch((error: unknown) => { const message = error instanceof Error ? error.message : String(error); process.stdout.write(`${message}\n${launchFailure(message)}\n`); process.exit(1) })
   } else if (what === 'browser-prepare') {
     await prepareCamoufox().catch((error) => { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1 })
+  } else if (what === 'proxy') {
+    const answer = await proxyServe(rest)
+    process.stdout.write(`${answer.said}\n`)
+    process.exitCode = answer.ok ? 0 : 1
   } else if (what === 'browser') {
     const answer = await browser(rest)
     process.stdout.write(`${answer.said}\n`)
@@ -474,6 +493,10 @@ if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync
     process.exitCode = answer.ok ? 0 : 1
   } else if (what === 'employees') {
     const answer = await readEmployees(rest, data())
+    process.stdout.write(`${answer.said}\n`)
+    process.exitCode = answer.ok ? 0 : 1
+  } else if (what === 'children') {
+    const answer = await children(rest, data())
     process.stdout.write(`${answer.said}\n`)
     process.exitCode = answer.ok ? 0 : 1
   } else if (what === 'start') {

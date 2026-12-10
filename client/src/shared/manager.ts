@@ -60,6 +60,8 @@ export interface ManagerThread {
   /** The channel's name, such as "Telegram" or "Slack"; none for GeckIt. */
   readonly place?: string
   readonly title: string
+  /** The title is the person's own name for it, not the one it came with. */
+  readonly named?: true
   /** The assistant and model this conversation was given when it was made. An empty model is the assistant's default. */
   readonly provider: SessionProvider
   readonly model: string
@@ -154,6 +156,8 @@ export interface ManagerApi {
   pause(): Promise<ManagerView>
   stop(session: ChatSession['id']): Promise<ManagerView>
   setModel(thread: ManagerThread['id'], model: ManagerThread['model']): Promise<ManagerView>
+  /** Names a thread; an empty name gives it back the one it came with. */
+  rename(thread: ManagerThread['id'], name: string): Promise<ManagerView>
   resume(): Promise<ManagerView>
   retry(): Promise<ManagerView>
   restart(): Promise<ManagerView>

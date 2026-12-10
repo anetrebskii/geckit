@@ -13,7 +13,7 @@ import { Icon } from '../ui/Icon'
 import { Menu, Picker } from '../ui/Menu'
 import { Sheet } from '../ui/Sheet'
 import { canStartChecklistGoal, checklistLabel, shownChecklist, TaskChecklistEditor } from './TaskChecklist'
-import { awaitingApproval, currentItem } from '../../../shared/checklists'
+import { awaitingApproval, checklistStopped, currentItem } from '../../../shared/checklists'
 import { MOD } from '../ui/Shortcuts'
 import { hostOf, isRemote } from '../../../shared/hosts'
 import { Chrome } from './Chrome'
@@ -27,6 +27,8 @@ import { ModelDetailsButton } from './ModelDetails'
 import type { Choice } from '../ui/Menu'
 import { projectLabel } from './project'
 import { queueWhy } from './Queued'
+import { WaitNote } from './TaskRefs'
+import { waitingLinks } from '../../../shared/task-links'
 import type { Chat } from './useChat'
 
 const DESKTOP_FILE_PICKER = !ON_PHONE && !document.documentElement.classList.contains('remote-workspace-page')
@@ -122,7 +124,7 @@ function checklistHasFocus(): boolean {
  */
 export function Composer({ chat, onContinue, onChecklist, checklistShown = false }: {
   readonly chat: Chat
-  readonly onContinue?: () => void
+  readonly onContinue?: (queued?: QueuedMessage) => void
   /** On the desktop the checklist opens in the panel beside the conversation, not a dialog. */
   readonly onChecklist?: (() => void) | undefined
   readonly checklistShown?: boolean
@@ -158,7 +160,6 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
     queueNeighbor.current = undefined
   }, [chat.session?.id])
   const [dropping, setDropping] = useState<string | undefined>()
-  const [branching, setBranching] = useState<string | undefined>()
   const [editingGoal, setEditingGoal] = useState<string | undefined>()
   // The phrase a long press or a right click is on, asked about before it goes.
   const [unphrasing, setUnphrasing] = useState<{ readonly phrase: string; readonly at: DOMRect } | undefined>()
@@ -362,7 +363,9 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
   const command = chat.root !== undefined && chat.draft.trim().startsWith('!')
   // A first message, or one to a conversation not working, waits in the queue where as many are working as the limit allows.
   const idle = chat.shown.kind !== 'session' || (chat.session !== undefined && chat.session.state !== 'working' && chat.session.state !== 'asks')
-  const queues = !command && idle && ((chat.full && chat.session?.question !== true) || (chat.session?.queued?.length ?? 0) > 0)
+  // A task that starts after others keeps what is sent until they are Done.
+  const startsAfter = chat.session !== undefined && waitingLinks(chat.session).length > 0
+  const queues = !command && idle && (startsAfter || (chat.full && chat.session?.question !== true) || (chat.session?.queued?.length ?? 0) > 0)
   const checked =
     goal === undefined
       ? ''
@@ -397,7 +400,6 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
   }
   const keepable = draft !== '' && !draft.includes('\n') && !phrases.some((one) => one.trim() === draft)
   const dropped = queued.find((one) => one.id === dropping)
-  const branched = queued.find((one) => one.id === branching)
 
   const pointQueue = (id: string, y: number): void => {
     const list = queueList.current
@@ -428,6 +430,7 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
       {chat.session !== undefined && editingGoal === chat.session.id ? (
         <TaskChecklistEditor
           canStart={!cannot && canStartChecklistGoal(chat.session)}
+          stopped={checklistStopped(chat.session.status)}
           checklist={taskList}
           goal={goalState === undefined ? goal?.condition : undefined}
           personItem={chat.session.personItem}
@@ -486,88 +489,13 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
           </div>
         </div>
       )}
-      {branched === undefined ? null : ON_PHONE ? (
-        <Sheet title="Start a new conversation" onClose={() => setBranching(undefined)}>
-          <p className="branch-quote">{branched.text}</p>
-          <div className="sheet-list">
-            <button
-              type="button"
-              className="sheet-option"
-              onClick={() => {
-                chat.delegate(branched.id, true)
-                setBranching(undefined)
-              }}
-            >
-              <span className="sheet-words">
-                <span className="label">Copy this conversation</span>
-                <span className="says">Everything up to when you queued it</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              className="sheet-option"
-              onClick={() => {
-                chat.delegate(branched.id, false)
-                setBranching(undefined)
-              }}
-            >
-              <span className="sheet-words">
-                <span className="label">Start empty</span>
-                <span className="says">Only this message, in the same folder</span>
-              </span>
-            </button>
-          </div>
-        </Sheet>
-      ) : (
-        <div className="dialog-scrim" onMouseDown={() => setBranching(undefined)}>
-          <div className="dialog" onMouseDown={(event) => event.stopPropagation()}>
-            <h2>Start a new conversation with it?</h2>
-            <p className="branch-quote">{branched.text}</p>
-            <div className="branch-choices">
-              <button
-                type="button"
-                className="branch-choice"
-                autoFocus
-                onClick={() => {
-                  chat.delegate(branched.id, true)
-                  setBranching(undefined)
-                }}
-              >
-                <Icon name="copy" size={16} />
-                <span className="sheet-words">
-                  <span className="label">Copy this conversation</span>
-                  <span className="says">Everything up to when you queued it, then this message</span>
-                </span>
-              </button>
-              <button
-                type="button"
-                className="branch-choice"
-                onClick={() => {
-                  chat.delegate(branched.id, false)
-                  setBranching(undefined)
-                }}
-              >
-                <Icon name="plus" size={16} />
-                <span className="sheet-words">
-                  <span className="label">Start empty</span>
-                  <span className="says">Only this message, in the same folder</span>
-                </span>
-              </button>
-            </div>
-            <div className="dialog-actions">
-              <button type="button" className="quiet" onClick={() => setBranching(undefined)}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
       {approval === undefined ? null : (
         <div className="approval-bar" role="status">
           <span className="approval-bar-text">Waiting for your approval: <strong>{approval.title.trim()}</strong></span>
           <button type="button" className="primary" onClick={approve}>Approve</button>
         </div>
       )}
+      {chat.session === undefined ? null : <WaitNote key={chat.session.id} session={chat.session} sessions={chat.everyone} colors={chat.settings.projectColors} />}
       {chat.trouble === '' ? null : <p className="composer-trouble" role="alert">{chat.trouble}</p>}
       {queued.length === 0 ? null : (
         <div className="queued">
@@ -687,12 +615,12 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
               <button
                 type="button"
                 className="icon-button"
-                disabled={queueLocked}
-                aria-label="Start a new conversation with it"
-                title="Start a new conversation with it, in this folder, rather than wait here"
-                onClick={() => setBranching(one.id)}
+                disabled={queueLocked || onContinue === undefined}
+                aria-label="Create child task with this message"
+                title="Create child task with this message"
+                onClick={() => onContinue?.(one)}
               >
-                <Icon name="branch" size={12} />
+                <Icon name="child" size={12} />
               </button>
               <button
                 type="button"
@@ -1011,18 +939,18 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
             <button
               type="button"
               className={`${goalPicker}${currentItem(taskList)?.state === 'approval' ? ' approval' : ''}`}
-              title={goal === undefined ? checklistLabel(taskList) : goalState === undefined ? `Now: ${goal.condition.replace(/[.\s]+$/, '')}. ${checked}` : `${goalState}: ${goal.condition}`}
+              title={goal === undefined ? checklistLabel(taskList, checklistStopped(chat.session?.status)) : goalState === undefined ? `Now: ${goal.condition.replace(/[.\s]+$/, '')}. ${checked}` : `${goalState}: ${goal.condition}`}
               aria-expanded={onChecklist === undefined ? undefined : checklistShown} onClick={() => { if (onChecklist !== undefined) onChecklist(); else setEditingGoal(chat.session?.id) }}
             >
               {goalState !== undefined ? <span className="goal-state">{goalState}</span> : goal === undefined ? null : <span className="remote-dot" />}
-              <span className="goal-text">{goalState === undefined ? '' : '· '}{checklistLabel(taskList)}</span>
+              <span className="goal-text">{goalState === undefined ? '' : '· '}{checklistLabel(taskList, checklistStopped(chat.session?.status))}</span>
               <Icon name="down" size={11} />
             </button>
           )}
           {chat.root !== undefined && goal === undefined && GOAL.test(chat.draft) ? (
             <span className="composer-hint">{assistant} keeps working until this holds</span>
           ) : null}
-          {queues ? <span className="composer-hint">{queueWhy(chat.lineup)}</span> : null}
+          {queues && !startsAfter ? <span className="composer-hint">{queueWhy(chat.lineup)}</span> : null}
           {command ? (
             <span className="composer-hint command">
               Runs in {projectLabel(chat.root)}. {assistant} sees what it prints with your next message
@@ -1030,6 +958,7 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
           ) : null}
           <KeptRecording dictation={dictation} />
           <div className="spacer" />
+          <div className="composer-tail">
           {shownAway === undefined ? null : (
             <span className={`host-waiting ${host?.state ?? ''}`}>
               {host === undefined ? null : <HostDot state={host.state} />}
@@ -1040,14 +969,14 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
             <button
               type="button"
               className="icon-button"
-              title="Continue with another model"
-              aria-label="Continue with another model"
+              title="Create child task"
+              aria-label="Create child task"
               onClick={(event) => {
                 event.currentTarget.focus()
                 onContinue()
               }}
             >
-              <Icon name="branch" size={15} />
+              <Icon name="child" size={15} />
             </button>
           )}
           <SendControls
@@ -1065,6 +994,7 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
             onStop={chat.stop}
             stopTitle={chat.settings.chatView === 'board' ? `Stop (${MOD}+.)` : `Stop (Esc, ${MOD}+.)`}
           />
+          </div>
         </div>
         <PhoneDictationStatus dictation={dictation} />
         {/* The chip row has no room for the hint, so on the phone it has a line of its own over the field. */}
@@ -1080,7 +1010,7 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
           </div>
         ) : ON_PHONE && command ? (
           <div className="phone-hint command">Runs in {projectLabel(chat.root)} now. Claude sees what it prints with your next message</div>
-        ) : ON_PHONE && queues ? (
+        ) : ON_PHONE && queues && !startsAfter ? (
           <div className="phone-hint">{queueWhy(chat.lineup)}</div>
         ) : ON_PHONE && chat.working && (draft !== '' || chat.pictures.length > 0) ? (
           <div className="phone-hint">Waits its turn: it goes once Claude has answered</div>

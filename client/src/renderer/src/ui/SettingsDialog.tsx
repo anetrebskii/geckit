@@ -11,7 +11,7 @@ import { hostOf } from '../../../shared/hosts'
 import { homePath, projectLabel, projectName } from '../chat/project'
 import { Icon } from './Icon'
 import extensionIcon from '../../../../extension/icons/128.png'
-import { Picker } from './Menu'
+import { Menu, Picker } from './Menu'
 import { MOD, said } from './Shortcuts'
 import { Version } from './UpdateNotice'
 import { BrowserProfiles } from './BrowserProfiles'
@@ -60,10 +60,10 @@ const SECTIONS: readonly { readonly value: Section; readonly label: string }[] =
   { value: 'channels', label: 'Channels' },
   { value: 'profiles', label: 'Profiles' },
   { value: 'hosts', label: 'Hosts' },
+  { value: 'phone', label: 'Devices' },
   { value: 'checklists', label: 'Checklists' },
   { value: 'phrases', label: 'Phrases' },
   { value: 'correct', label: 'Correct and dictation' },
-  { value: 'phone', label: 'Phone' },
   { value: 'version', label: 'Version' },
 ]
 
@@ -196,7 +196,7 @@ export function SectionBody({
             {section === 'checklists' ? <ChecklistsSection settings={settings} change={change} /> : null}
             {section === 'phrases' ? <Phrases settings={settings} change={change} /> : null}
             {section === 'correct' ? <Correct settings={settings} change={change} /> : null}
-            {section === 'phone' ? <PhoneAccess on={settings.phone} change={(phone) => change({ phone })} /> : null}
+            {section === 'phone' ? <PhoneAccess /> : null}
             {section === 'version' ? <Updates settings={settings} change={change} /> : null}
     </>
   )
@@ -846,20 +846,78 @@ function Correct({ settings, change }: Part): React.JSX.Element {
 /** Where the phone app is handed out before it is in the App Store. */
 const TESTFLIGHT = 'https://testflight.apple.com/join/7B7vbk2e'
 
-export function PhoneAccess({ on, change }: { readonly on: boolean; readonly change: (on: boolean) => void }): React.JSX.Element {
+type DeviceView = NonNullable<PhoneView['devices']>[number]
+
+/** A device as the computer knows it: the name it gave, whether it is here now or when it last was, and Remove in its menu after a question, as Secrets' rows. */
+function DeviceRow({ device }: { readonly device: DeviceView }): React.JSX.Element {
+  const [asking, setAsking] = useState(false)
+  const [more, setMore] = useState<DOMRect>()
+  const phone = /phone/i.test(device.name)
+  return (
+    <li className={`browser-profile device-row${asking ? ' asking' : ''}`} onKeyDown={(event) => { if (event.key === 'Escape' && asking) { event.preventDefault(); event.stopPropagation(); setAsking(false) } }}>
+      <div className="browser-profile-main">
+        <span className="secret-row-icon" aria-hidden="true"><Icon name={phone ? 'phone' : 'display'} size={16} /></span>
+        <div className="browser-profile-lines">
+          <div className="browser-profile-title">
+            <strong>{device.name}</strong>
+            {device.live ? <span className="browser-profile-status on">Connected</span> : null}
+          </div>
+          <p className="secret-row-line faint">{device.live || device.seen === undefined ? `Added ${dayOf(device.created)}` : `Last connected ${whenOf(device.seen)}`}</p>
+        </div>
+        {asking ? null : <div className="browser-profile-actions">
+          <button type="button" className="icon-button" aria-label={`More for ${device.name}`} aria-haspopup="menu" aria-expanded={more !== undefined} onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setMore((was) => was === undefined ? box : undefined) }}><Icon name="more" size={16} /></button>
+        </div>}
+      </div>
+      {asking ? (
+        <div className="browser-profile-confirm">
+          <p>Remove {device.name}? It loses access at once and needs a new code to connect again.</p>
+          <div className="browser-profile-confirm-actions">
+            <button type="button" className="quiet" autoFocus onClick={() => setAsking(false)}>Cancel</button>
+            <button type="button" className="primary danger" onClick={() => window.geckit.phone.remove(device.id)}>Remove</button>
+          </div>
+        </div>
+      ) : null}
+      {more === undefined ? null : <Menu anchor={more} choices={[{ value: 'remove', label: 'Remove', icon: 'trash', danger: true }]} autoFocus onPick={() => { setMore(undefined); setAsking(true) }} onClose={() => setMore(undefined)} />}
+    </li>
+  )
+}
+
+const DAY_SAID = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
+const dayOf = (at: number): string => DAY_SAID.format(at)
+const whenOf = (at: number): string => {
+  const minutes = Math.floor((Date.now() - at) / 60_000)
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${String(minutes)} min ago`
+  if (minutes < 24 * 60) return `${String(Math.floor(minutes / 60))} h ago`
+  return dayOf(at)
+}
+
+export function PhoneAccess(): React.JSX.Element {
   const [view, setView] = useState<PhoneView>({ count: 0 })
+  const [adding, setAdding] = useState(false)
   const [copied, setCopied] = useState(false)
 
   useEffect(() => {
     void window.geckit.phone.state().then(setView)
-    // A code works once and for five minutes, so the one shown is asked for again while this is open.
+    // A device connects without telling this window, so the list is asked for again while it is open.
     const again = window.setInterval(() => void window.geckit.phone.state().then(setView), 30_000)
     const off = window.geckit.phone.onState(setView)
     return () => {
       window.clearInterval(again)
       off()
     }
-  }, [on])
+  }, [])
+
+  useEffect(() => {
+    if (!adding) return
+    window.geckit.phone.newCode()
+    // A code works once and for five minutes, so the one shown is replaced each minute.
+    const renew = window.setInterval(() => window.geckit.phone.newCode(), 60_000)
+    return () => {
+      window.clearInterval(renew)
+      window.geckit.phone.hideCode()
+    }
+  }, [adding])
 
   const copy = (code: string): void => {
     void navigator.clipboard.writeText(code).then(() => {
@@ -868,41 +926,38 @@ export function PhoneAccess({ on, change }: { readonly on: boolean; readonly cha
     })
   }
 
+  const devices = view.devices === undefined ? undefined : [...view.devices].sort((a, b) => Number(b.live) - Number(a.live) || (b.seen ?? b.created) - (a.seen ?? a.created))
   return (
-    <section className="assistant-settings phone-settings" aria-labelledby="phone-settings-title">
-      <div className="provider-library-head">
-        <h3 id="phone-settings-title">Phone</h3>
-      </div>
-      <div className="assistant-options">
-        <label className="assistant-option">
-          <span className="assistant-option-copy">
-            <span className="assistant-option-name">Phone Access</span>
-            <span className="assistant-option-description">Open your tasks and conversations from the GeckIt app on your iPhone.</span>
-          </span>
-          <input className="assistant-toggle" type="checkbox" role="switch" aria-label="Phone access" checked={on} onChange={(event) => change(event.target.checked)} />
-        </label>
-      </div>
-      {!on ? null : (
-        <>
-          <h4 className="phone-pair-title">Connect a Phone</h4>
-          <div className="assistant-options phone-pair">
+    <section className="secrets-section devices-section" aria-labelledby="devices-title">
+      <header className="browser-profiles-header">
+        <div className="secrets-heading">
+          <h4 id="devices-title">Devices</h4>
+          <p>Phones and computers that open your tasks and conversations from this computer.</p>
+        </div>
+        <button type="button" className="quiet browser-profiles-new" disabled={adding} onClick={() => setAdding(true)}><Icon name="plus" size={14} />Connect device</button>
+      </header>
+      <div className="browser-profiles-group">
+        {!adding ? null : (
+          <div className="device-pair">
             <div className="phone-pair-body">
               {view.qr === undefined ? <span className="phone-pair-qr skeleton-line" aria-busy="true" /> : <img className="phone-pair-qr" src={view.qr} alt="Code to scan with the GeckIt app" width={148} height={148} />}
               <ol className="phone-pair-steps">
-                <li>Install GeckIt on your iPhone from <a href={TESTFLIGHT} onClick={(event) => { event.preventDefault(); window.geckit.chat.openLink(TESTFLIGHT) }}>TestFlight</a>.</li>
+                <li>Install GeckIt on the device. On iPhone it is on <a href={TESTFLIGHT} onClick={(event) => { event.preventDefault(); window.geckit.chat.openLink(TESTFLIGHT) }}>TestFlight</a>.</li>
                 <li>Open GeckIt and tap <b>Scan Code</b>.</li>
                 <li>Point the camera at this code.</li>
               </ol>
             </div>
             <div className="phone-pair-foot">
-              <span>Or copy the code and paste it in the app. A code works once, for five minutes.</span>
-              <button type="button" className="quiet" disabled={view.code === undefined} onClick={() => copy(view.code ?? '')}>{copied ? 'Copied' : 'Copy Code'}</button>
-              <button type="button" className="quiet" onClick={() => window.geckit.phone.newCode()}>New Code</button>
+              <span>Or copy the code and paste it in the app. It works once, for five minutes.</span>
+              <button type="button" className="quiet" disabled={view.code === undefined} onClick={() => copy(view.code ?? '')}>{copied ? 'Copied' : 'Copy code'}</button>
+              <button type="button" className="quiet" onClick={() => setAdding(false)}>Cancel</button>
             </div>
           </div>
-          {view.trouble === undefined ? null : <p className="phone-error" role="alert">{view.trouble}</p>}
-        </>
-      )}
+        )}
+        {devices === undefined ? null : devices.length === 0 ? (adding ? null : <p className="secrets-empty">No devices yet. Connect your phone to follow conversations away from this computer.</p>)
+          : <ul className="browser-profiles-list">{devices.map((one) => <DeviceRow key={one.id} device={one} />)}</ul>}
+      </div>
+      {view.trouble === undefined ? null : <p className="secret-error" role="alert">{view.trouble}</p>}
     </section>
   )
 }

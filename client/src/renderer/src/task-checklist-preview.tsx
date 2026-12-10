@@ -17,6 +17,17 @@ Object.assign(window, { geckit: { platform: 'darwin', home: '/Users/alex', copy:
 const { Composer } = await import('./chat/Composer')
 const { Transcript } = await import('./chat/Transcript')
 const { shownChecklist, TaskChecklistEditor } = await import('./chat/TaskChecklist')
+const { ConversationLinks } = await import('./chat/TaskRefs')
+const LINKS = [
+  { url: 'https://github.com/formula-ga/formula-builder/pull/4805', text: '#4805' },
+  { url: 'https://github.com/twins-ai/Twins-AI-Infrastructure/pull/612' },
+  { url: 'https://github.com/anetrebskii/geckit/blob/main/client/src/renderer/src/chat/Chat.tsx' },
+  { url: 'https://github.com/anetrebskii/geckit/commit/d4bf57db1c2e' },
+  { url: 'https://www.forumhouse.ru/auth/register' },
+  { url: 'https://geckit-signal.web.app/browser?view=5ffddae2' },
+  { url: 'http://localhost:5199/task-checklist-preview.html' },
+  ...Array.from({ length: 9 }, (_, index) => ({ url: `https://github.com/twins-ai/claude-skills/issues/${String(20 + index)}` })),
+]
 
 const START: TaskChecklist = { from: { id: 'c1', name: 'Feature flow' }, items: [
   { id: 'i1', title: 'UX doc approved', description: 'docs/ux has the change and Alex said yes', check: 'person', state: 'passed' },
@@ -82,7 +93,7 @@ function Preview(): React.JSX.Element {
         <div className="talk-column"><Transcript at={session.id} items={items} working onAnswer={noop} onAgain={noop} onFile={noop} onStopShell={noop} onTypeShell={noop} onBackground={noop} onContinue={noop} onRetry={noop} tasks={undefined} onTasks={noop} find={query.has('find') ? 0 : undefined} onFindClose={noop} />
           <Composer chat={fake} onChecklist={phone ? undefined : () => setShown(!shown)} checklistShown={shown} />
         </div>
-        {shown && !phone ? <TaskChecklistEditor key={session.id} panel goal={session.goal?.condition} checklist={shownChecklist(session.checklist, session.goal?.condition, session.goalMet)} onSave={(next, typing) => fake.setChecklist(session.id, next, typing)} onClear={() => fake.setChecklist(session.id, { items: [] })} onClose={() => setShown(false)} saveAs={{ settings, change: fake.change, title: session.title, root: session.root }} /> : null}
+        {shown && !phone ? <TaskChecklistEditor key={session.id} panel goal={session.goal?.condition} checklist={shownChecklist(session.checklist, session.goal?.condition, session.goalMet)} onSave={(next, typing) => fake.setChecklist(session.id, next, typing)} onClear={() => fake.setChecklist(session.id, { items: [] })} onClose={() => setShown(false)} saveAs={{ settings, change: fake.change, title: session.title, root: session.root }} below={query.has('links') ? <ConversationLinks links={LINKS} /> : undefined} /> : null}
       </div>
     </div>
   </main>

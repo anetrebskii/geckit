@@ -1,7 +1,8 @@
 import type { SessionItem, SessionItems } from '../api'
 import type { CoreEvent } from '../../core/events'
 
-const LATEST = new Set<CoreEvent['name']>(['chat:sessions', 'chat:listStatus', 'chat:accountChanged', 'chat:plan', 'chat:plans', 'lineup:changed', 'employees:changed', 'settings:changed', 'hosts:changed', 'manager:view', 'channels:changed', 'peer:shares', 'speech:model'])
+/** Events that carry a whole state, so a listener needs only the last one. */
+export const LATEST = new Set<CoreEvent['name']>(['chat:sessions', 'chat:listStatus', 'chat:accountChanged', 'chat:plan', 'chat:plans', 'lineup:changed', 'employees:changed', 'settings:changed', 'hosts:changed', 'manager:view', 'channels:changed', 'peer:shares', 'speech:model'])
 
 /** Folds a burst of events into fewer that leave a listener in the same state: whole-state events keep their last, item updates of one conversation become one. */
 export function coalesceEvents(events: readonly CoreEvent[]): CoreEvent[] {

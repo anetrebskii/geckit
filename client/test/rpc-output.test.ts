@@ -56,10 +56,16 @@ it('preserves snapshots around ordered events and replies and waits for the actu
 it('keeps replacement snapshots bounded and still rejects an irreducible queue over the limit', () => {
   const socket = new SlowSocket()
   const output = new RpcOutput(socket, vi.fn(), 12)
-  output.send(Buffer.from('first'))
-  for (let i = 0; i < 1000; i++) output.send(Buffer.from('12345678'), 'a')
+  output.send(Buffer.from('first'), undefined, undefined, 'bootstrap')
+  for (let i = 0; i < 1000; i++) output.send(Buffer.from('12345678'), 'a', undefined, 'chat:items')
   socket.writableLength = 2
-  expect(() => output.send(Buffer.from('xxx'))).toThrow('output queue is full')
+  expect(() => output.send(Buffer.from('xxx'), undefined, undefined, 'lineup:changed')).toThrow(expect.objectContaining({
+    message: expect.stringContaining('output queue is full'),
+    pressure: {
+      frame: 'lineup:changed', frameBytes: 3, bufferedBytes: 10, blockedMs: expect.any(Number),
+      largestQueued: [{ frame: 'chat:items', bytes: 8 }, { frame: 'bootstrap', bytes: 2 }],
+    },
+  }))
   socket.writableLength = 0
   output.send(Buffer.from('1234'))
   socket.drain()

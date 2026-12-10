@@ -7,7 +7,7 @@ import { dispatchProduct } from './product-cli'
 import { createTags, deleteTag, editTag, usedTags } from './tags'
 import { homedir, hostname } from 'node:os'
 import { join } from 'node:path'
-import type { BrowserLocationOverrides, ChatSession, TagChange, TaskTag, ViewInput } from '../shared/api'
+import type { BrowserLocationOverrides, BrowserProxy, ChatSession, TagChange, TaskTag, ViewInput } from '../shared/api'
 import type { Answered, ConversationContinuation, CorrectRequest, Recording, SessionMessage, Settings, ShortcutDraft, TranscribeRequest } from '../shared/api'
 import { assistantsIn, providerOf, shownProjects, resumeCommand } from '../shared/api'
 import type { EmployeeDraft } from '../shared/employees'
@@ -19,8 +19,9 @@ import type { ChannelJson } from '../shared/channels'
 import type { ChannelChange, ChannelId, ChannelInspectRequest } from '../shared/channels'
 import { recordedNote } from '../shared/recording'
 import { commandsFor } from '../main/commands'
-import { continueConversation, prepareConversation, writeConversationExport } from '../main/conversation-export'
+import { continueConversation, followUp, prepareConversation, writeConversationExport } from '../main/conversation-export'
 import { correct } from '../main/correct'
+import { cliPath } from '../main/guide'
 import { fileShown } from '../main/file-shown'
 import { isThere } from '../main/file-at'
 import { projectFiles } from '../main/files'
@@ -32,7 +33,7 @@ import { keepToken, pushTo } from '../main/push'
 import type { SessionNotice } from '../shared/api'
 import { localFetch } from '../main/local-page'
 import { browserBridgeOn, browserBridgeState, openTest, stopTest } from '../cli/browser'
-import { deleteTestProfile, makeTestAccount, updateBrowserLocation, updateTestProfile } from '../cli/testing'
+import { deleteTestProfile, makeTestAccount, updateBrowserLocation, updateBrowserProxy, updateTestProfile } from '../cli/testing'
 import { signInLink, viewEnd, viewFrame, viewInput, viewStart } from '../cli/live-view'
 import { runCli } from './cli-run'
 import { deleteFindModel, fetchFindModel, findModelServer } from '../cli/find-model'
@@ -55,6 +56,9 @@ import { dataDirectory } from './platform'
 import { runningSecrets } from './secrets'
 import type { SecretEntry, SecretLifetime } from '../shared/secrets'
 import type { SealedValue } from '../shared/secret-seal'
+import { TURNS, foldFor, turnsOf } from './client-view'
+
+const LOCAL_CHAT_VIEW = new Set(['steps'])
 
 export function uninstallProvider(runtime: Pick<CoreRuntime, 'managerView'> & { readonly sessions: Pick<Sessions, 'providerInUse' | 'setInstructions' | 'refresh'> }, id: string, safe = false): Promise<void> {
   const { sessions } = runtime
@@ -119,8 +123,9 @@ export function application(runtime: CoreRuntime) {
     const found = await sessions.search(roots, asked)
     return [...sessions.queuedHolding(roots, asked).filter((hit) => !found.some((one) => one.id === hit.id)), ...found].filter((one) => assistantsIn(getSettings()).includes(providerOf(one.id)))
   }
+  const exportDeps = () => ({ directory: join(dataDirectory(), 'conversation-exports'), settings: getSettings, snapshot: (id: string) => sessions.snapshot(id), send: (message: SessionMessage) => sessions.send(message), upload: (root: string, path: string) => hostUpload(routes, root, path), cli: cliPath() })
   const transfer = (request: ConversationContinuation, copy = false) => {
-    const deps = { directory: join(dataDirectory(), 'conversation-exports'), settings: getSettings, snapshot: (id: string) => sessions.snapshot(id), send: (message: SessionMessage) => sessions.send(message), upload: (root: string, path: string) => hostUpload(routes, root, path) }
+    const deps = exportDeps()
     return copy ? prepareConversation(request, deps).then((message) => sessions.prepare(message)) : continueConversation(request, deps)
   }
   const forwardLink = async (root: string, href: string) => {
@@ -168,7 +173,8 @@ export function application(runtime: CoreRuntime) {
   return {
     'service:bootstrap': async () => {
       void sessions.refresh(getSettings().projects).then(() => runtime.refreshManager()).catch(() => undefined)
-      return { ...runtime.current(), manager: runtime.managerView(), speech: speechModel(), home: homedir(), platform: process.platform, name: machineName(hostname()), version }
+      const state: Omit<ReturnType<CoreRuntime['current']>, 'sessionRevision'> & { readonly sessionRevision?: number } = runtime.current()
+      return { ...state, manager: runtime.managerView(), speech: speechModel(), home: homedir(), platform: process.platform, name: machineName(hostname()), version }
     },
     /** What a remote workspace needs of this computer to start, without the whole state that `service:bootstrap` carries. */
     'service:about': () => ({ speech: speechModel(), home: homedir(), platform: process.platform, name: machineName(hostname()), version }),
@@ -218,6 +224,7 @@ export function application(runtime: CoreRuntime) {
     'browser:account': (name: string, note: string) => makeTestAccount(name, note, undefined, true),
     'browser:updateTest': (name: string, next: string, note: string) => updateTestProfile(name, next, note),
     'browser:locationSettings': (name: string | null, location: BrowserLocationOverrides) => updateBrowserLocation(name, location),
+    'browser:proxySettings': (name: string | null, proxy: BrowserProxy | null) => updateBrowserProxy(name, proxy),
     'browser:signInLink': (name: string) => signInLink(name),
     'browser:viewStart': (name: string, url?: string, token?: string) => viewStart(name, url, token),
     'browser:viewFrame': (name: string) => viewFrame(name),
@@ -328,13 +335,18 @@ export function application(runtime: CoreRuntime) {
     'chat:items': (...args: Parameters<Sessions['items']>) => sessions.items(...args),
     /** What a client view reads of a conversation, the Manager's included. */
     'chat:viewItems': (id: string) => sessions.isManager(id) ? sessions.inspectManager(id) : sessions.items(id),
-    'chat:schedule': (...args: Parameters<Sessions['schedule']>) => sessions.schedule(...args),
+    'chat:viewRecentItems': async (id: string) => {
+      const items = await sessions.recentItems(id, TURNS)
+      return items === undefined ? undefined : turnsOf(foldFor(LOCAL_CHAT_VIEW, id, items), TURNS).items
+    },
+    'chat:schedule': async (message: Parameters<Sessions['schedule']>[0]) => sessions.schedule(await followUp(message, exportDeps())),
     'chat:preparedDraft': (...args: Parameters<Sessions['preparedDraft']>) => sessions.preparedDraft(...args),
     'chat:savePreparedDraft': (...args: Parameters<Sessions['savePreparedDraft']>) => sessions.savePreparedDraft(...args),
     'chat:links': (...args: Parameters<Sessions['links']>) => sessions.links(...args),
     'chat:steer': (...args: Parameters<Sessions['steer']>) => sessions.steer(...args),
     'chat:retry': (...args: Parameters<Sessions['retry']>) => sessions.retry(...args),
-    'chat:send': (message: SessionMessage) => sessions.send(message),
+    'chat:retryVpn': () => sessions.retryVpn(),
+    'chat:send': async (message: SessionMessage) => sessions.send(await followUp(message, exportDeps())),
     'chat:answer': (...args: Parameters<Sessions['answer']>) => sessions.answer(...args),
     'chat:answerRequest': (...args: Parameters<Sessions['answerRequest']>) => sessions.answerRequest(...args),
     'chat:startAll': (...args: Parameters<Sessions['startAll']>) => sessions.startAll(...args),
@@ -353,6 +365,7 @@ export function application(runtime: CoreRuntime) {
     'chat:mark': (id: string, status: Parameters<Sessions['mark']>[1]) => sessions.mark(id, status, { executor: 'user', origin: 'desktop' }),
     'chat:markPhone': (id: string, status: Parameters<Sessions['mark']>[1]) => sessions.mark(id, status, { executor: 'user', origin: 'phone' }),
     'chat:keep': (...args: Parameters<Sessions['keep']>) => sessions.keep(...args),
+    'chat:followParent': (...args: Parameters<Sessions['followParent']>) => sessions.followParent(...args),
     'chat:watching': (...args: Parameters<Sessions['watching']>) => sessions.watching(...args),
     'chat:read': (...args: Parameters<Sessions['read']>) => sessions.read(...args),
     'chat:remote': (...args: Parameters<Sessions['remote']>) => sessions.remote(...args),
@@ -387,11 +400,14 @@ export function application(runtime: CoreRuntime) {
       setSettings({ taskTags: catalog, tagFilter: filter })
       return { removedFrom }
     },
+    'chat:link': (...args: Parameters<Sessions['link']>) => sessions.link(...args),
+    'chat:taskId': (...args: Parameters<Sessions['taskId']>) => sessions.taskId(...args),
     'chat:snapshot': (...args: Parameters<Sessions['snapshot']>) => sessions.snapshot(...args),
     'chat:prepare': (...args: Parameters<Sessions['prepare']>) => sessions.prepare(...args),
     'manager:pause': (...args: Parameters<typeof manager.pause>) => manager.pause(...args),
     'manager:stop': (...args: Parameters<typeof manager.stop>) => manager.stop(...args),
     'manager:setModel': (...args: Parameters<typeof manager.setModel>) => manager.setModel(...args),
+    'manager:rename': (...args: Parameters<typeof manager.rename>) => manager.rename(...args),
     'manager:resume': (...args: Parameters<typeof manager.resume>) => manager.resume(...args),
     'manager:retry': (...args: Parameters<typeof manager.retry>) => manager.retry(...args),
     'manager:restart': (...args: Parameters<typeof manager.restart>) => manager.restart(...args),

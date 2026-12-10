@@ -18,14 +18,17 @@ export function shownChecklist(checklist: TaskChecklist | undefined, goal: strin
 }
 
 /** What the composer's control says about a task's checklist. */
-export function checklistLabel(checklist: TaskChecklist): string {
+export function checklistLabel(checklist: TaskChecklist, stopped = false): string {
   const { passed, all } = checklistProgress(checklist)
   if (all === 0) return 'Checklist'
   const count = `${String(passed)}/${String(all)}`
   if (checklistDone(checklist)) return `${count} · Done`
+  if (stopped) return `${count} · ${String(all - passed)} skipped`
   const now = currentItem(checklist)
   return now?.state === 'approval' ? `${count} · Approve: ${now.title}` : `${count} · ${now?.title ?? ''}`
 }
+
+const fromList = (checklist: TaskChecklist): readonly ChecklistItem[] => (checklist.items.length === 0 ? [newItem()] : checklist.items)
 
 const plain = (list: readonly ChecklistItem[]): string => JSON.stringify(list.filter((one) => one.title.trim() !== '').map(({ state: _state, ...one }) => ({ ...one, title: one.title.trim() })))
 
@@ -36,7 +39,7 @@ export function canStartChecklistGoal(session: ChatSession): boolean {
   return (session.state === 'idle' || session.state === 'unread') && session.prepared !== true && session.goal === undefined && session.personItem === undefined && session.heldSend !== true && !session.queued?.length
 }
 
-/** The task's checklist, ticked as goals are met and edited by the person. Every change saves itself; ticks that land meanwhile are kept, and an edit made elsewhere shows when nothing here is waiting to save. */
+/** The task's checklist, ticked as goals are met and edited by the person. Every change saves itself; ticks that land meanwhile are kept, and an edit made elsewhere shows when nothing here is waiting to save and the caret is not in an item. */
 /** What saving a task's items as a checklist needs: the settings it goes into, and the task's title and folder for its name and place. */
 export interface SaveAs {
   readonly settings: Settings
@@ -45,7 +48,7 @@ export interface SaveAs {
   readonly root: string | undefined
 }
 
-export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onClear, onClose, panel = false, canStart = false, saveAs, above }: {
+export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onClear, onClose, panel = false, canStart = false, stopped = false, saveAs, above, below }: {
   readonly checklist: TaskChecklist
   /** The conversation's goal now, so the item it was set from stands out. */
   readonly goal?: string | undefined
@@ -57,11 +60,15 @@ export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onCle
   /** Beside the conversation on the desktop, shown and hidden from the header. */
   readonly panel?: boolean
   readonly canStart?: boolean
+  /** Done or Archived: no next goal is set, and the items not passed are skipped. */
+  readonly stopped?: boolean
   readonly saveAs?: SaveAs | undefined
   /** What the panel shows over the checklist: the task's tags. */
   readonly above?: React.ReactNode
+  /** Drawn under the checklist in the panel. */
+  readonly below?: React.ReactNode
 }): React.JSX.Element {
-  const [items, setItems] = useState<readonly ChecklistItem[]>(() => (checklist.items.length === 0 ? [newItem()] : checklist.items))
+  const [items, setItems] = useState<readonly ChecklistItem[]>(() => fromList(checklist))
   const [ticked, setTicked] = useState<ReadonlyMap<string, boolean>>(new Map())
   const [waiting, setWaiting] = useState(false)
   const [seen, setSeen] = useState(checklist)
@@ -70,12 +77,14 @@ export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onCle
   const [clearing, setClearing] = useState(false)
   const [saving, setSaving] = useState(false)
   const typing = useRef(false)
+  const [inItem, setInItem] = useState(false)
   const held = useRef(false)
   const addButton = useRef<HTMLButtonElement>(null)
   if (seen !== checklist) {
     setSeen(checklist)
     setTicked((was) => (was.size === 0 ? was : new Map([...was].filter(([id, passed]) => (checklist.items.find((one) => one.id === id)?.state === 'passed') !== passed))))
-    if (!waiting && plain(items) !== plain(checklist.items)) setItems(checklist.items.length === 0 ? [newItem()] : checklist.items)
+    // While the caret is in an item, a list sent before the last save would take that row away under it; it is read on leaving instead.
+    if (!waiting && !inItem && plain(items) !== plain(checklist.items)) setItems(fromList(checklist))
   }
   useEffect(() => {
     if (ON_PHONE || panel) return
@@ -88,7 +97,9 @@ export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onCle
   const latest = new Map(checklist.items.map((one) => [one.id, one.state]))
   const merged: readonly ChecklistItem[] = items.map((one) => {
     const mine = ticked.get(one.id)
-    const state = mine === undefined ? latest.get(one.id) ?? one.state : mine ? 'passed' : undefined
+    // An unchecked item has no state, even when the local copy was checked.
+    const saved = latest.has(one.id) ? latest.get(one.id) : one.state
+    const state = mine === undefined ? saved : mine ? 'passed' : undefined
     const { state: _state, ...rest } = one
     return state === undefined ? rest : { ...rest, state }
   })
@@ -119,8 +130,12 @@ export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onCle
   const typed = (event: React.FocusEvent): void => {
     if (!field(event.target) || (field(event.relatedTarget) && event.currentTarget.contains(event.relatedTarget as Node))) return
     typing.current = false
+    setInItem(false)
     const { draft: next, ready: some, waiting: unsaved } = pending.current
-    if (!unsaved && !held.current) return
+    if (!unsaved && !held.current) {
+      if (plain(items) !== plain(checklist.items)) setItems(fromList(checklist))
+      return
+    }
     held.current = false
     setWaiting(false)
     if (some) onSave(next, false)
@@ -142,10 +157,11 @@ export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onCle
   }
   const body = (
     <>
-      <div className="task-checklist-items" onFocus={(event) => { if (field(event.target)) typing.current = true }} onBlur={typed}>
+      <div className="task-checklist-items" onFocus={(event) => { if (!field(event.target)) return; typing.current = true; setInItem(true) }} onBlur={typed}>
         <ChecklistItems
           items={merged}
           current={now?.id}
+          skipped={stopped}
           active={now !== undefined && (now.check === 'person' ? now.state === undefined && personItem === now.id : goal !== undefined && itemCondition(now) === goal.trim())}
           focus={focus}
           onChange={edit}
@@ -160,7 +176,7 @@ export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onCle
           <Icon name="plus" size={11} />
           Add an item
         </button>
-        {canStart && now?.check !== 'person' && nextCondition(draft) !== undefined ? (
+        {canStart && !stopped && now?.check !== 'person' && nextCondition(draft) !== undefined ? (
           <button type="button" className="primary" onClick={() => {
             held.current = false
             setWaiting(false)
@@ -170,7 +186,7 @@ export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onCle
         ) : null}
       </div>
       <ChecklistNotes checklist={draft} />
-      <p className="checklist-hint task-checklist-hint">Changes save as you make them. Each item becomes the goal in turn; when its goal is met, GeckIt ticks it and sets the next.</p>
+      <p className="checklist-hint task-checklist-hint">{stopped && !checklistDone(draft) ? 'This task is closed, so the items not passed are skipped. Move it back to In progress to work through them.' : 'Changes save as you make them. Each item becomes the goal in turn; when its goal is met, GeckIt ticks it and sets the next.'}</p>
     </>
   )
   const { passed, all } = checklistProgress(draft)
@@ -193,7 +209,7 @@ export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onCle
       <header className="task-checklist-panel-head">
         <div className="task-checklist-panel-title">
           <h3>{title}</h3>
-          {all === 0 ? null : <span>{checklistDone(draft) ? 'All done' : `${String(passed)} of ${String(all)} done`}</span>}
+          {all === 0 ? null : <span>{checklistDone(draft) ? 'All done' : `${String(passed)} of ${String(all)} done${stopped ? `, ${String(all - passed)} skipped` : ''}`}</span>}
         </div>
         {checklist.items.length === 0 && !canSaveAs ? null : (
           <button type="button" className="icon-button" aria-label="Checklist actions" aria-haspopup="menu" title="More" onClick={(event) => setMore(event.currentTarget.getBoundingClientRect())}>
@@ -202,6 +218,7 @@ export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onCle
         )}
       </header>
       <div className="task-checklist-body">{body}</div>
+      {below}
       {more === undefined ? null : (
         <Menu
           anchor={more}
@@ -228,7 +245,7 @@ export function TaskChecklistEditor({ checklist, goal, personItem, onSave, onCle
   if (ON_PHONE) return (
     <FullSheet title={title} saved onClose={onClose}>
       <div className="task-checklist-phone">
-        {all === 0 ? null : <div className="phone-head">{checklistDone(draft) ? 'All done' : `${String(passed)} of ${String(all)} done`}</div>}
+        {all === 0 ? null : <div className="phone-head">{checklistDone(draft) ? 'All done' : `${String(passed)} of ${String(all)} done${stopped ? `, ${String(all - passed)} skipped` : ''}`}</div>}
         {body}
         {checklist.items.length === 0 && !canSaveAs ? null : (
           <div className="phone-group">
