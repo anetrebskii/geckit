@@ -991,8 +991,9 @@ export function NewTask({
   const reasoning = chat.settings.codexReasoning
   const defaultReasoning = selectedModel?.defaultReasoning === undefined ? 'Default' : `Default (${selectedModel.defaultReasoning === 'xhigh' ? 'Extra high' : selectedModel.defaultReasoning.charAt(0).toUpperCase() + selectedModel.defaultReasoning.slice(1)})`
   const reasoningLabel = reasoning === '' ? defaultReasoning : reasoning === 'xhigh' ? 'Extra high' : reasoning.charAt(0).toUpperCase() + reasoning.slice(1)
-  const modelChoices = (
-    <div className={ON_PHONE ? 'phone-task-group' : 'new-task-models'}>
+  // On the phone the model's cells join the assistant's group, so the two read as one setting.
+  const modelCells = (
+    <>
       <label className={ON_PHONE ? 'phone-task-cell' : 'new-task-label'}>
         Model
         {ON_PHONE ? <span className="phone-task-selected" aria-hidden="true"><b>{model === '' ? 'Default' : selectedModel?.name ?? model}</b><Icon name="right" size={14} /></span> : null}
@@ -1022,8 +1023,9 @@ export function NewTask({
           {selectedModel?.reasoning?.map((one) => <option key={one.value} value={one.value} title={one.says}>{one.value === 'xhigh' ? 'Extra high' : one.value.charAt(0).toUpperCase() + one.value.slice(1)}</option>)}
         </select>
       </label>}
-    </div>
+    </>
   )
+  const modelChoices = ON_PHONE ? modelCells : <div className="new-task-models">{modelCells}</div>
   // What was said to the gecko goes after anything already written.
   const [text, setText] = useState(() => {
     if (quote !== undefined) return `\n\n${quote}`
@@ -1174,7 +1176,7 @@ export function NewTask({
   const named = name.trim() !== '' ? name.trim() : quoted && firstLine !== '' ? firstLine.slice(0, 80) : ''
   const made = { ...(named === '' ? {} : { name: named }), ...(follows === undefined ? {} : { follows: follows.id }), ...(startAfter.length === 0 ? {} : { after: startAfter }) }
   const nameChoice = question ? null : ON_PHONE ? (
-    <div className="phone-task-group"><label className="phone-task-cell">Name<input className="phone-task-name" value={name} disabled={starting} placeholder={namedAfter} onChange={(event) => setName(event.target.value)} /></label></div>
+    <input className="phone-task-title" aria-label="Name" value={name} disabled={starting} placeholder={namedAfter} onChange={(event) => setName(event.target.value)} />
   ) : (
     <label className="new-task-label">Name<input className="new-task-where" value={name} disabled={starting} placeholder={namedAfter} onChange={(event) => setName(event.target.value)} /></label>
   )
@@ -1241,7 +1243,9 @@ export function NewTask({
         onUnrecord={() => setRecorded(undefined)}
         copying={copying}
         follows={follows?.title}
-        modelChoices={<>{nameChoice}{question ? null : employeeChoice}{question ? null : tagsChoice}{question ? null : afterChoice}{modelChoices}</>}
+        modelChoices={modelChoices}
+        nameChoice={nameChoice}
+        moreChoices={question ? null : <>{employeeChoice}{tagsChoice}</>}
       />
     )
   }
@@ -1419,6 +1423,8 @@ function PhoneNewTask({
   onUnrecord,
   copying,
   modelChoices,
+  nameChoice,
+  moreChoices,
   follows,
 }: {
   readonly chat: Chat
@@ -1449,6 +1455,9 @@ function PhoneNewTask({
   readonly starting: boolean
   readonly startError: string | undefined
   readonly modelChoices: React.JSX.Element
+  readonly nameChoice: React.JSX.Element | null
+  /** Employee and tags, which change least, under the checklist. */
+  readonly moreChoices: React.JSX.Element | null
 }): React.JSX.Element {
   const [asking, setAsking] = useState(false)
   const [pickingAssistant, setPickingAssistant] = useState(false)
@@ -1512,43 +1521,8 @@ function PhoneNewTask({
         </div>
         <div className="phone-task-form">
           {starting || startError !== undefined ? <div className={`phone-task-note${startError === undefined ? '' : ' trouble'}`} role={startError === undefined ? 'status' : 'alert'}>{startError ?? `Starting ${providerInfo.name}...`}</div> : null}
-          {chat.showProviders ? <div className="phone-task-group"><button type="button" className="phone-task-cell" onClick={() => setPickingAssistant(true)}>Assistant<span className="phone-task-selected"><b>{providerInfo.name}</b><Icon name="right" size={14} /></span></button></div> : null}
-          {pickingAssistant ? <Menu anchor={new DOMRect()} title="Assistant" chosen={provider} choices={selectableProviders(chat.settings).map((one) => ({ value: one.family, label: one.name, icon: one.icon, disabled: !question && isRemote(root) && one.localOnly === true }))} onPick={(value) => chat.change({ chatProvider: value as SessionProvider })} onClose={() => setPickingAssistant(false)} /> : null}
-          {modelChoices}
-          {question ? <div className="phone-task-note">Deleted a day after its last answer.</div> : null}
-          {question ? null : (
-            <>
-              <div className="phone-task-group">
-                <button type="button" className="phone-task-cell" onClick={() => setChoosing(true)}>
-                  Folder
-                  <span>
-                    <span className="phone-task-cell-text">{root === '' ? 'None' : projectLabel(root)}</span>
-                    <Icon name="right" size={14} />
-                  </span>
-                </button>
-                <button type="button" className="phone-task-cell" disabled={starting} onClick={() => setEditingChecklist(true)}>
-                  Checklist
-                  <span>
-                    <span className="phone-task-cell-text">{checklistSaid(checklist)}</span>
-                    <Icon name="right" size={14} />
-                  </span>
-                </button>
-              </div>
-              {editingChecklist ? (
-                <Sheet title="Checklist" onClose={() => setEditingChecklist(false)} cancel={false} className="phone-checklist-sheet">
-                  <ChecklistField checklists={chat.settings.checklists ?? []} root={root} value={checklist} onChange={onChecklist} onManage={onChecklists === undefined ? undefined : () => { setEditingChecklist(false); onChecklists() }} />
-                  <button type="button" className="primary phone-checklist-done" onClick={() => setEditingChecklist(false)}>Done</button>
-                </Sheet>
-              ) : null}
-              <div className="phone-task-note">{`${checklistHint(checklistGoal(checklist), checklist, providerInfo.shortName)}.`}</div>
-              <div className="phone-task-group">
-                <button type="button" className="phone-task-cell" disabled={onPlan === undefined || starting || capturing} onClick={onPlan}>
-                  Plan in To do
-                  <span className="phone-task-selected">Nothing is sent</span>
-                </button>
-              </div>
-            </>
-          )}
+          {/* The name is the title line over the words, as Subject is over the body in Mail. */}
+          {nameChoice}
           <textarea
             ref={field}
             className="phone-task-text"
@@ -1596,6 +1570,53 @@ function PhoneNewTask({
               {looking === undefined ? null : <Preview src={looking} onClose={() => setLooking(undefined)} />}
             </div>
           )}
+          {/* The words come first, as they are what every task needs; settings sit under them, ordered by how often each changes. */}
+          <div className="phone-task-settings">
+            {question ? null : (
+              <div className="phone-task-group">
+                <button type="button" className="phone-task-cell" onClick={() => setChoosing(true)}>
+                  Folder
+                  <span>
+                    <span className="phone-task-cell-text">{root === '' ? 'None' : projectLabel(root)}</span>
+                    <Icon name="right" size={14} />
+                  </span>
+                </button>
+              </div>
+            )}
+            <div className="phone-task-group">
+              {chat.showProviders ? <button type="button" className="phone-task-cell" onClick={() => setPickingAssistant(true)}>Assistant<span className="phone-task-selected"><b>{providerInfo.name}</b><Icon name="right" size={14} /></span></button> : null}
+              {modelChoices}
+            </div>
+            {pickingAssistant ? <Menu anchor={new DOMRect()} title="Assistant" chosen={provider} choices={selectableProviders(chat.settings).map((one) => ({ value: one.family, label: one.name, icon: one.icon, disabled: !question && isRemote(root) && one.localOnly === true }))} onPick={(value) => chat.change({ chatProvider: value as SessionProvider })} onClose={() => setPickingAssistant(false)} /> : null}
+            {question ? <div className="phone-task-note">Deleted a day after its last answer.</div> : null}
+            {question ? null : (
+              <>
+                <div className="phone-task-group">
+                  <button type="button" className="phone-task-cell" disabled={starting} onClick={() => setEditingChecklist(true)}>
+                    Checklist
+                    <span>
+                      <span className="phone-task-cell-text">{checklistSaid(checklist)}</span>
+                      <Icon name="right" size={14} />
+                    </span>
+                  </button>
+                </div>
+                {editingChecklist ? (
+                  <Sheet title="Checklist" onClose={() => setEditingChecklist(false)} cancel={false} className="phone-checklist-sheet">
+                    <ChecklistField checklists={chat.settings.checklists ?? []} root={root} value={checklist} onChange={onChecklist} onManage={onChecklists === undefined ? undefined : () => { setEditingChecklist(false); onChecklists() }} />
+                    <button type="button" className="primary phone-checklist-done" onClick={() => setEditingChecklist(false)}>Done</button>
+                  </Sheet>
+                ) : null}
+                <div className="phone-task-note">{`${checklistHint(checklistGoal(checklist), checklist, providerInfo.shortName)}.`}</div>
+                {moreChoices}
+                <div className="phone-task-group">
+                  <button type="button" className="phone-task-cell" disabled={onPlan === undefined || starting || capturing} onClick={onPlan}>
+                    Plan in To do
+                    <span className="phone-task-selected">Nothing is sent</span>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
         <PhoneDictationStatus dictation={dictation} className="phone-task-note" />
         {dictation.kept === undefined ? null : <div className="phone-task-note"><KeptRecording dictation={dictation} /></div>}

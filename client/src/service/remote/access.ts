@@ -26,9 +26,18 @@ const LARGE = 256 * 1024
 const MANAGER_EVERY = 3000
 /** A conversation in the Manager view as Manager's screens read it; the rest of it reaches a client through the list. */
 const slim = (one: ChatSession): ChatSession => ({ id: one.id, root: one.root, title: one.title, stands: one.stands, state: one.state, at: one.at, here: one.here, mode: one.mode, ...(one.status === undefined ? {} : { status: one.status }), ...(one.model === undefined ? {} : { model: one.model }), ...(one.spend === undefined ? {} : { spend: one.spend }), ...(one.chosen === undefined ? {} : { chosen: one.chosen }), ...(one.retryNotice === undefined ? {} : { retryNotice: one.retryNotice }), ...(one.manager === undefined ? {} : { manager: one.manager }) })
+/** Task rows use checklist titles, progress and completion, so the check instructions can stay on the host. */
+function slimWorker(one: ChatSession): ChatSession {
+  const row = slim(one)
+  const checklist = one.checklist
+  if (checklist === undefined || checklist.items.length === 0) return row
+  const items = checklist.items.map(({ description: _description, command: _command, ...item }) => item)
+  return { ...row, checklist: { items, ...(checklist.rechecked === true ? { rechecked: true } : {}) } }
+}
+
 /** The Manager's view as a remote client draws it: its activity log is shown nowhere, and its conversations carry only what Manager's screens read. */
 export function forRemote(view: ManagerView): ManagerView {
-  const lean: ManagerView = { ...view, activity: [], workers: view.workers.map(slim), ...(view.session === undefined ? {} : { session: slim(view.session) }), ...(view.threads === undefined ? {} : { threads: view.threads.map((thread) => thread.conversation === undefined ? thread : { ...thread, conversation: slim(thread.conversation) }) }) }
+  const lean: ManagerView = { ...view, activity: [], workers: view.workers.map(slimWorker), ...(view.session === undefined ? {} : { session: slim(view.session) }), ...(view.threads === undefined ? {} : { threads: view.threads.map((thread) => thread.conversation === undefined ? thread : { ...thread, conversation: slim(thread.conversation) }) }) }
   const size = JSON.stringify(lean).length
   if (size > LARGE) console.warn(`Remote Manager view is ${String(Math.round(size / 1024))} KB: ${Object.entries(lean).map(([key, value]) => `${key} ${String(Math.round(JSON.stringify(value ?? null).length / 1024))} KB`).join(', ')}`)
   return lean

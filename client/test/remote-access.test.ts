@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ChatSession } from '../src/shared/api'
+import type { ManagerView } from '../src/shared/manager'
 import type { CoreMethods } from '../src/core/application'
 import type { RemoteChannel, RemoteIdentity, RemoteResponse, RemoteSignal } from '../src/shared/remote/protocol'
 import type { RemoteAccess } from '../src/service/remote/access'
@@ -302,4 +303,19 @@ it('sends a remote client the Manager view with its conversations cut to what Ma
   expect(lean.threads?.[0]?.conversation?.tasks).toBeUndefined()
   expect(lean.activity).toEqual([])
   expect(JSON.stringify(lean).length).toBeLessThan(2000)
+})
+
+it('keeps checklist progress in Manager worker updates without sending the check instructions', () => {
+  const worker: ChatSession = {
+    id: 'codex:w', root: '/p', title: 'Worker', stands: 'Working', state: 'working', at: 5, here: true, mode: 'auto',
+    checklist: { items: [
+      { id: 'build', title: 'Build passes', check: 'command', state: 'passed', final: true, description: 'Use the working tree', command: 'npm run build' },
+      { id: 'verify', title: 'Verify the result', check: 'none' },
+    ] },
+  }
+  const view: ManagerView = { queued: 0, config: DEFAULT_MANAGER_CONFIG, state: 'working', workers: [worker], activity: [], providers: [], decisions: [] }
+  expect(forRemote(view).workers[0]?.checklist).toEqual({ items: [
+    { id: 'build', title: 'Build passes', check: 'command', state: 'passed', final: true },
+    { id: 'verify', title: 'Verify the result', check: 'none' },
+  ] })
 })
