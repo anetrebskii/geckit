@@ -352,14 +352,16 @@ void App.addListener('backButton', () => {
 void Keyboard.setAccessoryBarVisible({ isVisible: false }).catch(() => undefined)
 // Android shrinks the web view over the keyboard itself, so there the page makes no room of its own.
 const ROOM = Capacitor.getPlatform() !== 'android'
-Keyboard.addListener('keyboardWillShow', (info) => {
-  document.documentElement.classList.add('keyboard')
-  document.documentElement.style.setProperty('--keyboard', ROOM ? `${String(info.keyboardHeight)}px` : '0px')
-}).catch(() => undefined)
-Keyboard.addListener('keyboardWillHide', () => {
-  document.documentElement.classList.remove('keyboard')
-  document.documentElement.style.setProperty('--keyboard', '0px')
-}).catch(() => undefined)
+// The Chat of a server runs in a frame, which iOS already shrinks to what the keyboard leaves: it is told only that the keyboard is up, so what rides on the keys drops the home indicator's room.
+const keyboardTo = (height: number | undefined): void => {
+  document.documentElement.classList.toggle('keyboard', height !== undefined)
+  document.documentElement.style.setProperty('--keyboard', ROOM && height !== undefined ? `${String(height)}px` : '0px')
+  for (const frame of document.querySelectorAll('iframe')) {
+    try { frame.contentDocument?.documentElement.classList.toggle('keyboard', height !== undefined) } catch { /* another origin's frame */ }
+  }
+}
+Keyboard.addListener('keyboardWillShow', (info) => keyboardTo(info.keyboardHeight)).catch(() => undefined)
+Keyboard.addListener('keyboardWillHide', () => keyboardTo(undefined)).catch(() => undefined)
 
 /** What the screen says in its middle, and its buttons along the bottom where the thumb is. */
 function screen(middle: readonly HTMLElement[], actions: readonly HTMLElement[] = []): void {

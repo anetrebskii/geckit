@@ -9245,6 +9245,11 @@ html.keyboard .sheet {
   color: var(--danger);
 }
 
+/* A lone destructive choice is a confirmation, centred over Cancel as the system's action sheets are. */
+.sheet-option.danger:only-child {
+  justify-content: center;
+}
+
 .sheet-option.sheet-cancel {
   justify-content: center;
   font-weight: 600;
@@ -9506,19 +9511,6 @@ html.keyboard .sheet {
   border-radius: 12px;
 }
 
-.phone-task-name {
-  flex: 1;
-  min-inline-size: 0;
-  margin-inline-start: 16px;
-  padding: 0;
-  color: var(--text);
-  font: inherit;
-  text-align: end;
-  background: none;
-  border: 0;
-  outline: none;
-}
-
 .phone-task-cell span {
   display: flex;
   gap: 4px;
@@ -9580,7 +9572,8 @@ html.keyboard .sheet {
   border-radius: 12px;
 }
 
-.phone-compose .phone-task-group + .phone-task-group {
+.phone-compose .phone-task-group + .phone-task-group,
+.phone-compose .phone-task-note + .phone-task-group {
   margin-block-start: 12px;
 }
 
@@ -9671,6 +9664,31 @@ html.keyboard .sheet {
 
 .phone-compose .phone-task-form > .phone-task-text:first-child {
   margin-top: 4px;
+}
+
+.phone-compose .phone-task-title {
+  flex: none;
+  width: 100%;
+  padding: 6px 0 10px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 26px;
+  color: var(--text);
+  background: none;
+  border: 0;
+  border-bottom: 0.5px solid var(--separator);
+  border-radius: 0;
+  outline: none;
+}
+
+.phone-compose .phone-task-title::placeholder {
+  font-weight: 400;
+  color: var(--text-faint);
+}
+
+.phone-compose .phone-task-settings {
+  flex: none;
+  margin-top: 14px;
 }
 
 .phone-compose .phone-task-text::placeholder {
