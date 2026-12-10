@@ -8458,17 +8458,32 @@ html.phone button:active:not(:disabled) {
 }
 
 .phone-title-row .phone-large {
-  min-width: 0;
+  flex: none;
   margin: 0;
 }
 
+/* The filters scroll sideways when they outgrow the space beside the title, instead of spilling over it. */
 .phone-title-tools {
   display: flex;
-  flex-shrink: 1;
+  flex: 1 1 auto;
   gap: 8px;
   align-items: center;
-  justify-content: flex-end;
   min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.phone-title-tools::-webkit-scrollbar {
+  display: none;
+}
+
+/* Right-aligned while they fit; unlike justify-content: flex-end, the first chip stays reachable when they overflow. */
+.phone-title-tools > :first-child {
+  margin-inline-start: auto;
+}
+
+.phone-title-tools > * {
+  flex-shrink: 0;
 }
 
 .phone-title-row .phone-scope.employee-chip {
@@ -14143,7 +14158,14 @@ html.phone .model-details .phone-cell {
   white-space: nowrap;
 }
 
-.employee-chip:hover:not(:disabled),
+/* Hover only where a pointer hovers: iOS keeps a tapped chip in :hover, black, until the next touch. */
+@media (hover: hover) {
+  .employee-chip:hover:not(:disabled) {
+    color: var(--text);
+    background: var(--bg-hover);
+  }
+}
+
 .employee-chip.open {
   color: var(--text);
   background: var(--bg-hover);
@@ -17686,6 +17708,11 @@ button.task-links-open:focus-visible { outline: 2px solid var(--accent); outline
 .task-links-add { margin-top: 2px; }
 .task-links-failed { margin-top: 6px; font-size: 12px; color: var(--danger-text, var(--warning-text)); }
 .task-links-open .task-links-state { display: inline-flex; flex-shrink: 0; align-items: center; }
+/* A linked task's checklist count, pushed to the row's end; orange while an item waits for the person's approval. */
+.task-links-progress, .phone-related-progress { display: inline-flex; gap: 3px; align-items: center; flex-shrink: 0; margin-left: auto; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text-faint); white-space: nowrap; }
+.task-links-progress.asks, .phone-related-progress.asks { color: var(--warning-text); }
+.task-links-progress.met, .phone-related-progress.met { color: var(--success-text); }
+.phone-related-progress { font-size: 13px; }
 .task-props { display: flex; flex-direction: column; gap: 2px; }
 .task-props h3 { margin-bottom: 6px; }
 /* One row per property, icon column aligned, as in Linear. */
@@ -17742,8 +17769,3 @@ html.phone .phone-cell-value .employee-assignment { display: flex; justify-conte
 .task-checklist-panel { overflow-y: auto; }
 .task-checklist-panel > * { flex-shrink: 0; }
 .task-checklist-panel .task-checklist-body { flex: none; overflow: visible; }
-/* A linked task's checklist count, pushed to the row's end; orange while an item waits for the person's approval. */
-.task-links-progress, .phone-related-progress { display: inline-flex; gap: 3px; align-items: center; flex-shrink: 0; margin-left: auto; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text-faint); white-space: nowrap; }
-.task-links-progress.asks, .phone-related-progress.asks { color: var(--warning-text); }
-.task-links-progress.met, .phone-related-progress.met { color: var(--success-text); }
-.phone-related-progress { font-size: 13px; }

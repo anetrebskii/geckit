@@ -88,3 +88,13 @@ export function TagFilter({ chat }: { readonly chat: Pick<Chat, 'settings' | 'ch
     {anchor === undefined ? null : <Menu anchor={anchor} title="Tags" stays choices={tagChoices(chat.settings)} onPick={(value) => chat.change({ tagFilter: pickedTags(chat.settings.tagFilter, value) })} onClose={() => setAnchor(undefined)} />}
   </>
 }
+
+/** The phone's switch for child tasks on the board, beside its tag filter; lit while they are hidden. */
+export function ChildrenFilter({ chat }: { readonly chat: Pick<Chat, 'settings' | 'change'> }): React.JSX.Element {
+  const hidden = !chat.settings.boardChildren
+  return (
+    <button type="button" className={`phone-scope employee-chip${hidden ? ' on' : ''}`} aria-label={hidden ? 'Child tasks hidden. Show them' : 'Child tasks shown. Hide them'} aria-pressed={hidden} onClick={() => chat.change({ boardChildren: hidden })}>
+      <Icon name="child" size={12} />
+    </button>
+  )
+}

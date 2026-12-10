@@ -6,7 +6,7 @@ import { TagPicker, tagState } from './TagPicker'
 import { afterSays, refsLine, StartAfterPicker, waitsForDeleted } from './TaskRefs'
 import { LINK_KIND_NAMES, LINK_KINDS, linksOf, parentOf } from '../../../shared/task-links'
 import type { SessionLink } from '../../../shared/task-links'
-import { TagFilter } from './TaskFilters'
+import { ChildrenFilter, TagFilter } from './TaskFilters'
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
@@ -120,15 +120,15 @@ export function PhoneBoard({
   }, [])
 
   const rows = useMemo(() => {
-    const all = chat.sessions.filter((one) => columnOf(one.status).id === column.id).sort((one, other) => other.at - one.at)
+    const all = chat.sessions.filter((one) => columnOf(one.status).id === column.id && (chat.settings.boardChildren || parentOf(one) === undefined)).sort((one, other) => other.at - one.at)
     const positioned = ordered(all, lineup ? chat.settings.progressOrder : (chat.settings.columnOrders[column.id] ?? []))
     return positioned.toSorted((one, other) => Number(chat.settings.favorites.includes(other.id)) - Number(chat.settings.favorites.includes(one.id)))
-  }, [chat.sessions, column.id, lineup, chat.settings.progressOrder, chat.settings.columnOrders, chat.settings.favorites])
+  }, [chat.sessions, column.id, lineup, chat.settings.progressOrder, chat.settings.columnOrders, chat.settings.favorites, chat.settings.boardChildren])
   const counts = useMemo(() => {
     const count = new Map<string, number>()
-    for (const one of chat.sessions) count.set(columnOf(one.status).id, (count.get(columnOf(one.status).id) ?? 0) + 1)
+    for (const one of chat.sessions) if (chat.settings.boardChildren || parentOf(one) === undefined) count.set(columnOf(one.status).id, (count.get(columnOf(one.status).id) ?? 0) + 1)
     return count
-  }, [chat.sessions])
+  }, [chat.sessions, chat.settings.boardChildren])
   const needs = useNeedsYou(lineup ? rows : [], chat.shown.kind === 'session' ? chat.shown.id : undefined)
   const asking = lineup ? needs : []
   const busy = lineup ? rows.filter((one) => !asking.includes(one) && one.state === 'working') : []
@@ -343,6 +343,7 @@ export function PhoneBoard({
           <span className="phone-title-tools">
             <EmployeeFilter chat={chat} compact />
             <TagFilter chat={chat} />
+            <ChildrenFilter chat={chat} />
             <ScopeButton chat={chat} onPress={() => setScoping(true)} />
           </span>
         </div>
