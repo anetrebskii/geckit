@@ -17171,11 +17171,8 @@ html.phone .secret-form .secret-form-label { text-align: start; }
 .checklist-check.on { color: var(--text); background: var(--fill); }
 .checklist-check.set { color: var(--text-dim); }
 .checklist-remove { flex: none; width: 22px; height: 22px; opacity: 0; }
-.checklist-check.bare { padding: 3px; color: var(--text-faint); background: none; opacity: 0; }
-.checklist-item:hover .checklist-check.bare,
-.checklist-item:focus-within .checklist-check.bare,
-.checklist-check.bare.on,
-.checklist-check.bare:focus-visible { opacity: 1; }
+/* Always shown: the only way into an item's description and check. */
+.checklist-check.bare { padding: 3px; color: var(--text-faint); background: none; }
 .checklist-check.bare:hover:not(:disabled),
 .checklist-check.bare.on { color: var(--accent); background: none; }
 .checklist-item:hover .checklist-remove,
@@ -17200,7 +17197,7 @@ html.phone .secret-form .secret-form-label { text-align: start; }
 @container (max-width: 340px) {
   .checklist-now { display: none; }
   .checklist-check { padding: 2px 5px; }
-  .checklist-check > svg:last-child { display: none; }
+  .checklist-check:not(.bare) > svg:last-child { display: none; }
 }
 .checklist-hint { color: var(--text-faint); font-size: 11px; }
 .checklist-notes { display: flex; flex-direction: column; gap: 2px; }
