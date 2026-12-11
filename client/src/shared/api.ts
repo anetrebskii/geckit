@@ -1296,6 +1296,7 @@ export interface Settings {
   readonly channelAutoUpdate: boolean
   readonly codexModel: string
   readonly codexReasoning: ReasoningEffort | ''
+  readonly providerReasoning: readonly (Required<Pick<SessionMessage, 'provider' | 'reasoning'>>)[]
   readonly chatMode: SessionMode
   readonly chatGrouping: ChatGrouping
   /** The conversations as a list, or as a board of cards by what stands where. */
@@ -1519,6 +1520,7 @@ export const DEFAULT_SETTINGS: Settings = {
   channelAutoUpdate: true,
   codexModel: '',
   codexReasoning: '',
+  providerReasoning: [],
   chatMode: 'auto',
   chatGrouping: 'time',
   chatView: 'board',

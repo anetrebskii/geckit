@@ -4,6 +4,7 @@ import { flushSync } from 'react-dom'
 
 import { modelName, programLine, SESSION_MODES } from '../../../shared/api'
 import type { ChatSession, ClaudeModel, QueuedMessage, ReasoningEffort, SessionImage, SessionMode, SessionProvider } from '../../../shared/api'
+import { resolvedModel } from '../../../shared/model-details'
 import { isCodexProvider, llmProviderInfo, selectableProviders } from '../../../shared/providers'
 import { commandAt, commandsFor } from '../../../shared/commands'
 import { mentionAt, pathsFor } from '../../../shared/paths'
@@ -307,7 +308,9 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
       : chat.model
 
   const catalog: readonly ClaudeModel[] | undefined = Array.isArray(chat.models) ? chat.models : undefined
-  const reasoningModel = catalog?.find((one) => one.value === (chat.model || chat.session?.model)) ?? catalog?.find((one) => one.isDefault)
+  const reasoningModel = resolvedModel(catalog, chat.model || chat.session?.model)
+  const showReasoning = isCodexProvider(chat.provider) || reasoningModel?.reasoning?.length
+    || chat.reasoning !== '' || (catalog === undefined && (chat.provider === 'claude' || chat.provider === 'plugin:claude-tmux'))
   const defaultEffort = reasoningModel?.defaultReasoning
   const efforts: readonly Choice[] = [{ value: '', label: defaultEffort === undefined ? 'Default' : `Default (${defaultEffort === 'xhigh' ? 'Extra high' : defaultEffort.charAt(0).toUpperCase() + defaultEffort.slice(1)})` }, ...(reasoningModel?.reasoning ?? []).map((one) => ({ value: one.value, label: one.value === 'xhigh' ? 'Extra high' : one.value.charAt(0).toUpperCase() + one.value.slice(1), says: one.says }))]
 
@@ -890,7 +893,7 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
             }}
           />
             {!ON_PHONE ? <ModelDetailsButton chat={chat} /> : null}
-          {!isCodexProvider(chat.provider) ? null : <Picker label={`Reasoning: ${efforts.find((one) => one.value === chat.reasoning)?.label ?? 'Default'}`} choices={efforts} chosen={chat.reasoning} title="Reasoning level for the next message" onOpen={() => chat.askModels()} onPick={(value) => chat.setReasoning(value as ReasoningEffort | '')} />}
+          {!showReasoning ? null : <Picker label={`Reasoning: ${efforts.find((one) => one.value === chat.reasoning)?.label ?? 'Default'}`} choices={efforts} chosen={chat.reasoning} title="Reasoning level for the next message" onOpen={() => chat.askModels()} onPick={(value) => chat.setReasoning(value as ReasoningEffort | '')} />}
           {ON_PHONE ? null : (
             <>
               {chat.root === undefined ? null : <Mcp root={chat.root} id={chat.session?.id} opening={mcpOpening} />}

@@ -8,6 +8,7 @@ import type { Readable, Writable } from 'node:stream'
 
 import type { CardAnswer, SessionMessage, SessionMode } from '../../shared/api'
 import { pathOf } from '../../shared/hosts'
+import { isClaudeEffort } from '../../shared/providers'
 import { claudeCommand, planOnly } from './account'
 import { AGAIN, claudeState, readClaude, REFUSED } from './claude-read'
 import type { ClaudeRequest } from './claude-read'
@@ -102,7 +103,8 @@ const userContent = (text: string, images: NonNullable<SessionMessage['images']>
       ]
 
 /** What `claude` is started with for a conversation, the same wherever it runs. */
-export function claudeArgs(options: Pick<ClaudeOptions, 'id' | 'resume' | 'mode' | 'model' | 'fork' | 'managerPrompt'>, promptFile?: string): string[] {
+export function claudeArgs(options: Pick<ClaudeOptions, 'id' | 'resume' | 'mode' | 'model' | 'reasoning' | 'fork' | 'managerPrompt'>, promptFile?: string): string[] {
+  const effort = options.reasoning
   return [
     '-p',
     '--input-format',
@@ -123,6 +125,7 @@ export function claudeArgs(options: Pick<ClaudeOptions, 'id' | 'resume' | 'mode'
     JSON.stringify({ permissions: { deny: [true, false].map((source) => `Read(/${brokerFolder(source).replaceAll('\\', '/')}/**)`) } }),
     ...(options.managerPrompt === undefined ? sourceArgs() : managerPromptArgs(options.managerPrompt, promptFile)),
     ...(options.model === undefined ? [] : ['--model', options.model]),
+    ...(isClaudeEffort(effort) ? ['--effort', effort] : []),
     ...(options.resume ? ['--resume', options.id] : ['--session-id', options.id]),
     ...(options.resume || options.fork === undefined
       ? []

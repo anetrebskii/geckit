@@ -19,7 +19,7 @@ import { basename, dirname, isAbsolute, normalize, relative, resolve, sep } from
 import { goalMet, providerOf } from '../shared/api'
 import type { ChatSession, StatusAttribution, ManagerLabels, SessionMessage, SessionProvider, Settings } from '../shared/api'
 import { isRemote } from '../shared/hosts'
-import { isCodexProvider, llmProviderInfo, providerModel } from '../shared/providers'
+import { llmProviderInfo, providerModel, providerReasoning } from '../shared/providers'
 import { MANAGER_MAIN_THREAD, managerProjects } from '../shared/manager'
 import type { ManagerConfig, ManagerInstructionsResult, ManagerRequestSource } from '../shared/manager'
 import type { ManagerThreadName } from '../shared/api'
@@ -599,7 +599,8 @@ export class ManagerOperations {
           if (employeeId !== undefined) this.#deps.employees?.active(employeeId)
         }
         const goal = itemCondition(first)
-        const message: SessionMessage = { root, ...(employeeId === undefined ? {} : { employeeId }), provider: resolved.provider, mode: settings.chatMode, text, checklist: plan.checklist, ...(model === '' ? {} : { model }), ...(isCodexProvider(resolved.provider) ? { reasoning: settings.codexReasoning } : {}) }
+        const reasoning = providerReasoning(settings, resolved.provider)
+        const message: SessionMessage = { root, ...(employeeId === undefined ? {} : { employeeId }), provider: resolved.provider, mode: settings.chatMode, text, checklist: plan.checklist, ...(model === '' ? {} : { model }), ...(reasoning === undefined ? {} : { reasoning }) }
         const manager = this.#deps.managerSession()
         const request = this.#deps.managerRequest?.()
         const ownership = team ? { managerThread: this.#deps.managerThread?.() ?? 'main', ...(request === undefined ? {} : { managerRequestSource: request }), labels: this.#deps.threadLabels?.() ?? {} } : undefined

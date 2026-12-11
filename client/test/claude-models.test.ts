@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { claudeModelsFrom } from '../src/main/sessions/models'
+import { claudeArgs } from '../src/main/sessions/claude'
 import { modelVersion } from '../src/shared/providers'
 
 /**
@@ -39,6 +40,22 @@ describe('the models the tool says it has', () => {
 
   it('says nothing where the answer names no models', () => {
     expect(claudeModelsFrom({})).toBeUndefined()
+  })
+
+  it('uses the effort levels reported by Claude Code for each model', () => {
+    const models = claudeModelsFrom(answer)
+    expect(models?.find((one) => one.isDefault)?.reasoning?.map((one) => one.value)).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
+    expect(models?.find((one) => one.value === 'haiku')?.reasoning).toBeUndefined()
+    expect(models?.find((one) => one.disabled)?.reasoning).toBeUndefined()
+  })
+
+  it('launches with an explicit Claude effort and leaves Default to the CLI', () => {
+    const options = { id: 'session', resume: true, mode: 'manual' } as const
+    const args = claudeArgs({ ...options, reasoning: 'max' })
+    expect(args.slice(args.indexOf('--effort'), args.indexOf('--effort') + 2)).toEqual(['--effort', 'max'])
+    for (const reasoning of [undefined, '', 'ultra'] as const) {
+      expect(claudeArgs({ ...options, reasoning })).not.toContain('--effort')
+    }
   })
 
   it('keeps reported token limits and leaves unknown versions unset', () => {

@@ -261,7 +261,7 @@ const HELP = `geckit service - control a running headless service (run service h
       --project names a folder as geckit start does. An employee or shortcut may be named by its id or its exact name.
       Archiving pauses an employee's timetables until it is restored; nothing missed meanwhile is run.
       Manager's instructions are written into GECKIT.md for the Manager session; --instructions "" clears them.
-      --goal "" removes a goal; --reasoning (Codex only) takes default, none, minimal, low, medium, high, xhigh, max or ultra.
+      --goal "" removes a goal; --reasoning takes default or a level supported by the assistant and model.
       Settings (including Manager instructions/portrait) and shortcuts apply without product confirmation.
       Other team changes from a conversation are shown there and wait for the person's Allow;
       from a terminal it is made at once. Prints a line for what changed.

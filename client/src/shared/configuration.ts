@@ -4,7 +4,7 @@ import type { ManagerConfig } from './manager'
 
 export const PREFERENCE_SECTIONS = {
   general: ['theme', 'nativeLanguage', 'secondLanguage', 'analytics', 'analyticsAsked', 'sendErrors', 'showGecko', 'autoUpdate', 'updateChannel', 'anywhereOff', 'flashFor', 'soundFor', 'workingAtOnce', 'welcomed', 'managerAvatar'],
-  assistants: ['correctPlanModel', 'correctProvider', 'correctCodexModel', 'chatModel', 'providerModels', 'chatTransport', 'chatProvider', 'chatProviders', 'providerPlugins', 'providerAutoUpdate', 'codexModel', 'codexReasoning', 'chatMode'],
+  assistants: ['correctPlanModel', 'correctProvider', 'correctCodexModel', 'chatModel', 'providerModels', 'chatTransport', 'chatProvider', 'chatProviders', 'providerPlugins', 'providerAutoUpdate', 'codexModel', 'codexReasoning', 'providerReasoning', 'chatMode'],
   projects: ['projects', 'projectAssistants', 'newTaskRoot', 'profiles', 'profile', 'projectColors', 'chatAll', 'chatProjects', 'employeeFilter'],
   conversation: ['chatGrouping', 'chatView', 'scheduledView', 'chatPlace', 'navNames', 'conversationPlace', 'boardHeight', 'boardColumns', 'boardChildren', 'openWith', 'chatBounds', 'panelBounds', 'geckoBounds', 'sidebarWidth'],
   speech: ['microphoneDeviceId'],

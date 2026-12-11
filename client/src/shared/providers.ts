@@ -1,4 +1,4 @@
-import type { ClaudeTransport, SessionProvider, Settings } from './api'
+import type { ClaudeTransport, ReasoningEffort, SessionMessage, SessionProvider, Settings } from './api'
 
 export type LlmProviderId = 'codex' | 'claude-stream' | 'claude-tmux' | `plugin:${string}`
 
@@ -84,3 +84,16 @@ export const modelPreference = (settings: ModelSettings, provider: SessionProvid
   provider === 'claude' ? { chatModel: model } : provider === 'codex' ? { codexModel: model } : {
     providerModels: [...settings.providerModels.filter((one) => one.provider !== provider), { provider, model }],
   }
+
+type ReasoningSettings = Pick<Settings, 'codexReasoning' | 'providerReasoning'>
+
+export const providerReasoning = (settings: ReasoningSettings, provider: SessionProvider): SessionMessage['reasoning'] =>
+  isCodexProvider(provider) ? settings.codexReasoning : settings.providerReasoning?.find((one) => one.provider === provider)?.reasoning
+
+export const reasoningPreference = (settings: ReasoningSettings, provider: SessionProvider, reasoning: NonNullable<SessionMessage['reasoning']>): Partial<ReasoningSettings> =>
+  isCodexProvider(provider) ? { codexReasoning: reasoning } : {
+    providerReasoning: [...(settings.providerReasoning ?? []).filter((one) => one.provider !== provider), { provider, reasoning }],
+  }
+
+export const isClaudeEffort = (value: string | undefined): value is ReasoningEffort =>
+  value === 'low' || value === 'medium' || value === 'high' || value === 'xhigh' || value === 'max'

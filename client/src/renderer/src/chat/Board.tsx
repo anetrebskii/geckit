@@ -7,7 +7,8 @@ import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } fro
 import { assistantFor, ANYWHERE, BOARD_COLUMNS, columnOf, columnShown, goalMet, homeOf, letsGo, SESSION_STATUSES, shownProjects, taskNumber } from '../../../shared/api'
 import type { ChatSession, ClaudeModel, ModelsSaid, ReasoningEffort, RecordedFrame, SessionImage, SessionProvider, SessionStatus } from '../../../shared/api'
 import { landingIndex, movedOrder, ordered } from '../../../shared/order'
-import { isCodexProvider, llmProviderInfo, modelPreference, providerModel, selectableProviders } from '../../../shared/providers'
+import { resolvedModel } from '../../../shared/model-details'
+import { isCodexProvider, llmProviderInfo, modelPreference, providerModel, providerReasoning, reasoningPreference, selectableProviders } from '../../../shared/providers'
 import { clock, MOST_FRAMES, recordedNote, thinFrames } from '../../../shared/recording'
 import { projectColor } from '../../../shared/project-color'
 import { dictate, languageCode } from '../dictate'
@@ -988,8 +989,9 @@ export function NewTask({
   }, [modelRoot, provider])
   const model = providerModel(chat.settings, provider)
   const catalog: readonly ClaudeModel[] | undefined = models?.provider === provider && models.root === modelRoot && Array.isArray(models.said) ? models.said : undefined
-  const selectedModel = model === '' ? catalog?.find((one) => one.isDefault) : catalog?.find((one) => one.value === model)
-  const reasoning = chat.settings.codexReasoning
+  const selectedModel = resolvedModel(catalog, model)
+  const reasoning = providerReasoning(chat.settings, provider) ?? ''
+  const showReasoning = isCodexProvider(provider) || Boolean(selectedModel?.reasoning?.length)
   const defaultReasoning = selectedModel?.defaultReasoning === undefined ? 'Default' : `Default (${selectedModel.defaultReasoning === 'xhigh' ? 'Extra high' : selectedModel.defaultReasoning.charAt(0).toUpperCase() + selectedModel.defaultReasoning.slice(1)})`
   const reasoningLabel = reasoning === '' ? defaultReasoning : reasoning === 'xhigh' ? 'Extra high' : reasoning.charAt(0).toUpperCase() + reasoning.slice(1)
   // On the phone the model's cells join the assistant's group, so the two read as one setting.
@@ -1003,11 +1005,9 @@ export function NewTask({
           value={model}
           onChange={(event) => {
             const value = event.target.value
-            if (!isCodexProvider(provider)) chat.change(modelPreference(chat.settings, provider, value))
-            else {
-              const next = value === '' ? catalog?.find((one) => one.isDefault) : catalog?.find((one) => one.value === value)
-              chat.change({ ...modelPreference(chat.settings, provider, value), codexReasoning: next?.reasoning?.some((one) => one.value === reasoning) === true ? reasoning : '' })
-            }
+            const next = resolvedModel(catalog, value)
+            const clearsEffort = reasoning !== '' && next?.reasoning?.some((one) => one.value === reasoning) !== true
+            chat.change({ ...modelPreference(chat.settings, provider, value), ...(clearsEffort ? reasoningPreference(chat.settings, provider, '') : {}) })
           }}
         >
           <option value="">Default</option>
@@ -1015,10 +1015,10 @@ export function NewTask({
           {catalog === undefined ? <option disabled>{models?.provider === provider && models.root === modelRoot && models.said === 'unsaid' ? 'Models unavailable' : `Asking ${providerInfo.name}...`}</option> : catalog.map((one) => <option key={one.value} value={one.value} disabled={one.disabled} title={one.says}>{one.name}</option>)}
         </select>
       </label>
-      {!isCodexProvider(provider) ? null : <label className={ON_PHONE ? 'phone-task-cell' : 'new-task-label'}>
+      {!showReasoning ? null : <label className={ON_PHONE ? 'phone-task-cell' : 'new-task-label'}>
         Reasoning
         {ON_PHONE ? <span className="phone-task-selected" aria-hidden="true"><b>{reasoningLabel}</b><Icon name="right" size={14} /></span> : null}
-        <select className="new-task-where task-model-select" value={reasoning} onChange={(event) => chat.change({ codexReasoning: event.target.value as ReasoningEffort | '' })}>
+        <select className="new-task-where task-model-select" value={reasoning} onChange={(event) => chat.change(reasoningPreference(chat.settings, provider, event.target.value as ReasoningEffort | ''))}>
           <option value="">{defaultReasoning}</option>
           {reasoning === '' || selectedModel?.reasoning?.some((one) => one.value === reasoning) ? null : <option value={reasoning} disabled>{reasoning === 'xhigh' ? 'Extra high' : reasoning.charAt(0).toUpperCase() + reasoning.slice(1)}</option>}
           {selectedModel?.reasoning?.map((one) => <option key={one.value} value={one.value} title={one.says}>{one.value === 'xhigh' ? 'Extra high' : one.value.charAt(0).toUpperCase() + one.value.slice(1)}</option>)}

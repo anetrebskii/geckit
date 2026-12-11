@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { assistantsIn, modelName, shownProjects } from '../../../shared/api'
-import { isCodexProvider, llmProviderInfo, providerModel, selectableProviders } from '../../../shared/providers'
+import { resolvedModel } from '../../../shared/model-details'
+import { isCodexProvider, llmProviderInfo, providerModel, providerReasoning, selectableProviders } from '../../../shared/providers'
 import type { ClaudeModel, ModelsSaid, SessionProvider, Shortcut, ShortcutDraft } from '../../../shared/api'
 import { isRemote } from '../../../shared/hosts'
 import { cronOf, describeCron, nextRun, WEEKDAYS, whenOf } from '../../../shared/schedule'
@@ -190,7 +191,7 @@ export function PromptEditor({
       : [{ value: '__asking', label: !available ? 'Assistant unavailable' : modelsSaid === 'unsaid' ? 'Models unavailable' : `Asking ${assistant}...`, disabled: true }]),
   ]
   const model = draft.model ?? ''
-  const selectedModel = model === '' ? catalog?.find((one) => one.isDefault) : catalog?.find((one) => one.value === model)
+  const selectedModel = resolvedModel(catalog, model)
   const modelLabel = model === '' ? 'Default' : selectedModel?.name ?? model
   const reasoning = draft.reasoning ?? ''
   const reasoningChoices = [
@@ -206,7 +207,7 @@ export function PromptEditor({
     if (!ready) return
     setSaving(true)
     setFailedDraft(undefined)
-    void saveShortcut(window.geckit.shortcuts, chat.settings, { ...draft, mode: 'auto', ...(manager ? {} : { provider }), ...(manager || !isCodexProvider(provider) ? {} : { reasoning }), ...(kind === 'scheduled' ? { at: once, on: true } : {}), name, prompt: draft.prompt.trim() }).then(() => { keepDraft(keyOfDraft, undefined); onDone() }).catch(() => setFailedDraft(draft)).finally(() => setSaving(false))
+    void saveShortcut(window.geckit.shortcuts, chat.settings, { ...draft, mode: 'auto', ...(manager ? {} : { provider }), ...(manager || !isCodexProvider(provider) && draft.reasoning === undefined ? {} : { reasoning }), ...(kind === 'scheduled' ? { at: once, on: true } : {}), name, prompt: draft.prompt.trim() }).then(() => { keepDraft(keyOfDraft, undefined); onDone() }).catch(() => setFailedDraft(draft)).finally(() => setSaving(false))
   }
 
   const leave = (): void => {
@@ -356,7 +357,8 @@ export function PromptEditor({
                 if (value === provider) return
                 const { model: _model, reasoning: _reasoning, ...rest } = draft
                 const nextProvider = value as SessionProvider
-                setDraft({ ...rest, provider: nextProvider, model: providerModel(chat.settings, nextProvider), ...(isCodexProvider(nextProvider) ? { reasoning: chat.settings.codexReasoning } : {}) })
+                const nextReasoning = providerReasoning(chat.settings, nextProvider)
+                setDraft({ ...rest, provider: nextProvider, model: providerModel(chat.settings, nextProvider), ...(nextReasoning === undefined ? {} : { reasoning: nextReasoning }) })
               }}
             />
           </div>
@@ -371,12 +373,12 @@ export function PromptEditor({
               onPick={(value) => {
                 if (value === '__asking') return
                 const { model: _model, ...rest } = draft
-                const picked = value === '' ? catalog?.find((one) => one.isDefault) : catalog?.find((one) => one.value === value)
-                setDraft({ ...rest, ...(value === '' ? {} : { model: value }), ...(!isCodexProvider(provider) ? {} : { reasoning: picked?.reasoning?.some((one) => one.value === reasoning) === true ? reasoning : '' }) })
+                const picked = resolvedModel(catalog, value)
+                setDraft({ ...rest, ...(value === '' ? {} : { model: value }), ...(!isCodexProvider(provider) && draft.reasoning === undefined ? {} : { reasoning: picked?.reasoning?.some((one) => one.value === reasoning) === true ? reasoning : '' }) })
               }}
             />
           </div>
-          {!isCodexProvider(provider) ? null : <div className="shortcut-setting">
+          {!isCodexProvider(provider) && !selectedModel?.reasoning?.length && reasoning === '' ? null : <div className="shortcut-setting">
             <span>Reasoning</span>
             <Picker label={reasoningLabel} choices={reasoningChoices} chosen={reasoning} className="select" onPick={(value) => change({ reasoning: value as NonNullable<Shortcut['reasoning']> })} />
           </div>}

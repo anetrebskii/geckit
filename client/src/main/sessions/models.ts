@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { createInterface } from 'node:readline'
 
 import type { ClaudeModel } from '../../shared/api'
-import { modelVersion } from '../../shared/providers'
+import { isClaudeEffort, modelVersion } from '../../shared/providers'
 import { claudeCommand, planOnly } from './account'
 import { ASK_ONLY } from './usage'
 
@@ -40,6 +40,7 @@ const PATIENCE = 15_000
 export function claudeModelsFrom(answer: Json): ClaudeModel[] | undefined {
   const listed = answer['models']
   if (!Array.isArray(listed)) return undefined
+  const defaultId = string(listed.find((one) => one?.value === 'default')?.resolvedModel)
   const unusable = answer['unavailable_models']
   const models: ClaudeModel[] = []
   for (const [raw, off] of [
@@ -55,12 +56,16 @@ export function claudeModelsFrom(answer: Json): ClaudeModel[] | undefined {
     const version = modelVersion(id)
     const contextWindow = one['contextWindow']
     const maxOutputTokens = one['maxOutputTokens']
+    const levels = one['supportedEffortLevels']
+    const reasoning = disabled || !Array.isArray(levels) ? [] : levels.filter(isClaudeEffort).map((value) => ({ value, says: '' }))
     models.push({
       value,
       name: string(one['displayName']) || value,
       ...(says === '' ? {} : { says }),
       ...(id === '' ? {} : { id }),
       ...(version === undefined ? {} : { version }),
+      ...(id !== '' && id === defaultId ? { isDefault: true } : {}),
+      ...(reasoning.length === 0 ? {} : { reasoning }),
       ...(typeof contextWindow === 'number' && contextWindow > 0 ? { contextWindow } : {}),
       ...(typeof maxOutputTokens === 'number' && maxOutputTokens > 0 ? { maxOutputTokens } : {}),
       ...(!disabled && typeof one['supportsAdaptiveThinking'] === 'boolean' ? { supportsAdaptiveThinking: one['supportsAdaptiveThinking'] } : {}),

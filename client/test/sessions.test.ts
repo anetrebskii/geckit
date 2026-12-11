@@ -648,6 +648,29 @@ describe('prepared conversation copies', () => {
 })
 
 describe('holding a conversation', () => {
+  it.each(['claude', 'plugin:claude-tmux'] as const)('saves %s effort and applies a change when resuming the conversation', async (family) => {
+    const terminal = fakeClaude()
+    const plugins: LlmProvider[] = family === 'claude' ? [] : [{
+      ...llmProvider({ claude: terminal.claude }, 'claude'),
+      id: family, family, name: 'Claude Code tmux',
+      create: async () => 'plugin:claude-tmux:effort',
+    }]
+    const notes = memoryNotes()
+    const { sessions, rows } = build({ claude: terminal.claude, plugins, notes })
+    try {
+      const id = await sessions.send({ provider: family, root: ROOT, mode: 'manual', text: 'First', reasoning: 'high' })
+      expect(terminal.fake.made[0]).toMatchObject({ id, resume: false, reasoning: 'high' })
+      terminal.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
+      expect(of(rows, id)?.reasoning).toBe('high')
+      expect(notes.all()[id]?.reasoning).toBe('high')
+      await sessions.send({ session: id, root: ROOT, mode: 'manual', text: 'Second', reasoning: '' })
+      expect(terminal.fake.made[1]).toMatchObject({ id, resume: true, reasoning: '' })
+      expect(terminal.fake.ended).toBe(1)
+    } finally {
+      sessions.dispose()
+    }
+  })
+
   it('names an external provider when it fails without native goals', async () => {
     const held = fakeClaude()
     const provider: LlmProvider = {

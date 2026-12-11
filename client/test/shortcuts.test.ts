@@ -115,9 +115,11 @@ describe('the shortcuts', () => {
     expect(start).toHaveBeenCalledExactlyOnceWith({ root: '/p', mode: 'auto', text: morning.prompt, provider: 'codex', model: 'codex-model', reasoning: 'high', checklist: { items: [{ id: 'goal', title: 'Tests pass', check: 'none' }] } })
   })
 
-  it('keeps explicit Default reasoning and clears Codex-only settings when changed to Claude', () => {
+  it('keeps explicit Default reasoning and runs Claude shortcuts with the saved effort', async () => {
     expect(saveShortcut({ ...morning, provider: 'codex', reasoning: '' }).reasoning).toBe('')
-    expect(saveShortcut({ ...morning, provider: 'claude', reasoning: 'high' }).reasoning).toBeUndefined()
+    expect(saveShortcut({ ...morning, provider: 'claude', reasoning: 'high' }).reasoning).toBe('high')
+    startShortcuts({ start, rename, busy: () => busy })
+    await vi.waitFor(() => expect(start).toHaveBeenCalledWith(expect.objectContaining({ provider: 'claude', reasoning: 'high' })))
   })
 
   it('skips disabled assistants without running a different assistant or counting it as run', async () => {

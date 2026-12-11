@@ -1549,7 +1549,7 @@ export class Sessions {
         ...(providerOf(id) === 'claude' ? { transport: 'stream' } : {}),
         ...(model === undefined ? {} : { model }),
         ...(chosen === undefined ? {} : { chosen }),
-        ...(this.#provider(providerOf(id), live?.transport).nativeGoals ? { reasoning: reasoning ?? actualReasoning ?? '' } : {}),
+        ...(reasoning !== undefined ? { reasoning } : this.#provider(providerOf(id), live?.transport).nativeGoals ? { reasoning: actualReasoning ?? '' } : {}),
         ...(actualReasoning === undefined ? {} : { actualReasoning }),
         ...(note?.seen === undefined ? {} : { seen: note.seen }),
         ...(live?.remote === undefined ? {} : { remote: live.remote }),

@@ -22,6 +22,7 @@ const examples = {
   chatBounds: { x: 0, y: 0, width: 800, height: 600 }, panelBounds: { x: 0, y: 0, width: 800, height: 600 }, geckoBounds: { x: 0, y: 0, width: 80, height: 80 },
   openWith: [{ kinds: '', app: '' }], profiles: [{ id: '', name: '', projects: [''] }],
   projectAssistants: [{ root: '', provider: 'claude' }], providerModels: [{ provider: 'claude', model: '' }],
+  providerReasoning: [{ provider: 'claude', reasoning: '' }],
   providerPlugins: [{ id: 'plugin:example', family: 'plugin:example', name: '', shortName: '', icon: '', browser: 'none', loginCommand: '', planName: '' }],
   phrases: [''], hosts: [{ id: '', name: '', address: '', user: '', port: 22, auth: 'key' }],
   shortcuts: [{ id: '', name: '', root: '', prompt: '', mode: 'auto', on: true, since: 0 }],

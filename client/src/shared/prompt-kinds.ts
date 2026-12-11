@@ -148,6 +148,7 @@ export function ranLine(outcome: Extract<Shortcut['outcome'], { state: 'ran' }>,
 /** A shortcut made from a conversation: its title, first message, checklist (unchecked), employee, mode, model and assistant. */
 export function sessionDraft(session: ChatSession, prompt: string, provider?: SessionProvider): ShortcutDraft {
   const model = session.chosen === undefined || session.chosen === '' ? session.model : session.chosen
+  const effort = session.reasoning ?? session.actualReasoning
   const items = session.checklist?.items.map(({ state: _state, ...item }) => item) ?? []
   return {
     name: session.title,
@@ -157,7 +158,7 @@ export function sessionDraft(session: ChatSession, prompt: string, provider?: Se
     on: true,
     ...(provider === undefined ? {} : { provider }),
     ...(model === undefined ? {} : { model }),
-    ...(provider !== 'codex' ? {} : { reasoning: session.reasoning ?? session.actualReasoning ?? '' }),
+    ...(effort !== undefined ? { reasoning: effort } : provider === 'codex' ? { reasoning: '' } : {}),
     ...(items.length === 0 ? {} : { checklist: { ...(session.checklist?.from === undefined ? {} : { from: session.checklist.from }), items } }),
     ...(session.employeeId === undefined ? {} : { employeeId: session.employeeId }),
   }

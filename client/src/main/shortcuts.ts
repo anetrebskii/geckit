@@ -9,7 +9,7 @@ import { shortcutDestinationError } from '../shared/shortcut-destination-validat
 import type { Employee } from '../shared/employees'
 import { assistantsIn } from '../shared/api'
 import { isRemote } from '../shared/hosts'
-import { isCodexProvider, llmProviderInfo } from '../shared/providers'
+import { llmProviderInfo } from '../shared/providers'
 import { dueRun } from '../shared/schedule'
 import { catchUp, kindError, kindOf, onceError, RAN_KEPT } from '../shared/prompt-kinds'
 import { shortcutChecklist } from '../shared/checklists'
@@ -204,7 +204,7 @@ async function startShortcut(id: string, by: 'hand' | 'timetable', anchor?: numb
         ...(owner === undefined ? {} : { employeeId: owner.id }),
         ...(checklist === undefined ? {} : { checklist }),
         ...(one.model === undefined ? {} : { model: one.model }),
-        ...(!isCodexProvider(provider) || one.reasoning === undefined ? {} : { reasoning: one.reasoning }),
+        ...(one.reasoning === undefined ? {} : { reasoning: one.reasoning }),
       })
       given.rename(session, one.name)
       if (getSettings().shortcuts.find((shortcut) => shortcut.id === id)?.target === one.target) started(id, session)
@@ -254,7 +254,7 @@ export function saveShortcut(draft: ShortcutDraft): Shortcut {
     root: draft.root,
     prompt: draft.prompt,
     ...(draft.target === 'manager' ? {} : { provider: draft.provider ?? 'claude' }),
-    ...(draft.target === 'manager' || !isCodexProvider(draft.provider ?? 'claude') || draft.reasoning === undefined ? {} : { reasoning: draft.reasoning }),
+    ...(draft.target === 'manager' || draft.reasoning === undefined ? {} : { reasoning: draft.reasoning }),
     ...((checklist) => (draft.target === 'manager' || checklist === undefined ? {} : { checklist }))(shortcutChecklist(draft)),
     mode: 'auto',
     ...(draft.target === 'manager' || draft.model === undefined || draft.model === '' ? {} : { model: draft.model }),

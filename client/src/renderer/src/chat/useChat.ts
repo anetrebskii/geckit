@@ -30,7 +30,8 @@ import type {
   SessionStatus,
 } from '../../../shared/api'
 import { assistantFor, assistantsIn, homeOf, providerOf, resumeCommand, shownProjects } from '../../../shared/api'
-import { isCodexProvider, modelPreference, providerModel } from '../../../shared/providers'
+import { resolvedModel } from '../../../shared/model-details'
+import { isCodexProvider, modelPreference, providerModel, providerReasoning, reasoningPreference } from '../../../shared/providers'
 import { hostOf, isRemote } from '../../../shared/hosts'
 import type { HostPrompt, HostView } from '../../../shared/hosts'
 import { asImage, canShow } from '../pictures'
@@ -84,6 +85,11 @@ function keptDrafts(): Record<string, string> {
 const keyOf = (shown: Shown): string => (shown.kind === 'new' ? NEW : shown.id)
 
 /** What New task adds to a task beyond its words: the name it is given, and the chat it follows up. */
+function preferredEffort(settings: Settings, provider: SessionProvider): Pick<SessionMessage, 'reasoning'> {
+  const reasoning = providerReasoning(settings, provider)
+  return reasoning === undefined ? {} : { reasoning }
+}
+
 export interface TaskMade {
   readonly name?: string
   readonly follows?: SessionMessage['follows']
@@ -697,10 +703,11 @@ export function useChat(): Chat {
   const transport: ClaudeTransport = 'stream'
   const nextChoice = shown.kind === 'session' ? nextChoices.get(shown.id) : undefined
   const model = nextChoice?.model ?? session?.chosen ?? (provider === 'claude' ? undefined : session?.model) ?? providerModel(settings, provider)
-  const wantedReasoning = nextChoice?.reasoning ?? session?.reasoning ?? settings.codexReasoning
-  const catalog: readonly ClaudeModel[] | undefined = Array.isArray(models.said) && models.on.startsWith(`${provider}:`) ? models.said : undefined
-  const reasoningModel = catalog?.find((one) => one.value === (model || session?.model)) ?? catalog?.find((one) => one.isDefault)
-  const reasoning = wantedReasoning !== '' && reasoningModel?.reasoning !== undefined && !reasoningModel.reasoning.some((one) => one.value === wantedReasoning) ? '' : wantedReasoning
+  const wantedReasoning = nextChoice?.reasoning ?? session?.reasoning ?? (session === undefined || isCodexProvider(provider) ? providerReasoning(settings, provider) : undefined)
+  const modelHost = root === undefined ? '' : hostOf(root) ?? ''
+  const catalog: readonly ClaudeModel[] | undefined = Array.isArray(models.said) && models.on === `${provider}:${modelHost}` ? models.said : undefined
+  const reasoningModel = resolvedModel(catalog, model || session?.model)
+  const pickedReasoning = wantedReasoning && reasoningModel !== undefined && reasoningModel.reasoning?.some((one) => one.value === wantedReasoning) !== true ? '' : wantedReasoning
   const working = session?.state === 'working' || session?.state === 'asks'
 
   useEffect(() => {
@@ -717,10 +724,10 @@ export function useChat(): Chat {
   // What Send needs, kept where a callback can read it without being made
   // again: a callback made again on every keystroke draws the whole
   // conversation again with it.
-  const held = useRef({ drafts, pictures, mode, model, provider, reasoning, settings, prepared: session?.prepared === true })
+  const held = useRef({ drafts, pictures, mode, model, provider, reasoning: pickedReasoning, settings, prepared: session?.prepared === true })
   useEffect(() => {
-    held.current = { drafts, pictures, mode, model, provider, reasoning, settings, prepared: session?.prepared === true }
-  }, [drafts, pictures, mode, model, provider, reasoning, settings, session?.prepared])
+    held.current = { drafts, pictures, mode, model, provider, reasoning: pickedReasoning, settings, prepared: session?.prepared === true }
+  }, [drafts, pictures, mode, model, provider, pickedReasoning, settings, session?.prepared])
 
   const setDraft = useCallback(
     (text: string) => {
@@ -903,7 +910,7 @@ export function useChat(): Chat {
           ...(into.kind === 'session' ? { session: into.id } : {}),
           root: where,
           provider: now.provider,
-          ...(!isCodexProvider(now.provider) ? {} : { reasoning: now.reasoning }),
+          ...(now.reasoning === undefined ? {} : { reasoning: now.reasoning }),
           mode: now.mode,
           text,
           ...(carried.length === 0 ? {} : { images: carried }),
@@ -968,7 +975,7 @@ export function useChat(): Chat {
         .send({
           root: '',
           provider,
-          ...(!isCodexProvider(provider) ? {} : { reasoning: now.settings.codexReasoning }),
+          ...preferredEffort(now.settings, provider),
           mode: now.mode,
           text,
           question: true,
@@ -987,7 +994,7 @@ export function useChat(): Chat {
       const chosen = providerModel(now.settings, provider)
       const model = chosen === '' ? {} : { model: chosen }
       const carried = images.length === 0 ? {} : { images }
-      return window.geckit.chat.send({ root, provider, ...(made.follows === undefined ? {} : { follows: made.follows }), ...(employeeId === undefined ? {} : { employeeId }), ...(tags.length === 0 ? {} : { tags }), ...(made.after === undefined || made.after.length === 0 ? {} : { linked: made.after.map((to) => ({ kind: 'after' as const, to })) }), ...(!isCodexProvider(provider) ? {} : { reasoning: now.settings.codexReasoning }), mode: now.mode, text, ...carried, ...model, ...(hasItems(checklist) ? { checklist: taskChecklist(checklist) } : {}) }).then((id) => {
+      return window.geckit.chat.send({ root, provider, ...(made.follows === undefined ? {} : { follows: made.follows }), ...(employeeId === undefined ? {} : { employeeId }), ...(tags.length === 0 ? {} : { tags }), ...(made.after === undefined || made.after.length === 0 ? {} : { linked: made.after.map((to) => ({ kind: 'after' as const, to })) }), ...preferredEffort(now.settings, provider), mode: now.mode, text, ...carried, ...model, ...(hasItems(checklist) ? { checklist: taskChecklist(checklist) } : {}) }).then((id) => {
         if (made.name !== undefined && made.name !== '') window.geckit.chat.rename(id, made.name)
         if (chosenRef.current.length > 0 && !chosenRef.current.includes(root)) {
           const next = [...chosenRef.current, root]
@@ -1005,7 +1012,7 @@ export function useChat(): Chat {
     const provider = assistantFor(now.settings, root)
     const chosen = providerModel(now.settings, provider)
     return window.geckit.chat
-      .schedule({ root, provider, ...(made.follows === undefined ? {} : { follows: made.follows }), ...(employeeId === undefined ? {} : { employeeId }), ...(tags.length === 0 ? {} : { tags }), ...(made.after === undefined || made.after.length === 0 ? {} : { linked: made.after.map((to) => ({ kind: 'after' as const, to })) }), ...(!isCodexProvider(provider) ? {} : { reasoning: now.settings.codexReasoning }), mode: now.mode, text, ...(chosen === '' ? {} : { model: chosen }), ...(hasItems(checklist) ? { checklist: taskChecklist(checklist) } : {}) })
+      .schedule({ root, provider, ...(made.follows === undefined ? {} : { follows: made.follows }), ...(employeeId === undefined ? {} : { employeeId }), ...(tags.length === 0 ? {} : { tags }), ...(made.after === undefined || made.after.length === 0 ? {} : { linked: made.after.map((to) => ({ kind: 'after' as const, to })) }), ...preferredEffort(now.settings, provider), mode: now.mode, text, ...(chosen === '' ? {} : { model: chosen }), ...(hasItems(checklist) ? { checklist: taskChecklist(checklist) } : {}) })
       .then((id) => {
         if (made.name !== undefined && made.name !== '') window.geckit.chat.rename(id, made.name)
       })
@@ -1214,9 +1221,9 @@ export function useChat(): Chat {
     transport,
     provider,
     showProviders: enabled.length > 1,
-    reasoning,
+    reasoning: pickedReasoning ?? '',
     setReasoning: (next) => {
-      change({ codexReasoning: next })
+      change(reasoningPreference(settings, provider, next))
       if (shownRef.current.kind === 'session') {
         const id = shownRef.current.id
         setNextChoices((all) => new Map(all).set(id, { ...all.get(id), reasoning: next }))
@@ -1263,11 +1270,13 @@ export function useChat(): Chat {
       }
     },
     setModel: (next) => {
-      change({ ...modelPreference(settings, provider, next), ...(isCodexProvider(provider) ? { codexReasoning: '' } : {}) })
+      const reset = isCodexProvider(provider) || wantedReasoning !== undefined
+      const effort = reset ? { reasoning: '' as const } : {}
+      change({ ...modelPreference(settings, provider, next), ...(reset ? reasoningPreference(settings, provider, '') : {}) })
       if (shownRef.current.kind === 'session') {
         const id = shownRef.current.id
-        setNextChoices((all) => new Map(all).set(id, { ...all.get(id), model: next, ...(isCodexProvider(provider) ? { reasoning: '' } : {}) }))
-        if (session?.prepared === true) void window.geckit.chat.savePreparedDraft(id, { model: next, ...(isCodexProvider(provider) ? { reasoning: '' } : {}) }).catch((error: Error) => setTrouble(error.message))
+        setNextChoices((all) => new Map(all).set(id, { ...all.get(id), model: next, ...effort }))
+        if (session?.prepared === true) void window.geckit.chat.savePreparedDraft(id, { model: next, ...effort }).catch((error: Error) => setTrouble(error.message))
       }
     },
     setProvider: (next) => {
@@ -1298,7 +1307,7 @@ export function useChat(): Chat {
         session: shownRef.current.id,
         root: where,
         mode: now.mode,
-        ...(!isCodexProvider(now.provider) ? {} : { reasoning: now.reasoning }),
+        ...(now.reasoning === undefined ? {} : { reasoning: now.reasoning }),
         text,
         ...(now.model === '' ? {} : { model: now.model }),
       }).catch((error: Error) => setTrouble(error.message))

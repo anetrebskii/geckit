@@ -8,7 +8,7 @@ import type { Employee, EmployeeConversation, EmployeeDraft, EmployeeMemory, Emp
 import type { ChatSession, ReasoningEffort, SessionItem, SessionMode, Settings, Shortcut, ShortcutDraft, TeamAnswer } from '../shared/api'
 import { assistantFor, assistantsIn } from '../shared/api'
 import { requestedProvider } from '../cli/start'
-import { isCodexProvider } from '../shared/providers'
+import { isClaudeEffort } from '../shared/providers'
 import { cronOf, describeCron, isCron, nextSet, WEEKDAYS } from '../shared/schedule'
 import { clockText, dayName, kindOf } from '../shared/prompt-kinds'
 
@@ -444,7 +444,8 @@ export class Employees {
       const checklist: TaskChecklist | undefined = planned?.checklist
       const goal = planned === undefined ? goalSaid : checklist === undefined ? '' : undefined
       const goalLine = checklist !== undefined ? [`Checklist: ${checklist.from === undefined ? '' : `${checklist.from.name}, `}${String(checklist.items.length)} ${checklist.items.length === 1 ? 'item' : 'items'}`] : goal === undefined ? [] : [goal === '' ? 'Goal: none' : `Goal: ${brief(goal)}`]
-      if (reasoning !== undefined && !isCodexProvider(provider ?? was?.provider ?? assistantFor(team.settings(), root))) throw new Error('--reasoning is for Codex shortcuts only. Claude Code takes its effort from the model.')
+      const shortcutProvider = provider ?? was?.provider ?? assistantFor(team.settings(), root)
+      if (reasoning && (shortcutProvider === 'claude' || shortcutProvider === 'plugin:claude-tmux') && !isClaudeEffort(reasoning)) throw new Error('Use --reasoning default, low, medium, high, xhigh or max for Claude Code.')
       if (action === 'add' && (name === undefined || root === undefined || prompt === undefined)) throw new Error('A shortcut needs --name, --project and --prompt or --prompt-file.')
       if (was !== undefined && flags.size === 0) throw new Error('Nothing to change. Give any of --target, --destination, --name, --project, --prompt, --goal, --checklist, --items, --every, --cron, --at, --postpone, --vary, --provider, --model, --reasoning or --mode.')
       const where = root === undefined ? '' : team.projectName(root)

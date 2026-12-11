@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { assistantFor, shownProjects } from '../../../shared/api'
-import { isCodexProvider, providerModel } from '../../../shared/providers'
+import { providerModel, providerReasoning } from '../../../shared/providers'
 import type { ScheduledView, Shortcut, ShortcutDraft } from '../../../shared/api'
 import { againDraft, defaultOnce, duplicateDraft, isProblem, kindOf, ranLine, runLaterDraft, scheduledLead, UNDO_FOR } from '../../../shared/prompt-kinds'
 import type { PromptKind } from '../../../shared/prompt-kinds'
@@ -100,6 +100,7 @@ export function ShortcutList({
   const blank = (at?: number): ShortcutDraft => {
     const root = chat.root ?? shownProjects(chat.settings)[0] ?? ''
     const provider = assistantFor(chat.settings, root)
+    const reasoning = providerReasoning(chat.settings, provider)
     return {
       name: '',
       root,
@@ -107,7 +108,7 @@ export function ShortcutList({
       mode: 'auto',
       provider,
       model: providerModel(chat.settings, provider),
-      ...(isCodexProvider(provider) ? { reasoning: chat.settings.codexReasoning } : {}),
+      ...(reasoning === undefined ? {} : { reasoning }),
       on: true,
       ...(kind === 'scheduled' ? { at: at ?? defaultOnce(Date.now(), zone), vary: true } : kind === 'repeating' ? { cron: FIRST_CRON, vary: true } : {}),
     }
