@@ -10,7 +10,7 @@ export function activityFixture(time: string | null, now = Date.now()): Activity
     const at = (seconds: number): number => Math.round(seconds * scale)
     const folders = scale === 0 ? [] : [
       { folder: '/work/geckit', reading: at(7_200), writing: at(2_700), dictating: at(420), tasks: [
-        { id: 'claude:tracking', task: 411, name: 'Activity page in the left panel', reading: at(4_800), writing: at(2_100), dictating: at(420), done: true as const },
+        { id: 'claude:working', task: 411, name: 'Activity page in the left panel', reading: at(4_800), writing: at(2_100), dictating: at(420), done: true as const },
         { id: 'claude:reconnects', task: 412, name: 'Test workspace reconnects after the laptop sleeps overnight', reading: at(2_400), writing: at(600), dictating: 0 },
       ] },
       { folder: '/work/site', reading: at(2_400), writing: at(900), dictating: 0, tasks: [{ id: 'claude:pricing', task: 398, name: 'Pricing page copy', reading: at(2_400), writing: at(900), dictating: 0 }] },

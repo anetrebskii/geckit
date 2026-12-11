@@ -311,7 +311,7 @@ export function PlacePage({
     case 'questions':
       return <QuestionsPlace chat={chat} openId={openId} onAsk={onAsk} onOpen={onOpenHere} />
     case 'activity':
-      return <><PageHead title="Activity" /><div className="place-body"><Activity open={toTasks} /></div></>
+      return <><PageHead title="Activity" /><div className="place-body"><Activity open={onOpenHere} /></div></>
     case 'team':
       return <div className="place-team"><Team key={teamFirst ?? ''} place chat={chat} first={teamFirst as Parameters<typeof Team>[0]['first']} onClose={() => onPlace('tasks')} onOpen={toTasks} onShortcut={onShortcut} /></div>
     case 'repeating':

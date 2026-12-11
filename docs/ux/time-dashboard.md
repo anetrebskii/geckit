@@ -68,6 +68,7 @@ Top to bottom in that order. Time and tasks sit side by side where the page is w
 | Empty day | The chosen day has no time and no finished tasks | Each block says it is empty (section 7) | Pick another day, or go to work |
 | Failed | The service did not answer within 10 s or refused | "Couldn't load activity." and Try Again | Press Try Again |
 | Folder open | A folder row was pressed | Its tasks under it, longest first, each with its time; a finished task marked Done | Press a task to open it, press the folder again to close it |
+| Task over Activity | A task in an open folder was pressed | Its conversation over the page, Activity still behind it | Work in it, or close it to come back to Activity |
 
 ## 4. Transitions
 
@@ -84,6 +85,7 @@ stateDiagram-v2
   state "Empty day" as empty
   state "Failed" as failed
   state "Folder open" as folder
+  state "Task over Activity" as raised
 
   [*] --> loading: chose Activity
   loading --> shown: answered
@@ -97,13 +99,15 @@ stateDiagram-v2
   shown --> [*]: another place
   empty --> [*]: another place
   failed --> [*]: another place
-  folder --> [*]: opened a task
+  folder --> raised: pressed a task
+  raised --> folder: closed it
 
   class loading going
   class shown quiet
   class empty quiet
   class failed hands
   class folder quiet
+  class raised quiet
 ```
 
 | From | Event | To | What the user sees |
@@ -116,7 +120,8 @@ stateDiagram-v2
 | Day shown / Empty day | Pressed a day in the strip, or a bar in the tasks chart, or Left / Right arrow in the strip | Day shown or Empty day | Every block changes to that day at once; the week chart stays and marks the day |
 | Day shown | Pressed a folder row | Folder open | Its tasks appear under it; other folders stay where they are |
 | Folder open | Pressed the same folder | Day shown | Its tasks fold away |
-| Folder open | Pressed a task | (another place) | The task's conversation opens, as from Tasks; Back returns to Activity |
+| Folder open | Pressed a task | Task over Activity | The task's conversation opens over the Activity page, as a conversation from Manager or Quick chats does; the window stays on Activity |
+| Task over Activity | Closed the conversation | Folder open | Activity as it was, the folder still open |
 | Day shown, today chosen | A mark started or ended, by itself, without the user | Day shown | Today's numbers update in place, at most once a minute |
 | Any | Pressed another place in the left panel | (another place) | That place; coming back to Activity starts again from today with folders folded |
 | Any, today chosen | Local midnight passed, by itself | Same state | The strip moves one day; the chosen day stays the date it was |
