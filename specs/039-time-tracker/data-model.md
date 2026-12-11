@@ -8,18 +8,20 @@ A union by `kind`:
 
 - `file`: `v`, `date`, `zone`. First line of a day file.
 - `zone`: `at`, `zone`.
-- Mark: `at`, `kind` in `open | typing | dictation | ai`, `phase` in `start | end`, `task`, optional `device`, `folder` (start), `keys` (typing end), `recovered` (end).
+- Mark: `at`, `kind` in `open | typing | dictation | ai`, `phase` in `start | end`, optional `session`, `task`, `manager`, `device`, `folder` (start), `keys` (typing end), `recovered` (end).
 - `message`: `at`, `source`, `via`, optional `by`, `name`, `chat`, `thread`, `id`, `manager`, `session`, `task`, `device`, `chars`.
 
-Validation on write: `at` is UTC ISO; `task` is a non-negative integer; `device` only on `open`, `typing`, `dictation` and GeckIt `message`; no `null` values. On read, unknown `kind` and keys are ignored; an unknown `v` refuses the file.
+Marks can carry an internal `owner` to distinguish different phone pairings or desktop windows using the same device type at the same time. It participates in pairing and does not appear in exports.
+
+Validation on write: `at` is UTC ISO; `task` is a positive integer and appears only with `session`; `manager` appears only with `session`; `device` only on `open`, `typing`, `dictation` and GeckIt `message`; no `null` values. On read, unknown `kind` and keys are ignored; an unknown `v` refuses the file.
 
 ## Mark key
 
-`kind` + `task` + `device` (no device for `ai`). A start and the next end with the same key form a **Span**: `kind`, `task`, `device`, `folder`, `start`, `end`, `seconds`, `keys`, `recovered`.
+`kind` + `session` + `device` (no device for `ai`; no session where there is no conversation yet). A start and the next end with the same key form a **Span**: `kind`, `session`, `task`, `manager`, `device`, `folder`, `start`, `end`, `seconds`, `keys`, `recovered`.
 
 ## OpenState (`open.json`)
 
-`{ v, open: [{ kind, task, device?, folder?, start, seen }] }`. Changes:
+`{ v, open: [{ kind, session?, task?, manager?, device?, folder?, start, seen, date?, zone? }] }`. The date and zone keep the checkpoint tied to its original day file if the computer changes time zone. Changes:
 
 | Event | Change |
 |---|---|
@@ -39,7 +41,7 @@ Validation on write: `at` is UTC ISO; `task` is a non-negative integer; `device`
 
 ## DayTotals (status bar and CLI)
 
-`typing`, `dictation`, `open`, `ai` in seconds; `keys`; per `device` for the person's kinds; per `task` (open, ai, typing, messages); messages by `via` with `chars` and distinct threads; `skipped`; top 5 tasks by open and by AI.
+`typing`, `dictation`, `open`, `ai` in seconds; `keys`; per `device` for the person's kinds; per group: `task` for tasks, `manager` for Manager threads, `session` for questions (open, ai, typing, messages); messages by `via` with `chars` and distinct threads; `skipped`; top 5 tasks by open and by AI.
 
 ## Phone outbox
 

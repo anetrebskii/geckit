@@ -163,7 +163,7 @@ it('opens a Discord thread per mention, keeps each thread and direct message its
   await run.settle()
   expect(run.calls.find((one) => one.path.endsWith('/threads'))).toMatchObject({ path: `/channels/${TEXT}/messages/500000000000000001/threads`, body: { name: 'fix the login redirect', auto_archive_duration: 1440 } })
   expect(run.opened.at(-1)).toMatchObject({ key: '500000000000000001', title: 'fix the login redirect', labels: { guild: GUILD, channel: TEXT, thread: '500000000000000001', starter: 'Maria Ivanova', starterId: ALLOWED } })
-  expect(run.sent).toEqual([['channel:discord:500000000000000001', { text: 'fix the login redirect', from: 'Maria Ivanova' }]])
+  expect(run.sent).toEqual([['channel:discord:500000000000000001', { text: 'fix the login redirect', from: 'Maria Ivanova', id: '500000000000000001', sender: { id: ALLOWED, name: 'Maria Ivanova' }, timeSource: { at: '2018-10-11T17:41:29.550Z', chars: 44, chat: '410000000000000001', link: 'https://discord.com/channels/400000000000000001/410000000000000001/500000000000000001' } }]])
 
   run.message('500000000000000002', ALLOWED, `<@${BOT}> a second, separate task`)
   run.dispatch('MESSAGE_CREATE', { id: '500000000000000003', channel_id: '500000000000000001', guild_id: GUILD, type: 0, author: { id: OTHER, global_name: 'Ben' }, content: 'and keep the tests green', mentions: [] })
@@ -171,7 +171,7 @@ it('opens a Discord thread per mention, keeps each thread and direct message its
   run.message('500000000000000005', ALLOWED, 'chatter without a mention')
   await run.settle()
   expect(run.sent.map(([id]) => id).sort()).toEqual(['channel:discord:500000000000000001', 'channel:discord:500000000000000002', 'channel:discord:500000000000000001', 'channel:discord:dm:dm-channel-1'].sort())
-  expect(run.sent.find(([, message]) => message.text === 'and keep the tests green')?.[1]).toEqual({ text: 'and keep the tests green', from: 'Ben' })
+  expect(run.sent.find(([, message]) => message.text === 'and keep the tests green')?.[1]).toEqual({ text: 'and keep the tests green', from: 'Ben', id: '500000000000000003', sender: { id: OTHER, name: 'Ben' }, timeSource: { at: '2018-10-11T17:41:29.550Z', chars: 24, chat: '410000000000000001', thread: '500000000000000001', link: 'https://discord.com/channels/400000000000000001/500000000000000001/500000000000000003' } })
 
   const { visible } = managerOutput('Started a worker for it.\n\n- **Next:** Check the redirect.\n\n```status\nChecking workers.\n```geckit\n{"id":"discord-workers","args":["sessions","list"]}\n```')
   run.watchers.get('channel:discord:500000000000000001')?.({ kind: 'answer', text: visible })
@@ -225,8 +225,8 @@ it('passes a reply to an answer as a reference to the work it was about, and not
   dm('600000000000000002', 'make it shorter', current)
   dm('600000000000000003', 'and this one', gone)
   await run.settle()
-  expect(run.sent.at(-2)).toEqual([thread, { text: 'make it shorter', from: 'Maria Ivanova', replyTo: { session: 'manager-1', thread, workers: ['worker-1'], text: 'Report started.', message: current } }])
-  expect(run.sent.at(-1)).toEqual([thread, { text: 'and this one', from: 'Maria Ivanova' }])
+  expect(run.sent.at(-2)).toEqual([thread, { text: 'make it shorter', from: 'Maria Ivanova', id: '600000000000000002', sender: { id: ALLOWED, name: 'Maria Ivanova' }, timeSource: { at: '2019-07-14T16:25:47.460Z', chars: 15, chat: 'dm-channel-1', link: 'https://discord.com/channels/@me/dm-channel-1/600000000000000002' }, replyTo: { session: 'manager-1', thread, workers: ['worker-1'], text: 'Report started.', message: current } }])
+  expect(run.sent.at(-1)).toEqual([thread, { text: 'and this one', from: 'Maria Ivanova', id: '600000000000000003', sender: { id: ALLOWED, name: 'Maria Ivanova' }, timeSource: { at: '2019-07-14T16:25:47.460Z', chars: 12, chat: 'dm-channel-1', link: 'https://discord.com/channels/@me/dm-channel-1/600000000000000003' } }])
   await run.channel.stop()
 })
 
@@ -363,7 +363,7 @@ it('reads earlier messages of an existing thread for Manager and says Manager is
   run.ready()
   run.dispatch('MESSAGE_CREATE', { id: '550000000000000004', channel_id: '550000000000000001', guild_id: GUILD, type: 0, author: { id: ALLOWED, global_name: 'Maria Ivanova' }, content: `<@${BOT}> can you look?`, mentions: [{ id: BOT }] })
   await run.settle()
-  expect(run.sent).toEqual([['channel:discord:550000000000000001', { from: 'Maria Ivanova', text: `Earlier in this Discord thread:\nBen (${new Date(snowflakeAt('550000000000000003')).toISOString().slice(0, 16).replace('T', ' ')} UTC): it started after 14:00\n\nMessage to you:\ncan you look?` }]])
+  expect(run.sent).toEqual([['channel:discord:550000000000000001', { from: 'Maria Ivanova', id: '550000000000000004', sender: { id: ALLOWED, name: 'Maria Ivanova' }, timeSource: { at: '2019-02-26T17:03:38.505Z', chars: 35, chat: '410000000000000001', thread: '550000000000000001', link: 'https://discord.com/channels/400000000000000001/550000000000000001/550000000000000004' }, text: `Earlier in this Discord thread:\nBen (${new Date(snowflakeAt('550000000000000003')).toISOString().slice(0, 16).replace('T', ' ')} UTC): it started after 14:00\n\nMessage to you:\ncan you look?` }]])
   const closed = harness({ manager: false })
   await closed.channel.start()
   closed.ready()

@@ -1,3 +1,4 @@
+import type { TimeMessageInput } from '../../shared/time'
 import type { ManagerRequestSource } from '../../shared/manager'
 import { assertProviderAvailable, prepareProvider, providerPreparing } from '../provider-changes'
 import { mergeTasks, taskTerminal } from '../../shared/background-tasks'
@@ -262,6 +263,7 @@ interface Row extends Pick<ChatSession, 'tasks'>, Pick<SessionSpend, 'window' | 
 export type { SessionNotice } from '../../shared/api'
 
 export interface SessionsDeps {
+  readonly messageAccepted?: (session: string, message: TimeMessageInput) => void
   readonly validateEmployee?: (id: Employee['id']) => void
   readonly beforeSend?: () => Promise<void> | void
   readonly vpnMonitor?: () => string | undefined
@@ -1609,6 +1611,8 @@ export class Sessions {
     this.#vpnMonitor?.refresh()
   }
 
+  hasActiveTurn(id: string): boolean { return this.#live.get(id)?.state === 'working' }
+
   #vpnActive(live: Live): boolean {
     return live.driver !== undefined && !live.vpnPaused && (live.state === 'working' || live.state === 'asks' || live.remote !== undefined || live.tasks.some(running))
   }
@@ -2816,12 +2820,26 @@ export class Sessions {
   }
 
   /** `go` is a message that is part of a turn already given its slot, so the limit never holds it. */
+  #recordMessage(id: string, message: SessionMessage, queued?: Queued['id']): void {
+    if (queued !== undefined || message.again !== undefined || this.isManager(id)) return
+    this.#deps.messageAccepted?.(id, { source: 'event', via: 'geckit', id: message.submission, chars: message.text.length, ...message.timeSource })
+  }
+
   async send(message: SessionMessage, go = false, guardSource?: string, queued?: Queued['id'], delegateFrom?: Live['id'], guardAttempt?: GuardAttempt, delivery?: DeliveryAttempt): Promise<string> {
+    if (this.#deps.messageAccepted !== undefined && !this.#managerMessages.has(message) && (message.timeSource?.id === undefined || message.timeSource.at === undefined)) {
+      const timeSource: TimeMessageInput = {
+        source: 'event', via: 'geckit', chars: message.text.length, ...message.timeSource,
+        id: message.timeSource?.id ?? message.submission ?? randomUUID(),
+        at: message.timeSource?.at ?? new Date(this.#now()).toISOString(),
+      }
+      message = { ...message, timeSource }
+    }
     if ([message.session, guardSource, delegateFrom].some((id) => id !== undefined && this.#closingSessions.has(id))) throw new Error('This conversation is being closed. Nothing was sent.')
     if (message.session === undefined && guardSource === undefined && (message.linked ?? []).some((one) => LINK_KINDS[one.kind].waits)) {
       // A new task that starts after others waits in progress with its message kept, as a planned one does.
       const id = this.schedule(message)
       this.mark(id, undefined)
+      this.#recordMessage(id, message, queued)
       return id
     }
     if (message.checklist !== undefined) return this.#startChecklist(message, go, guardSource, queued, delegateFrom, guardAttempt, delivery)
@@ -2836,6 +2854,7 @@ export class Sessions {
       if (this.#startsAfter(id)) {
         if (this.#deps.notes.all()[id]?.status === 'todo') this.mark(id, undefined)
         else this.#changed()
+        this.#recordMessage(id, message, queued)
         return id
       }
       // A planned task starts with its current checklist, including drafts saved before plain goals became items.
@@ -2881,6 +2900,7 @@ export class Sessions {
       const entry: Queued = { id: `queued:${randomUUID()}`, message: { ...message, session: target.id }, at: this.#now() }
       this.#queue(target, [...target.queued, entry])
       this.#finishDelivery(delivery, target.id, 'queued', { queued: entry.id })
+      this.#recordMessage(target.id, message, queued)
       this.#changed()
       return target.id
     }
@@ -3033,6 +3053,7 @@ export class Sessions {
       live.vpnGoalPaused = false
       this.#note(live.id, { vpnGoalPaused: undefined })
       this.#finishDelivery(delivery, live.id, 'accepted', { acceptance: 'host' })
+      this.#recordMessage(live.id, message, queued)
       return live.id
     }
     live.messages += 1
@@ -3058,6 +3079,7 @@ export class Sessions {
       const entry: Queued = { id: `queued:${randomUUID()}`, message: { ...message, session: live.id }, at: this.#now() }
       this.#queue(live, [...live.queued, entry])
       this.#finishDelivery(delivery, live.id, 'queued', { queued: entry.id })
+      this.#recordMessage(live.id, message, queued)
       if (!live.begun && !this.#rows.has(live.id) && !live.question) this.#note(live.id, { title: live.title, mode: live.mode, unborn: live.root })
       this.#changed()
       return live.id
@@ -3206,6 +3228,7 @@ export class Sessions {
       return live.id
     }
     this.#finishDelivery(delivery, live.id, 'accepted', { acceptance: 'host' })
+    this.#recordMessage(live.id, message, queued)
     return live.id
   }
 

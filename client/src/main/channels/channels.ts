@@ -14,7 +14,7 @@ import { MANAGER_MAIN_THREAD, managerLabels } from '../../shared/manager'
 import type { ManagerDecision, ManagerDecisionOutcome, ManagerHistoryBoundary, ManagerHistoryChange, ManagerQuotedReply, ManagerReplyOrigin, ManagerRequestSource, ManagerThreadOpen, ManagerView } from '../../shared/manager'
 import type { Shares } from '../shares'
 import { pluginLogger } from '../sessions/plugin-logs'
-import type { Channel, ChannelContext, ChannelConversation, ChannelDelivery, ChannelEvent, ChannelShares, ChannelThread, Json } from './channel-api'
+import type { Channel, ChannelContext, ChannelConversation, ChannelDelivery, ChannelEvent, ChannelSend, ChannelShares, ChannelThread, Json } from './channel-api'
 import { threadActivity } from '../manager-status'
 import type { LoadedChannel } from './libraries'
 import { installChannel, installedChannels, removeChannelLibrary, updateChannel } from './libraries'
@@ -52,8 +52,8 @@ export interface ChannelManager {
   onHistoryChange?(listener: (change: ManagerHistoryChange) => void): () => void
   originCurrent?(origin: ManagerReplyOrigin): boolean
   enabled(): boolean
-  send(text: string, source: 'channel', id: string | undefined, workers: readonly string[], authorized: () => boolean, attachments: readonly string[], requests: readonly string[], thread: string, request?: ManagerRequestSource): Promise<string>
-  reply?(text: string, id: string | undefined, reply: ManagerQuotedReply, authorized: () => boolean, attachments: readonly string[], thread: string, request?: ManagerRequestSource): Promise<string>
+  send(text: string, source: 'channel', id: string | undefined, workers: readonly string[], authorized: () => boolean, attachments: readonly string[], requests: readonly string[], thread: string, request?: ManagerRequestSource, commandScope?: undefined, message?: Pick<ChannelSend, 'sender' | 'messageId'>): Promise<string>
+  reply?(text: string, id: string | undefined, reply: ManagerQuotedReply, authorized: () => boolean, attachments: readonly string[], thread: string, request?: ManagerRequestSource, message?: Pick<ChannelSend, 'sender' | 'messageId'>): Promise<string>
   thread(open: ManagerThreadOpen): string
   label(thread: string, labels: ManagerLabels): void
   threadOf(session: string): string | undefined
@@ -737,7 +737,7 @@ export class Channels {
           const provider = request.provider ?? settings.chatProvider
           if (!settings.chatProviders.includes(provider)) throw new Error(`The ${provider} assistant is not enabled in GeckIt.`)
           if (request.employeeId !== undefined && !this.#deps.employees().some((one) => one.id === request.employeeId && !one.archived)) throw new Error('That employee does not exist.')
-          const started = await this.#deps.sessions.send({ root: request.root, text: request.text, mode: request.mode ?? settings.chatMode, provider, ...(request.model === undefined ? {} : { model: request.model }), ...(request.employeeId === undefined ? {} : { employeeId: request.employeeId }), ...(request.images === undefined ? {} : { images: request.images }) })
+          const started = await this.#deps.sessions.send({ root: request.root, text: request.text, timeSource: { source: 'channel', via: id.replace(/^channel:/, '') }, mode: request.mode ?? settings.chatMode, provider, ...(request.model === undefined ? {} : { model: request.model }), ...(request.employeeId === undefined ? {} : { employeeId: request.employeeId }), ...(request.images === undefined ? {} : { images: request.images }) })
           this.#saveState(id, { conversations: [...new Set([...this.#state(id).conversations, started])] })
           if (request.labels !== undefined) {
             const { labels, cut } = managerLabels(request.labels)
@@ -750,6 +750,8 @@ export class Channels {
         },
         send: async (conversation, said) => {
           reach(conversation)
+          const messageId = said.messageId ?? said.id
+          const timeSource = { source: 'channel' as const, via: id.replace(/^channel:/, ''), id: messageId, by: said.sender?.id, name: said.sender?.name, chars: said.text.length, ...said.timeSource }
           if (isManager(conversation)) {
             if (!this.#mayTalk()) throw new Error(`Manager is off. Turn it on in Team, Manager.`)
             if (said.from !== undefined && said.from.trim() !== '') this.#deps.manager.thread({ channel: id, place: setting().info.name, key: this.#deps.manager.threadRecord(conversation)?.key ?? conversation.slice(id.length + 1), from: said.from.trim() })
@@ -758,17 +760,19 @@ export class Channels {
             const attachments = said.attachments ?? []
             if (attachments.length > 0 || (said.images?.length ?? 0) > 0) need('files')
             if (said.id !== undefined || said.request !== undefined) need('manager')
+            const channelMessage = { timeSource, ...(said.sender === undefined ? {} : { sender: said.sender }), ...(messageId === undefined ? {} : { messageId }) }
+            const deliveryId = id === SLACK_INFO.id && said.id !== undefined ? `slack:${conversation}:${said.id}` : said.id
             if (said.replyTo !== undefined) {
               need('replies')
               const target = said.replyTo.thread ?? conversation
               if (!isManager(target) || this.#deps.manager.reply === undefined) throw new Error('That reply belongs to another channel.')
-              return this.#deps.manager.reply(text, said.id, said.replyTo, authorized, attachments, target, said.request)
+              return this.#deps.manager.reply(text, deliveryId, said.replyTo, authorized, attachments, target, said.request, channelMessage)
             }
-            return this.#deps.manager.send(text, 'channel', said.id, [], authorized, attachments, [], conversation, said.request)
+            return this.#deps.manager.send(text, 'channel', deliveryId, [], authorized, attachments, [], conversation, said.request, undefined, channelMessage)
           }
           const found = this.#deps.conversations().find((one) => one.id === conversation)
           if (found === undefined) throw new Error('That conversation is gone.')
-          await this.#deps.sessions.send({ session: conversation, root: found.root, mode: found.mode, text: said.text, ...(said.images === undefined ? {} : { images: said.images }) })
+          await this.#deps.sessions.send({ session: conversation, root: found.root, mode: found.mode, text: said.text, timeSource, ...(said.images === undefined ? {} : { images: said.images }) })
           return conversation
         },
         get: (conversation) => { need(isManager(conversation) ? 'manager' : 'conversations'); return isManager(conversation) ? this.#threadConversation(conversation) : owned(conversation) ? this.#conversation(conversation) : undefined },

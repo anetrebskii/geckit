@@ -1,10 +1,10 @@
+import type { ActivityDay, ActivityRange, DayTotals } from '../../shared/time-report'
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { DEFAULT_SETTINGS } from '../../shared/api'
 import type { ClaudeAccount, ProviderQuota, SessionProvider } from '../../shared/api'
 import type { LlmProviderInfo } from '../../shared/providers'
 import { registerProviderInfo } from '../../shared/providers'
-import { AssistantStatus } from './chat/AssistantStatus'
 import type { AssistantStatusChat } from './chat/AssistantStatus'
 import { Icon } from './ui/Icon'
 import './styles.css'
@@ -30,7 +30,41 @@ function fixture(provider: SessionProvider, state: Scenario): ClaudeAccount | un
   const shownQuotas = state === 'single-quotas' ? providerQuotas.filter((_quota, index) => index === (provider === 'codex' ? 1 : 0)) : providerQuotas
   return { provider, here: true, signedIn: state !== 'signed-out', plan: provider === 'codex' ? 'Plus' : provider === 'plugin:kimi' ? 'Standard' : provider === 'plugin:claude-tmux' ? 'Max' : 'Team', program: { version: provider === 'codex' ? '0.114.0' : '2.1.294', from: 'the native installer' }, usage: { quotas: shownQuotas, measuredAt } }
 }
-Object.assign(window, { geckit: { platform: 'darwin', home: '/Users/alex', chat: {
+const emptyTime: DayTotals = { date: '2026-12-10', typing: 0, dictation: 0, open: 0, ai: 0, longestOpen: [], longestAi: [], parallelAi: false }
+const busyTime: DayTotals = {
+  ...emptyTime, typing: 4_320, dictation: 480, open: 13_200, ai: 22_800, parallelAi: true,
+  longestOpen: [{ name: 'Events Tracking', seconds: 9_600 }, { name: 'Test workspace reconnects', seconds: 3_600 }],
+  longestAi: [{ name: 'Test workspace reconnects', seconds: 14_400 }, { name: 'Events Tracking', seconds: 8_400 }],
+}
+let reportAttempts = 0
+const time = {
+  today: async () => query.get('time') === 'empty' ? emptyTime : query.has('time') ? busyTime : undefined,
+  activity: async (range: ActivityRange, through = emptyTime.date): Promise<ActivityDay[]> => {
+    reportAttempts++
+    if (query.get('time') === 'error' && reportAttempts === 1) throw new Error('Cannot read activity.')
+    return Array.from({ length: range }, (_, index) => {
+      const offset = range - 1 - index
+      const day = new Date(Date.parse(through) - offset * 86_400_000).toISOString().slice(0, 10)
+      if (query.get('time') === 'empty' || offset % 7 === 2) return { ...emptyTime, date: day, messages: 0, tasks: [], channels: [] }
+      const scale = [1, .52, 0, .73, .40, .91, .62][offset % 7] ?? 0
+      const tasks = [
+        { id: 'tracking', task: 411, name: 'Events Tracking', folder: '/work/geckit', typing: 4320 * scale, dictation: 480 * scale, open: 9600 * scale, ai: 8400 * scale, messages: Math.round(20 * scale) },
+        { id: 'reconnects', task: 412, name: 'Test workspace reconnects', folder: '/work/geckit', typing: 0, dictation: 0, open: 3600 * scale, ai: 14400 * scale, messages: Math.round(10 * scale) },
+        { id: 'notes', task: 413, name: 'Review release notes', typing: 0, dictation: 0, open: 0, ai: 0, messages: Math.round(24 * scale) + Math.round(8 * scale) + Math.round(3 * scale) - Math.round(20 * scale) - Math.round(10 * scale) },
+      ]
+      return {
+        ...busyTime, date: day,
+        typing: busyTime.typing * scale, dictation: busyTime.dictation * scale, open: busyTime.open * scale, ai: busyTime.ai * scale,
+        longestOpen: busyTime.longestOpen.map((one) => ({ ...one, seconds: one.seconds * scale })),
+        longestAi: busyTime.longestAi.map((one) => ({ ...one, seconds: one.seconds * scale })),
+        tasks, messages: tasks.reduce((sum, one) => sum + one.messages, 0),
+        channels: [{ via: 'geckit', count: Math.round(24 * scale) }, { via: 'slack', count: Math.round(8 * scale) }, { via: 'telegram', count: Math.round(3 * scale) }],
+      }
+    })
+  },
+  onChanged: () => () => undefined,
+}
+Object.assign(window, { geckit: { time, platform: 'darwin', home: '/Users/alex', chat: {
   account: (provider: SessionProvider): Promise<ClaudeAccount | undefined> => {
     const requested = scenario
     return new Promise((resolve) => setTimeout(() => resolve(fixture(provider, requested)), requested === 'checking' ? 20000 : 80))
@@ -38,6 +72,7 @@ Object.assign(window, { geckit: { platform: 'darwin', home: '/Users/alex', chat:
   onAccount: (listener: (account: ClaudeAccount) => void): (() => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
 } } })
 if (phone) document.documentElement.classList.add('phone')
+const { AssistantStatus } = await import('./chat/AssistantStatus')
 document.documentElement.dataset.theme = query.get('theme') === 'dark' ? 'dark' : 'light'
 
 function Preview(): React.JSX.Element {

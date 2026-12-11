@@ -138,7 +138,7 @@ it('routes a restored private chat, commands and host answers through the public
     await vi.waitFor(() => expect(resume).toHaveBeenCalledOnce())
     expect(pause).toHaveBeenCalledOnce()
     expect(manager).toHaveBeenCalledWith(expect.objectContaining({ key: '81', owner: true }))
-    expect(send).toHaveBeenCalledWith('channel:telegram:81', expect.objectContaining({ text: 'Do work' }))
+    expect(send).toHaveBeenCalledWith('channel:telegram:81', expect.objectContaining({ text: 'Do work', id: 'telegram:1', messageId: '1', sender: { id: '81', name: 'Owner' } }))
     listener?.({ kind: 'answer', text: 'Host answer' })
     await vi.waitFor(() => expect(posted.some((text) => text.includes('Host answer'))).toBe(true))
     decisions = [{ id: 'approve', title: 'Approve worker', choices: [{ label: 'Allow', value: 'allow' }] }]

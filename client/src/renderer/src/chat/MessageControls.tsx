@@ -74,7 +74,7 @@ export function useDictation({ settings, draft, setDraft, field, place, session,
       field.current?.focus()
     }
   }
-  const recorder = useRecorder(settings.microphoneDeviceId, (audio) => void hear(audio))
+  const recorder = useRecorder(settings.microphoneDeviceId, (audio) => void hear(audio), undefined, session)
   const { cancel: dropRecording } = recorder
   // The microphone's own error, until it is closed.
   const [closedError, setClosedError] = useState('')
@@ -128,7 +128,7 @@ export function useDictation({ settings, draft, setDraft, field, place, session,
       })
       return
     }
-    const ears = dictate()
+    const ears = dictate(session)
     if (ears === undefined || writing) return
     const capture = { ears, opening: true, stopping: false, abandoned: false }
     active.current = capture

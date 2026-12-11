@@ -1,3 +1,4 @@
+import type { TimeMessageInput } from './time'
 import type { ShortcutDestination } from './shortcut-destinations'
 import { isRemote } from './hosts'
 import type { Elicitation } from './elicitation'
@@ -635,6 +636,7 @@ export interface ChatFound {
 
 /** What is sent when Send is pressed. */
 export interface SessionMessage {
+  readonly timeSource?: TimeMessageInput
   readonly employeeId?: Employee['id']
   /** A new task's tags. */
   readonly tags?: readonly TaskTag['id'][]

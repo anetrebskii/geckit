@@ -1,3 +1,7 @@
+import type { CoreRuntime } from '../../core/runtime'
+import type { SessionMessage } from '../../shared/api'
+import type { ManagerSendRequest } from '../../shared/manager'
+import type { TimeMarkInput } from '../../shared/time'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
@@ -50,7 +54,7 @@ interface Invitation { readonly id: string; readonly key: string; readonly expir
 interface Pending { readonly id: string; readonly name: string; readonly publicKey: string; readonly phrase: string; readonly invitation: Invitation; readonly approve: (device: Device) => Promise<void>; readonly close: () => void }
 /** Scales a picture to the width a client draws it, where something on this computer can. */
 export type PictureScaler = (image: SessionImage, width: number) => Promise<SessionImage>
-export async function remoteAccess(runtime: ObservationRuntime, directory: string, security: ServiceSecurity, core?: Partial<CoreMethods>, scale?: PictureScaler, idle?: () => Promise<boolean>) {
+export async function remoteAccess(runtime: ObservationRuntime & Partial<Pick<CoreRuntime, 'time'>>, directory: string, security: ServiceSecurity, core?: Partial<CoreMethods>, scale?: PictureScaler, idle?: () => Promise<boolean>) {
   const path = join(directory, 'remote-access.sealed')
   let record: AccessRecord | undefined
   if (existsSync(path)) {
@@ -129,6 +133,7 @@ export async function remoteAccess(runtime: ObservationRuntime, directory: strin
       send(channel, { type: 'core-event', event: { ...event, args: [lean] } as CoreEvent })
     }
     let view: ClientView | undefined
+    let phone: 'iphone' | 'android' | undefined
     // Events go out in batches, so a streaming conversation sends its latest state rather than every step of it.
     const flush = (): void => { flushTimer = undefined; const batch = coalesceEvents(queued); queued = []; if (!ended) for (const event of batch) send(channel, { type: 'core-event', event }) }
     const timeout = setTimeout(() => { if (device === undefined) refuse(channel, 'expired', 'Code expired. Create a new code on the server.') }, invitation === undefined ? 15_000 : Math.max(1, invitation.expires - Date.now()))
@@ -156,7 +161,7 @@ export async function remoteAccess(runtime: ObservationRuntime, directory: strin
         }, CAN, (event) => { if (live()) send(channel, { type: 'core-event', event: event as CoreEvent }) })
       }
       if (one.full) stopEvents = runtime.subscribe((event: CoreEvent) => {
-        if (!live() || view?.event(event) === true) return
+        if (!live() || event.name === 'time:changed' || view?.event(event) === true) return
         if (event.name === 'manager:view') { managerLatest = event; managerTimer ??= setTimeout(sendManager, MANAGER_EVERY); return }
         queued.push(event); flushTimer ??= setTimeout(flush, 50)
       })
@@ -243,6 +248,16 @@ export async function remoteAccess(runtime: ObservationRuntime, directory: strin
                 if (!ended) send(channel, { type: 'core-result', id: request.id, value })
                 return
               }
+              if ((method as string) === 'link:can') {
+                const platform: unknown = (args as readonly unknown[])[1]
+                phone = platform === 'iphone' || platform === 'android' ? platform : undefined
+              }
+              if ((method as string) === 'time:marks') {
+                if (phone === undefined || view?.can('timeMarks') !== true || runtime.time === undefined) throw new Error('Phone time tracking is unavailable.')
+                const value = runtime.time.phone(args[0] as readonly TimeMarkInput[], phone, current.id, typeof args[1] === 'string' ? args[1] : undefined, (args as readonly object[])[2] as readonly TimeMarkInput[] | undefined)
+                if (!ended) send(channel, { type: 'core-result', id: request.id, value })
+                return
+              }
               const owned = view?.call(method, args)
               if (owned !== undefined) {
                 const value = await owned as RemoteResult
@@ -254,7 +269,9 @@ export async function remoteAccess(runtime: ObservationRuntime, directory: strin
               }
               if (!Object.hasOwn(core, method) || Object.hasOwn(Object.prototype, method)) throw new Error('Unknown GeckIt method.')
               const operation = core[method] as (...args: never[]) => RemoteResult | Promise<RemoteResult>
-              const value = (method as string) === 'manager:view' ? forRemote(await operation(...args as never[]) as ManagerView) as RemoteResult : await operation(...args as never[])
+              const value = method === 'chat:send' && core['chat:send'] !== undefined ? await core['chat:send'](args[0] as SessionMessage, phone === undefined ? 'desktop' : 'phone', phone)
+                : (method === 'manager:sendAppPhone' || method === 'manager:sendApp' && phone !== undefined) && core['manager:sendAppPhone'] !== undefined ? await core['manager:sendAppPhone'](args[0] as ManagerSendRequest, phone)
+                : method === 'manager:view' ? forRemote(await operation(...args as never[]) as ManagerView) as RemoteResult : await operation(...args as never[])
               timed(method, from)
               if (!ended && record.enabled && record.devices.some((one) => one.id === current.id && one.revoked === undefined)) send(channel, { type: 'core-result', id: request.id, value })
             } catch (error) { if (!ended && record?.enabled && record.devices.some((one) => one.id === current.id && one.revoked === undefined)) send(channel, { type: 'core-failure', id: request.id, message: error instanceof Error ? error.message : 'Remote operation failed.' }) }

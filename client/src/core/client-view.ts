@@ -10,7 +10,7 @@ import { collapse, isPending, pendingLast, readPictureRef, withoutPictures } fro
  * list as the rows that changed, and the items only of what the client has open.
  */
 
-export const CAN = ['deflate', 'pictures', 'steps', 'sessionsChanged', 'find'] as const
+export const CAN = ['deflate', 'pictures', 'steps', 'sessionsChanged', 'find', 'timeMarks'] as const
 export type Can = (typeof CAN)[number]
 export type Row = readonly [string, string]
 export interface ListChange { readonly changed: readonly ChatSession[]; readonly gone: readonly string[] }

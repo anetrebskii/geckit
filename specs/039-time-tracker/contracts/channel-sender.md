@@ -7,7 +7,7 @@ Addition to `ChannelSend` (`client/src/main/channels/channel-api.ts:57`), versio
 readonly sender?: { readonly id: string; readonly name?: string }
 ```
 
-- Built-in channels fill it: Slack `event.user`, Discord `message.author.id`, Telegram the sender's user id (`request.actor`). Slack and Discord also pass the message's own `id` (`event.ts`, `message.id`), which `ChannelSend.id` already defines.
-- Manager stores `sender` on its inbox message and hands it to the time log as `by` and `name`.
+- Built-in channels fill it: Slack `event.user`, Discord `message.author.id`, Telegram the sender on the incoming bot message. Slack and Discord pass the native ID as `id`. Telegram passes it as `messageId` alongside its existing delivery ID. Manager stores the native ID even when its internal delivery ID differs.
+- Manager stores `sender` on its inbox message and hands it to the time log as `by` and `name`. Optional `timeSource` gives the native chat and thread IDs, message time, character count and permalink where available. The adapters capture the count before adding context or attachment descriptions.
 - A library that does not set it keeps working; its messages are logged without `by`.
 - `docs/channel-contract.md` and `docs/channel-libraries.md` gain the field.

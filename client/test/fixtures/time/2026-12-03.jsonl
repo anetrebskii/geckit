@@ -1,0 +1,14 @@
+{"kind":"file","v":1,"date":"2026-12-03","zone":"America/New_York"}
+{"at":"2026-12-03T14:00:00Z","kind":"open","phase":"start","session":"first","task":412,"device":"mac","folder":"/work/a, b"}
+{"at":"2026-12-03T14:00:05Z","kind":"ai","phase":"start","session":"first","task":412}
+{"at":"2026-12-03T14:10:05Z","kind":"ai","phase":"end","session":"first","task":412}
+{"at":"2026-12-03T14:00:00Z","kind":"open","phase":"start","session":"second","task":412,"device":"iphone"}
+{"at":"2026-12-03T14:05:00Z","kind":"open","phase":"end","session":"second","task":412,"device":"iphone"}
+{"at":"2026-12-03T14:10:00Z","kind":"open","phase":"end","session":"first","task":412,"device":"mac"}
+{"at":"2026-12-03T14:12:00Z","kind":"typing","phase":"start","session":"first","task":412,"device":"mac"}
+{"at":"2026-12-03T14:13:03.500Z","kind":"typing","phase":"end","session":"first","task":412,"device":"mac","keys":21}
+{"at":"2026-12-03T14:13:04Z","kind":"message","source":"channel","via":"slack","by":"U01","name":"Alex","chat":"C01","thread":"1764775100.000200","id":"1764775211.004300","manager":"stable-manager","session":"old-manager-session","chars":96}
+{"at":"2026-12-03T14:13:06Z","kind":"message","source":"channel","via":"slack","by":"U01","name":"Alex","chat":"C01","thread":"1764775100.000200","id":"1764775211.004300","manager":"stable-manager","session":"old-manager-session","chars":96}
+{"at":"2026-12-03T14:14:04Z","kind":"message","source":"channel","via":"slack","by":"U02","chat":"C02","id":"1764775211.004300","manager":"stable-manager","session":"new-manager-session","chars":48}
+{"at":"2026-12-03T14:15:00Z","kind":"dictation","phase":"start","device":"mac"}
+{"at":"2026-12-03T14:16:00Z","kind":"future-kind","extra":true}

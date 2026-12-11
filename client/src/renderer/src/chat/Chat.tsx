@@ -125,6 +125,9 @@ export function Chat(): React.JSX.Element {
   // A conversation opened from a page other than Tasks, as a question from Questions, stands over that page rather than taking the window to Tasks.
   const [raisedOn, setRaisedOn] = useState<Place>()
   const raised = !ON_PHONE && place !== 'tasks' && raisedOn === place && chat.shown.kind === 'session'
+  const visibleSession = !away && (SOLO !== undefined || place === 'tasks' || raised) && chat.shown.kind === 'session' ? chat.shown.id : undefined
+  useEffect(() => { window.geckit.time?.watch(visibleSession) }, [visibleSession])
+  useEffect(() => () => window.geckit.time?.watch(undefined), [])
   const [teamFirst, setTeamFirst] = useState<string | undefined>()
   const { change, open } = chat
   const go = useCallback((next: Place) => {

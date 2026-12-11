@@ -1,6 +1,6 @@
 # Time tracker events
 
-Status: draft, not implemented. Behaviour and wording: [ux/time-tracker.md](ux/time-tracker.md).
+The recorder, format, CLI reader and desktop totals are implemented in the working tree. See the [time tracker UX](ux/time-tracker.md) for behaviour and wording.
 
 The time tracker keeps facts, not durations: something started, something ended, a message was sent. Every total and slice is calculated when the files are read. Nothing is rewritten, and nothing anyone typed or said is stored.
 
@@ -22,9 +22,11 @@ Everything lives in the service's data folder, under `time/`.
 | `time/open.json` | What is open right now, with the last minute each was seen. Rewritten (temporary file, then rename) on every start and end and once a minute while anything is open | The service |
 | On the phone | Events made while the link to the service is down, plus the phone's own open marks; sent to the service and removed once delivered | The phone app |
 
-Retention: forever. A busy day is about 60 KB.
+Retention: forever. A busy day is about 90 KB.
 
-Only the service writes to `time/`. Desktop windows and the phone send their events to it, so the CLI, the status bar and every device read one log.
+Only the service writes to `time/`. Desktop windows and the phone send their marks to the service. The desktop status bar and local CLI read the same log.
+
+A mark can include an internal `owner` to keep simultaneous activity from different windows or same-platform devices apart. Reports omit this value.
 
 ## Line format
 
@@ -32,14 +34,14 @@ JSON Lines: one flat object per line. Times are UTC with `Z`.
 
 ```
 {"kind":"file","v":1,"date":"2026-12-03","zone":"America/New_York"}
-{"at":"2026-12-03T14:00:00Z","kind":"open","phase":"start","task":412,"device":"mac","folder":"/Users/alex/Projects/mine/geckit"}
-{"at":"2026-12-03T14:00:05Z","kind":"ai","phase":"start","task":412,"folder":"/Users/alex/Projects/mine/geckit"}
-{"at":"2026-12-03T14:00:11Z","kind":"typing","phase":"start","task":412,"device":"mac"}
-{"at":"2026-12-03T14:00:48Z","kind":"typing","phase":"end","task":412,"device":"mac","keys":212}
+{"at":"2026-12-03T14:00:00Z","kind":"open","phase":"start","session":"7f3a0c2e-5b1d-4e8a-9c6f-0d2b7a1e4f90","task":412,"device":"mac","folder":"/Users/alex/Projects/mine/geckit"}
+{"at":"2026-12-03T14:00:05Z","kind":"ai","phase":"start","session":"7f3a0c2e-5b1d-4e8a-9c6f-0d2b7a1e4f90","task":412,"folder":"/Users/alex/Projects/mine/geckit"}
+{"at":"2026-12-03T14:00:11Z","kind":"typing","phase":"start","session":"7f3a0c2e-5b1d-4e8a-9c6f-0d2b7a1e4f90","task":412,"device":"mac"}
+{"at":"2026-12-03T14:00:48Z","kind":"typing","phase":"end","session":"7f3a0c2e-5b1d-4e8a-9c6f-0d2b7a1e4f90","task":412,"device":"mac","keys":212}
 {"at":"2026-12-03T14:00:49Z","kind":"message","source":"desktop","via":"geckit","by":"you","device":"mac","session":"<session id>","id":"a3f9c1d2-7b1e-4f0a-9c2d-5e8f1a2b3c4d","task":412,"chars":96}
-{"at":"2026-12-03T14:10:12Z","kind":"ai","phase":"end","task":412}
+{"at":"2026-12-03T14:10:12Z","kind":"ai","phase":"end","session":"7f3a0c2e-5b1d-4e8a-9c6f-0d2b7a1e4f90","task":412}
 {"at":"2026-12-03T15:20:11Z","kind":"message","source":"channel","via":"slack","by":"U04ABCD12","name":"Alex","chat":"C07AB12","thread":"1764775100.000200","id":"1764775211.004300","manager":"<thread id>","session":"<session id>","task":412,"chars":184}
-{"at":"2026-12-03T14:41:00Z","kind":"open","phase":"end","task":412,"device":"mac","recovered":true}
+{"at":"2026-12-03T14:41:00Z","kind":"open","phase":"end","session":"7f3a0c2e-5b1d-4e8a-9c6f-0d2b7a1e4f90","task":412,"device":"mac","recovered":true}
 ```
 
 ## Events
@@ -61,7 +63,9 @@ JSON Lines: one flat object per line. Times are UTC with `Z`.
 | `at` | every event but `file` | When it happened, UTC. For a `typing` end, 2 s after the last key |
 | `kind` | every event | See the table above |
 | `phase` | `open`, `typing`, `dictation`, `ai` | `start` or `end` |
-| `task` | all but `file`, `zone` | Task number, as shown on its card. `0` for a composer or recording with no task yet (New task, capsule, Transcribe) or a Manager thread not tied to a task |
+| `session` | marks and `message`, when there is a conversation | The conversation's id. It identifies the stretch: a start and its end share it. Absent for a composer or recording with no conversation yet (New task before its first message, capsule, Transcribe) |
+| `task` | with `session`, on a task | The task's number (`T-142` is stored as `142`). Groups a task's time even across its first message, when an unborn task becomes a conversation with a new id and keeps its number. Absent on Manager threads and questions, which have no number |
+| `manager` | with `session`, on a Manager thread | The Manager thread's id, stable for the thread's whole life while its `session` changes after a history cleanup or restart. Groups a thread's time; never shown |
 | `device` | `open`, `typing`, `dictation`; `message` from GeckIt | `mac`, `windows`, `linux`, `iphone`, `android`. Absent on `ai` (runs in the service) and on channel messages (the channel does not say) |
 | `folder` | `start` of a task's first span | The task's project folder, so per-project slices survive the task being deleted |
 | `keys` | `typing` end | Keys that changed the text, Backspace and Delete included; a paste counts as one; never what was typed |
@@ -83,7 +87,7 @@ JSON Lines: one flat object per line. Times are UTC with `Z`.
 ## `open.json`
 
 ```
-{"v":1,"open":[{"kind":"open","task":412,"device":"mac","folder":"/Users/alex/Projects/mine/geckit","start":"2026-12-03T14:00:00Z","seen":"2026-12-03T14:41:00Z"}]}
+{"v":1,"open":[{"kind":"open","session":"7f3a0c2e-5b1d-4e8a-9c6f-0d2b7a1e4f90","task":412,"device":"mac","folder":"/Users/alex/Projects/mine/geckit","start":"2026-12-03T14:00:00Z","seen":"2026-12-03T14:41:00Z"}]}
 ```
 
 | What died | Who notices | End written |
@@ -94,11 +98,12 @@ JSON Lines: one flat object per line. Times are UTC with `Z`.
 
 ## Reading rules
 
-- A span is a `start` to the next `end` with the same `kind`, `task` and `device`.
+- A span is a `start` to the next `end` with the same `kind`, `session` and `device` (a mark with no `session` pairs with the next of its kind and device that has none).
+- Time is grouped by `task` for tasks, by `manager` for Manager threads, and by `session` for questions.
 - A `start` still in `open.json` is running and counts to now.
 - A `start` with no end anywhere is not counted; `geckit time` reports how many it skipped.
 - Lines are not strictly in time order; sort by `at`.
-- Across local midnight an open event ends in the old day's file and starts again in the new one at that moment.
+- A stretch that crosses local midnight is split across the two days. While it is running, reports calculate the split from its checkpoint. Once it ends, the service writes the split to the day files, using the original times for delayed end marks.
 - AI time is summed per task, so it can exceed the hours in a day.
 
 ## Extending

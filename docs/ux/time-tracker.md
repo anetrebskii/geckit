@@ -36,13 +36,13 @@ One file per local day, `time/2026-11-27.jsonl`, JSON Lines, one flat object per
 
 ```
 {"kind":"file","v":1,"date":"2026-11-27","zone":"America/New_York"}
-{"at":"2026-11-27T14:00:00Z","kind":"open","phase":"start","task":412,"device":"mac","folder":"/Users/alex/Projects/mine/geckit"}
-{"at":"2026-11-27T14:00:05Z","kind":"ai","phase":"start","task":412,"folder":"/Users/alex/Projects/mine/geckit"}
-{"at":"2026-11-27T14:00:11Z","kind":"typing","phase":"start","task":412,"device":"mac"}
-{"at":"2026-11-27T14:00:48Z","kind":"typing","phase":"end","task":412,"device":"mac","keys":212}
-{"at":"2026-11-27T14:10:12Z","kind":"ai","phase":"end","task":412}
-{"at":"2026-11-27T14:41:00Z","kind":"open","phase":"end","task":412,"device":"mac","recovered":true}
-{"at":"2026-11-27T16:10:10Z","kind":"open","phase":"start","task":412,"device":"iphone","folder":"/Users/alex/Projects/mine/geckit"}
+{"at":"2026-11-27T14:00:00Z","kind":"open","phase":"start","session":"7f3a0c2e-5b1d-4e8a-9c6f-0d2b7a1e4f90","task":412,"device":"mac","folder":"/Users/alex/Projects/mine/geckit"}
+{"at":"2026-11-27T14:00:05Z","kind":"ai","phase":"start","session":"7f3a0c2e-5b1d-4e8a-9c6f-0d2b7a1e4f90","task":412,"folder":"/Users/alex/Projects/mine/geckit"}
+{"at":"2026-11-27T14:00:11Z","kind":"typing","phase":"start","session":"7f3a0c2e-5b1d-4e8a-9c6f-0d2b7a1e4f90","task":412,"device":"mac"}
+{"at":"2026-11-27T14:00:48Z","kind":"typing","phase":"end","session":"7f3a0c2e-5b1d-4e8a-9c6f-0d2b7a1e4f90","task":412,"device":"mac","keys":212}
+{"at":"2026-11-27T14:10:12Z","kind":"ai","phase":"end","session":"7f3a0c2e-5b1d-4e8a-9c6f-0d2b7a1e4f90","task":412}
+{"at":"2026-11-27T14:41:00Z","kind":"open","phase":"end","session":"7f3a0c2e-5b1d-4e8a-9c6f-0d2b7a1e4f90","task":412,"device":"mac","recovered":true}
+{"at":"2026-11-27T16:10:10Z","kind":"open","phase":"start","session":"7f3a0c2e-5b1d-4e8a-9c6f-0d2b7a1e4f90","task":412,"device":"iphone","folder":"/Users/alex/Projects/mine/geckit"}
 ```
 
 | Key | Meaning |
@@ -51,7 +51,9 @@ One file per local day, `time/2026-11-27.jsonl`, JSON Lines, one flat object per
 | `phase` | `start` or `end` |
 | `at` | UTC, always with `Z`; no arithmetic on offsets when reading |
 | `zone` | The computer's time zone (IANA name), on the `file` line and on a `zone` line written when it changes during the day; only used to show local hours and to choose the day file |
-| `task` | The task number (being added in a separate change), the one shown on its card; `0` for a composer or recording with no task yet (New task, capsule, Transcribe) |
+| `session` | The conversation's id; a start and its end share it. Absent where there is no conversation yet (New task before its first message, capsule, Transcribe) |
+| `task` | The task's number, `T-142` stored as `142`. Absent on Manager threads and questions, which have no number |
+| `manager` | On a Manager thread: the thread's id, stable while its `session` changes; never shown |
 | `device` | Where the person was: `mac`, `windows`, `linux`, `iphone`, `android`. Not on `ai` marks: the AI runs in the service, not on a device the person holds |
 | `folder` | On `start` marks only, so per-project slices work after the task is deleted |
 | `keys` | On `typing` `end` only: keys that changed the text, Backspace and Delete included, a paste counting as one; never what was typed |
@@ -70,7 +72,7 @@ Extending it:
 The log gets only real starts and ends. What is open at this moment lives apart, in `time/open.json`, which the service rewrites (write to a temporary file, then rename) when a mark starts or ends and once a minute while anything is open:
 
 ```
-{"v":1,"open":[{"kind":"open","task":412,"device":"mac","folder":"/Users/alex/Projects/mine/geckit","start":"2026-11-27T14:00:00Z","seen":"2026-11-27T14:41:00Z"}]}
+{"v":1,"open":[{"kind":"open","session":"7f3a0c2e-5b1d-4e8a-9c6f-0d2b7a1e4f90","task":412,"device":"mac","folder":"/Users/alex/Projects/mine/geckit","start":"2026-11-27T14:00:00Z","seen":"2026-11-27T14:41:00Z"}]}
 ```
 
 `seen` is the last minute the service knew the mark was still open. When GeckIt is killed, nothing more is written; at the next start the service appends an `end` with `"recovered":true` and `at` equal to `seen` for every mark still in the file, then empties it. At most a minute is lost.
@@ -87,13 +89,13 @@ The phone is not ended by the service when its link drops: a phone on a bad netw
 
 Rules for reading, so the writer stays a plain append:
 
-- A duration is from a `start` to the next `end` with the same `kind`, `task` and `device`.
+- A duration is from a `start` to the next `end` with the same `kind`, `session` and `device`. Time is grouped by `task`, by `manager` for Manager threads and by `session` for questions.
 - A start in today's file with no end and still in `open.json` is running: counted to now.
 - A start with no end anywhere (`open.json` lost too) is not counted; `geckit time` says how many such starts it skipped rather than guess their length.
 - An end's `at` is when the thing ended, which for typing is 2 s after the last key; it is written 30 s later, so lines are not strictly in time order and the reader sorts by `at`.
 - Across local midnight the writer appends an `end` to the old day and a `start` to the new one, both with `at` = the UTC moment of that midnight in the current zone.
 
-A busy day of about 300 open, typing and AI spans is roughly 600 lines, about 60 KB, under 25 MB a year.
+A busy day of about 300 open, typing and AI spans is roughly 600 lines, about 90 KB, about 33 MB a year.
 
 ```mermaid
 block-beta
@@ -196,7 +198,7 @@ flowchart LR
 | Refresh of the totals | 1 minute | Totals are shown in minutes |
 | `seen` update in `open.json` while a mark is open | 1 minute | A crash or forced quit loses at most a minute; a rename a minute costs nothing; nothing is written while nothing is open |
 | Conversations in the tooltip | 5 per list | The day's main tasks; the full list is in `geckit time` |
-| Retention | Forever | A day file is about 60 KB, under 25 MB a year; history is the point |
+| Retention | Forever | A day file is about 90 KB, about 33 MB a year; history is the point |
 
 ## 7. Wording
 
@@ -241,6 +243,18 @@ flowchart LR
 - **Phone:** the phone records open, typing and dictation like the desktop, with its own `device`, and sends each mark to the service over its existing link. A mark made while the link is down is held on the phone with its own time and appended when the link returns; the reader sorts. The phone shows no totals (it has no status bar); `geckit time` and `--spans` include its time and can split by device.
 - **Same task on two devices at once:** each device has its own open mark; totals add them, `--spans` keeps them apart.
 
+## Activity dashboard
+
+Select Today in desktop Chat to open Activity. Hover and keyboard focus show the compact summary. Activity opens on By day with the last seven days and today selected. Choose 30 days for a wider range, or enter any past End date and press Go. Today returns to the current range.
+
+- **By day** lists every date in the range, including days with zero activity. Columns show Typing, Dictation, Open, AI work and Messages. Select a date to open its task report.
+- **By task** shows every task and conversation with time or messages on the selected date, with its title, task number and folder when available. The task date menu moves between days in the range. Select a task title to see its own daily rows across the range. All tasks returns to the selected day's list. An empty list says “No task activity on this day.”
+- **Trend** charts Typing, Dictation, Open, or AI work against a zero baseline. Select a bar to change the day. Left and Right move between days in the chart.
+
+The selected day's four totals, rankings and message counts by channel remain available. Done or Escape closes Activity and returns focus to Today.
+
+The sheet says “Loading activity…” while it reads, “Couldn’t load activity.” with a Retry button on failure, and “No activity recorded for this day.” for a day without time or messages. An empty day keeps the range and date controls available. The log stays on the local computer. Opening the sheet, changing the range or end date, or retrying requests the report.
+
 ## 9. What is deliberately absent
 
 | Not doing | Why |
@@ -248,7 +262,7 @@ flowchart LR
 | Correct tab time | Not chosen; Correct is seconds per use |
 | A Settings switch | Nothing leaves the computer and nothing is configurable; a switch for a local count adds a decision with no benefit |
 | Any text of what was typed or said | Only times and conversation ids are kept |
-| A history screen or charts | `geckit time` and `--spans` answer "how much" and feed any spreadsheet; a screen can come after the numbers prove useful |
+| More than 30 days at once in Activity | Choose an earlier end date for older windows or use `geckit time` for longer ranges |
 | Editing or deleting marks in the app | The log is append-only by design; the files are plain text in the data folder |
 | Storing durations or daily totals | Totals are calculated from the marks; a stored total cannot be sliced again |
 | A packed text format (seconds since midnight, one-letter codes) | Saved about 30 MB a year and cost readability, self-contained lines and room for new fields |
@@ -299,7 +313,7 @@ flowchart LR
 
 | Option | Verdict |
 |---|---|
-| Chat status bar for today, CLI for history | yes |
+| Chat status bar for today, Activity for recent days, CLI for arbitrary dates | yes |
 | Settings screen | no |
 
 **Why:** Alex's choice; the status bar is already where account-wide numbers live.
@@ -345,10 +359,12 @@ flowchart LR
 
 | Option | Verdict |
 |---|---|
-| Task number | yes |
+| Task number for grouping, conversation id for pairing, Manager thread id for Manager | yes |
+| Task number alone | no |
+| A hidden task number for Manager threads | no |
 | Conversation id, aliased per file | no |
 
-**Why:** Alex's correction. The task number is short, stable and what the person already uses to name a task, so a slice reads without a lookup. The key is `task`, not `card`: the card is how the board draws a task, the number belongs to the task. It depends on task numbers, which are being built in a separate change; this one is built after that lands.
+**Why:** Alex's correction. The task number is short, stable and what the person already uses to name a task, so a slice reads without a lookup. The key is `task`, not `card`: the card is how the board draws a task, the number belongs to the task. Task numbers landed in `deb4b531`. They are given only to tasks: Manager threads and questions have none, and a number can repeat if the notes file is cleared by hand. So every mark also carries `session`, which pairs a start with its end, and Manager marks carry the thread's `manager` id, which stays while the thread's session changes. Alex chose the existing thread id over a hidden number for Manager threads: the task counter is the visible `T-` sequence, and a hidden number would leave gaps in it.
 
 ### Messages
 
@@ -380,6 +396,6 @@ flowchart LR
 | Messages from GeckIt, Slack, Discord and Telegram, linked to their sender and findable in Manager | Section 2 keys, 7 CLI messages, 10 Messages |
 | Know how much time was spent | Sections 2, 7 |
 
-**Dependencies:** task numbers (separate change, not yet on `main`); the channel contract passing each message's sender and id to Manager (part of this feature, [specs/039-time-tracker](../../specs/039-time-tracker/spec.md)). Every task has one before its first mark, and a number is never reused.
+**Dependencies:** task numbers (on `main` since `deb4b531`); the channel contract passing each message's sender and id to Manager (part of this feature, [specs/039-time-tracker](../../specs/039-time-tracker/spec.md)). Every task has one before its first mark, and a number is never reused.
 
 **What the requirements lack:** whether the phone counts (decided yes, with device type), whether Manager conversations count as Open (decided yes, they are conversations), and retention (forever).

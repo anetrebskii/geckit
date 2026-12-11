@@ -1,3 +1,4 @@
+import { typed } from '../time-marks'
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 
 import type { ClaudeModel, Settings } from '../../../shared/api'
@@ -113,7 +114,7 @@ export function ManagerComposer({ view, settings, connected, historyReady, close
   return <div className="composer manager-composer">
     {held.pending === undefined ? null : <div className="manager-send-state" role="status"><span>{held.pending.phase === 'sending' ? 'Sending...' : held.pending.phase === 'checking' ? 'Checking whether your message was received...' : 'Message was not sent. Try again.'}</span>{held.pending.phase === 'failed' && held.pending.error !== undefined && held.pending.error !== 'Message was not sent. Try again.' ? <span>{held.pending.error}</span> : null}{held.pending.phase === 'checking' && connected && view.appChat === true ? <button type="button" className="quiet small" onClick={() => { void reconcile() }}>Check status</button> : null}</div>}
     <div className="composer-inner">
-      <textarea ref={field} rows={1} enterKeyHint={ON_PHONE ? 'enter' : undefined} value={held.text} disabled={!ready || busy} readOnly={dictation.capturing} placeholder={dictation.placeholder('Message Manager')} aria-label="Message Manager" onChange={(event) => write(event.target.value)} onKeyDown={(event) => {
+      <textarea ref={field} rows={1} enterKeyHint={ON_PHONE ? 'enter' : undefined} value={held.text} disabled={!ready || busy} readOnly={dictation.capturing} placeholder={dictation.placeholder('Message Manager')} aria-label="Message Manager" onChange={(event) => { typed(view.session?.id); write(event.target.value) }} onKeyDown={(event) => {
         if (ON_PHONE && event.key === 'Enter') return
         if (dictation.keyDown(event)) return
         if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); void send() }

@@ -109,9 +109,9 @@ client/test/
 
 ## Phases of delivery
 
-1. **Channel sender** (can ship alone, before task numbers): `ChannelSend.sender` and `id` from Slack and Discord, kept on Manager's message. Contract doc and `docs/channel-contract.md` updated.
+1. **Channel sender** (can ship alone): `ChannelSend.sender` and `id` from Slack and Discord, kept on Manager's message. Contract doc and `docs/channel-contract.md` updated.
 2. **Log and reader**: `shared/time.ts`, `core/time-log.ts`, `core/time-open.ts` with fixtures and tests; `geckit time` over fixture files.
-3. **Service recording**: AI from the session diff, open from watched + idle/lock, messages, recovery, midnight. Needs task numbers on `main`.
+3. **Service recording**: AI from the session diff, open from watched + idle/lock, messages, recovery, midnight. Task numbers are on `main` (`deb4b531`); marks pair by `session` and group by `task` or `manager`.
 4. **Windows**: typing and dictation marks on desktop; status bar item.
 5. **Phone**: phone marks, outbox, open from visibility.
 

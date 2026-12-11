@@ -1,3 +1,4 @@
+import { TimeToday } from './TimeToday'
 import { ManagerStatus } from './ManagerInspection'
 import { readAccount } from './accounts'
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
@@ -160,7 +161,7 @@ function AssistantStatusView({ chat, phone = false, onManagerSettings }: { reado
       const info = llmProviderInfo(provider, undefined, chat.settings.providerPlugins)
       const groups = groupsOf(provider, snapshots.find((one) => one.provider === provider), chat)
       return groups.map((group) => <button type="button" className="assistant-chip" key={`${provider}:${group.name}`} title={`${info.name}${group.name === '' ? '' : ` · ${group.name}`}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}><Icon name={info.icon} size={12} /><span className="assistant-name">{info.shortName}{groups.length > 1 ? ` · ${group.name}` : ''}</span><Summary group={group} now={now} /></button>)
-    })}</div>{onManagerSettings === undefined ? null : <ManagerStatus settings={chat.settings} onSettings={onManagerSettings} onOpen={chat.goTo} />}<button type="button" className="assistant-open" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>Assistants<Icon name="chevron" size={10} /></button></div>}
+    })}</div>{onManagerSettings === undefined ? null : <ManagerStatus settings={chat.settings} onSettings={onManagerSettings} onOpen={chat.goTo} />}<TimeToday /><button type="button" className="assistant-open" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>Assistants<Icon name="chevron" size={10} /></button></div>}
     {open ? <Details chat={chat} providers={providers} snapshots={snapshots} phone={phone} now={now} onClose={close} /> : null}
   </>
 }

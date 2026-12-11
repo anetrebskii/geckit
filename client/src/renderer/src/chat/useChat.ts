@@ -1,3 +1,4 @@
+import { ON_PHONE } from '../on-phone'
 import type { ChecklistEdit, TaskChecklist } from '../../../shared/checklists'
 import { taskChecklist } from '../../../shared/checklists'
 import { readAccount } from './accounts'
@@ -663,7 +664,7 @@ export function useChat(): Chat {
   useEffect(() => {
     const said = (): void =>
       window.geckit.chat.watching(
-        document.hasFocus() && shownRef.current.kind === 'session' ? shownRef.current.id : undefined,
+        (ON_PHONE || document.hasFocus()) && shownRef.current.kind === 'session' ? shownRef.current.id : undefined,
       )
     window.addEventListener('focus', said)
     window.addEventListener('blur', said)

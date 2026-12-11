@@ -254,7 +254,9 @@ describe('Manager app conversation', () => {
     expect(accepted).toHaveLength(2)
     await vi.waitFor(() => expect(f.sent).toHaveLength(1))
     expect(f.sent[0]?.text).toBe('[User request]\n/pause remains a text request')
-    await f.manager.send('Telegram follow-up', 'channel', 'telegram:after-app')
+    const sender = { sender: { id: '81', name: 'Alex' }, messageId: '42' }
+    await f.manager.send('Telegram follow-up', 'channel', 'telegram:after-app', [], undefined, [], [], undefined, undefined, undefined, sender)
+    await f.manager.send('Telegram follow-up', 'channel', 'telegram:after-app', [], undefined, [], [], undefined, undefined, undefined, sender)
     await f.manager.sendApp({ id: 'app:after-telegram', text: 'App follow-up', session })
     expect((await f.manager.view()).requests?.map((one) => one.id)).toEqual(['app:stable', 'telegram:after-app', 'app:after-telegram'])
     await expect(f.manager.sendApp({ ...request, text: 'Changed work' })).rejects.toThrow('different request')
@@ -262,6 +264,7 @@ describe('Manager app conversation', () => {
     expect(await f.manager.sendApp(request)).toMatchObject({ id: request.id, session })
     const path = join(f.directory, 'manager.json')
     const stored = JSON.parse(await readFile(path, 'utf8')) as { readonly inbox: readonly object[] }
+    expect(stored.inbox).toContainEqual(expect.objectContaining({ id: 'telegram:after-app', ...sender }))
     await writeFile(path, JSON.stringify({ ...stored, inbox: [] }))
     const restored = f.reload()
     expect(restored.receipt(request.id)).toEqual({ id: request.id, session, state: 'sent' })

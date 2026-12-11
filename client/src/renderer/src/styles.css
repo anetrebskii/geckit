@@ -12617,6 +12617,33 @@ html.phone .model-details .phone-cell {
 .assistant-quota { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
 .assistant-state, .assistant-count, .assistant-measured { color: var(--text-faint); }
 .assistant-open { border-left: 1px solid var(--border); border-radius: 0; }
+.assistant-today[aria-haspopup='dialog'] { cursor: pointer; }
+.assistant-today-tooltip {
+  position: fixed;
+  z-index: 1000;
+  display: grid;
+  gap: 8px;
+  width: max-content;
+  max-width: min(430px, calc(100vw - 16px));
+  overflow-y: auto;
+  padding: 12px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  white-space: normal;
+}
+.assistant-today-tooltip ol { margin: 4px 0 0; padding: 0; list-style: none; }
+.assistant-today-tooltip li { display: flex; justify-content: space-between; gap: 16px; }
+.assistant-today-tooltip li > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assistant-today-tooltip li > span:last-child { flex: none; font-variant-numeric: tabular-nums; }
+.assistant-today:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (max-width: 500px) {
+  .assistant-today { gap: 4px; padding-inline: 4px; }
+  .assistant-today .assistant-quota { font-size: 11px; }
+}
 .assistant-phone-row { display: flex; flex-shrink: 0; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 12px 16px; color: var(--text); border-top: 1px solid var(--separator); text-align: left; font-size: 13px; }
 .assistant-count { margin-left: 4px; }
 .assistant-phone-summary { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; justify-content: flex-end; overflow: hidden; white-space: nowrap; color: var(--text-dim); font-size: 12px; }

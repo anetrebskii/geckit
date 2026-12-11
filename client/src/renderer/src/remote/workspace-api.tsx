@@ -1,3 +1,5 @@
+import { timeOutbox } from './time-outbox'
+import type { TimeMarkInput } from '../../../shared/time'
 import { createRoot } from 'react-dom/client'
 import type { CoreMethods } from '../../../core/application'
 import type { HostView } from '../../../shared/hosts'
@@ -35,12 +37,15 @@ export async function workspaceApi(connection: WorkspaceConnection, server: Remo
   const bootstrap = known ?? await asked
   const call = <T,>(name: string, ...args: unknown[]): Promise<T> => connection.call(name as keyof CoreMethods, ...args as Parameters<CoreMethods[keyof CoreMethods]>) as Promise<T>
   // What this client reads of the server, as every client does, and kept here so it opens on that while the link is made.
+  const device = onPhone && typeof document !== 'undefined' ? window.parent.geckitTimeDevice ?? (/Android/i.test(navigator.userAgent) ? 'android' : 'iphone') : undefined
+  const outbox = device === undefined ? undefined : timeOutbox(server.id, (batch, seen, live) => call('time:marks', batch, seen, live))
   const data = clientData({
+    ...(device === undefined ? {} : { phoneTime: device, onCapabilities: (can: readonly string[]) => outbox?.canSend(can.includes('timeMarks')) }),
     call,
     hear: (channel, said) => connection.on((event) => { if (event.name === channel) said(event.args[0] as never) }),
     keeps: { prefix: `server:${server.id}`, read: readKept, keep },
   })
-  connection.onReconnected?.(() => data.reconnected())
+  connection.onReconnected?.(() => { outbox?.canSend(false); data.reconnected() })
   const folderHost: HostView = { id: ':remote-server', name: server.name, address: '', user: '', port: 0, auth: 'key', state: 'up', remembered: false, canRemember: false }
   let noticeTimer: number | undefined
   const report = (error: Error): void => {
@@ -113,6 +118,7 @@ export async function workspaceApi(connection: WorkspaceConnection, server: Remo
   const transport: RendererTransport = {
     invoke: async <Result,>(channel: string, ...args: readonly RendererArgument[]): Promise<Result> => {
       try {
+        if (channel === 'time:today' || channel === 'time:activity') return undefined as Result
         if (ownCalls.has(channel)) return await localInvoke(channel) as Result
         return await connection.call(channel as keyof CoreMethods, ...args as Parameters<CoreMethods[keyof CoreMethods]>) as Result
       } catch (error) {
@@ -129,6 +135,9 @@ export async function workspaceApi(connection: WorkspaceConnection, server: Remo
       }
     },
     send: (channel, ...args) => {
+      if (channel === 'time:mark') { outbox?.mark(args[0] as TimeMarkInput); return }
+      if (channel === 'time:manager') { outbox?.manager(typeof args[0] === 'string' ? args[0] : undefined); return }
+      if (channel === 'time:watch') { outbox?.watch(typeof args[0] === 'string' ? args[0] : undefined); return }
       if (channel === 'clipboard:write') {
         const text = args[0]
         const html = args[1]

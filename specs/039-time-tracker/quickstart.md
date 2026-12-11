@@ -1,16 +1,26 @@
 # Quickstart: validating the time tracker
 
-Prerequisites: `client/` dependencies installed; task numbers on `main`. Use the source build (`npm run dev`), whose data folder is `geckit-local`, so the installed app's log is untouched. On macOS the log is then in `~/Library/Application Support/geckit-local/time/`.
+Prerequisites: `client/` dependencies installed. Use the source build (`npm run dev`), whose data folder is `geckit-local`, so the installed app's log is untouched. On macOS the log is then in `~/Library/Application Support/geckit-local/time/`.
 
-## Unit tests (no app, no account)
+## Log and CLI checks (no app or account)
 
 ```bash
-cd client && npx vitest run test/time.test.ts test/typing-stretch.test.ts test/time-tracker.test.ts
+cd client && npx vitest run test/time.test.ts test/time-tracker.test.ts test/time-outbox.test.ts
 ```
 
-Expected: pairing, recovery, midnight split, zone change, message dedupe and CSV match the fixtures in `client/test/fixtures/time/`.
+Expected: pairing, recovery, midnight split, zone change, message deduplication and CSV match the fixture and temporary logs. To try the built CLI, run this from `client/` after `npm run build`.
 
-## Scenarios in the running app
+```bash
+time_fixture_dir=$(mktemp -d)
+mkdir "$time_fixture_dir/time"
+cp test/fixtures/time/2026-12-03.jsonl "$time_fixture_dir/time/"
+GECKIT_DATA="$time_fixture_dir" node out/main/cli.js time 2026-12-03
+GECKIT_DATA="$time_fixture_dir" node out/main/cli.js time 2026-12-03 --spans
+```
+
+The fixture reports 15 minutes open, 10 minutes of AI work, two Slack messages and one skipped start.
+
+## Scenarios for the recording and UI phases
 
 | # | Do | Expect |
 |---|---|---|

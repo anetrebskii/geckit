@@ -144,9 +144,9 @@ function createTelegram(context: ChannelContext, deps: TelegramChannelDeps): Cha
     pending: () => { const id = tryThread(); return id === undefined ? [] : conversations.pending?.(id) ?? [] },
     typingAllowed: () => { const id = tryThread(); return id !== undefined && conversations.working?.(id) === true },
     onPending: (changed) => { pendingListeners.add(changed); return () => pendingListeners.delete(changed) },
-    submit: (text, id, files, authorized, source) => conversations.send(thread(), { text, ...(id === undefined ? {} : { id }), ...(files === undefined ? {} : { attachments: files }), ...(authorized === undefined ? {} : { authorized }), ...(source === undefined ? {} : { request: source }) }),
-    reply: async (text, id, reference, authorized, files, source) => {
-      await conversations.send(thread(), { text, ...(id === undefined ? {} : { id }), replyTo: { ...reference, message: String(reference.messageId) }, ...(files === undefined ? {} : { attachments: files }), ...(authorized === undefined ? {} : { authorized }), ...(source === undefined ? {} : { request: source }) })
+    submit: (text, id, files, authorized, source, message) => conversations.send(thread(), { text, ...message, ...(id === undefined ? {} : { id }), ...(files === undefined ? {} : { attachments: files }), ...(authorized === undefined ? {} : { authorized }), ...(source === undefined ? {} : { request: source }) }),
+    reply: async (text, id, reference, authorized, files, source, message) => {
+      await conversations.send(thread(), { text, ...message, ...(id === undefined ? {} : { id }), replyTo: { ...reference, message: String(reference.messageId) }, ...(files === undefined ? {} : { attachments: files }), ...(authorized === undefined ? {} : { authorized }), ...(source === undefined ? {} : { request: source }) })
     },
     pause: async () => { if (context.control === undefined) throw new Error('Pause Manager in GeckIt.'); await context.control.pause() },
     resume: async () => { if (context.control === undefined) throw new Error('Resume Manager in GeckIt.'); await context.control.resume() },

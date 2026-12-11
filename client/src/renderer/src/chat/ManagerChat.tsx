@@ -303,6 +303,11 @@ export function ManagerChat({ view: all, settings, connected = true, onSettings,
   const threads = useMemo(() => [...(fresh === undefined ? [] : [fresh]), ...threadOrder(all.threads ?? [])], [all.threads, fresh])
   const thread = threads.find((one) => one.id === picked) ?? threads.find((one) => one.id === MANAGER_MAIN_THREAD) ?? threads[0]
   const view = useMemo(() => threadView(all, thread), [all, thread])
+  const activeSession = view.session?.id
+  useEffect(() => {
+    window.geckit.time?.watchManager(activeSession)
+    return () => window.geckit.time?.watchManager(undefined)
+  }, [activeSession])
   const channel = thread?.place !== undefined
   const start = useCallback((): void => { setDraftModel(undefined); setPicked(NEW_CONVERSATION) }, [setPicked])
   useEffect(() => {

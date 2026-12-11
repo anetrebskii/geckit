@@ -77,7 +77,7 @@ export async function operate(runtime: CoreRuntime, args: readonly string[], shu
     if (command === 'start' || command === 'send') {
       const message = messageFrom(at(0))
       if ((command === 'start' && message.session !== undefined) || (command === 'send' && message.session === undefined)) throw new Error('Only send takes an existing session.')
-      return json({ id: await sessions.send(message) })
+      return json({ id: await sessions.send({ ...message, timeSource: { source: 'operator', via: 'geckit' } }) })
     }
     if (command === 'items') return json(await sessions.items(at(0)))
     if (command === 'pending') return json((await sessions.items(at(0))).filter((one) => (one.kind === 'card' && one.card.answered === undefined) || (one.kind === 'request' && one.answer === undefined) || (one.kind === 'team-request' && one.answer === undefined)))

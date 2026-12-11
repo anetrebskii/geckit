@@ -1,3 +1,4 @@
+import { recordingTime } from './time-marks'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { TranscribeRequest } from '../../shared/api'
@@ -29,6 +30,7 @@ export function useRecorder(
   done: (audio: Blob, seconds: number) => void,
   /** Bits a second for the audio; a long recording asks for few, so it still fits what Whisper takes. */
   bits?: number,
+  session?: string,
 ): Recorder {
   const [recording, setRecording] = useState(false)
   const [elapsed, setElapsed] = useState(0)
@@ -41,7 +43,9 @@ export function useRecorder(
   const context = useRef<AudioContext | undefined>(undefined)
   const frame = useRef<number | undefined>(undefined)
   const timer = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
+  const opening = useRef<symbol | undefined>(undefined)
   const began = useRef(0)
+  const tracking = useRef<(() => void) | undefined>(undefined)
   const keep = useRef(true)
   const said = useRef(done)
   useEffect(() => {
@@ -49,6 +53,9 @@ export function useRecorder(
   }, [done])
 
   const release = useCallback(() => {
+    opening.current = undefined
+    tracking.current?.()
+    tracking.current = undefined
     if (frame.current !== undefined) cancelAnimationFrame(frame.current)
     frame.current = undefined
     void context.current?.close()
@@ -79,7 +86,9 @@ export function useRecorder(
   }, [])
 
   const start = useCallback(() => {
-    if (media.current !== undefined) return
+    if (media.current !== undefined || opening.current !== undefined) return
+    const attempt = Symbol()
+    opening.current = attempt
     setError('')
     const wanted: MediaStreamConstraints = {
       audio: deviceId === '' ? true : { deviceId: { exact: deviceId } },
@@ -94,6 +103,7 @@ export function useRecorder(
         throw problem
       })
       .then((live) => {
+        if (opening.current !== attempt) { live.getTracks().forEach((track) => track.stop()); return }
         stream.current = live
         const recorder = new MediaRecorder(live, bits === undefined ? undefined : { audioBitsPerSecond: bits })
         media.current = recorder
@@ -111,6 +121,8 @@ export function useRecorder(
           if (keep.current && audio.size > 0) said.current(audio, seconds)
         }
         recorder.start()
+        opening.current = undefined
+        tracking.current = recordingTime(session)
         watch(live)
         began.current = Date.now()
         setElapsed(0)
@@ -118,19 +130,25 @@ export function useRecorder(
         timer.current = setInterval(() => setElapsed(Math.floor((Date.now() - began.current) / 1000)), 250)
       })
       .catch((problem: unknown) => {
+        if (opening.current !== attempt && media.current === undefined) return
+        media.current = undefined
         release()
         setRecording(false)
         setError(problem instanceof Error ? problem.message : String(problem))
       })
-  }, [deviceId, bits, release, watch])
+  }, [deviceId, bits, release, watch, session])
 
   const stop = useCallback(() => {
+    opening.current = undefined
     keep.current = true
+    tracking.current?.()
     if (media.current?.state !== 'inactive') media.current?.stop()
   }, [])
 
   const cancel = useCallback(() => {
+    opening.current = undefined
     keep.current = false
+    tracking.current?.()
     if (media.current?.state !== 'inactive') media.current?.stop()
     else {
       release()

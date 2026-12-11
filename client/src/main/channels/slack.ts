@@ -457,7 +457,7 @@ export function createSlack(context: ChannelContext, transport: SlackTransport =
     if (!current()) return
     const request = text === '' ? attachments.length > 0 ? 'They sent attachments.' : 'They mentioned you without a message. Read the thread above and help with it.' : text
     mark(thread, event.channel, event.ts)
-    await context.conversations.send(thread, { text: before === '' ? request : `${before}\n\nMessage to you:\n${request}`, from, ...(attachments.length === 0 ? {} : { attachments, authorized: current }) })
+    await context.conversations.send(thread, { text: before === '' ? request : `${before}\n\nMessage to you:\n${request}`, from, id: event.ts, sender: { id: event.user, name: from }, timeSource: { chat: event.channel, thread: event.thread_ts, chars: (event.text ?? '').length, at: /^\d{1,12}\.\d+$/.test(event.ts) ? new Date(Number(event.ts) * 1_000).toISOString() : undefined }, ...(attachments.length === 0 ? {} : { attachments, authorized: current }) })
     context.store.set(`seen:${key}`, event.ts)
   }
 

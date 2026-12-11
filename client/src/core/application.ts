@@ -1,3 +1,5 @@
+import { timeDesktop } from '../shared/time'
+import type { TimeDevice } from '../shared/time'
 import { version } from '../shared/version'
 import { providerChange } from '../main/provider-changes'
 import { assertProviderUnused } from '../main/provider-settings'
@@ -197,8 +199,8 @@ export function application(runtime: CoreRuntime) {
     'manager:configure': (change: Partial<ManagerConfig>) => runtime.configureManager(change),
     'manager:history': (...args: Parameters<typeof manager.history>) => manager.history(...args),
     'manager:inspect': (...args: Parameters<typeof manager.inspect>) => manager.inspect(...args),
-    'manager:sendApp': (request: Parameters<typeof manager.sendApp>[0]) => manager.sendApp(request, 'desktop'),
-    'manager:sendAppPhone': (request: Parameters<typeof manager.sendApp>[0]) => manager.sendApp(request, 'phone'),
+    'manager:sendApp': (request: Parameters<typeof manager.sendApp>[0]) => manager.sendApp(request, 'desktop', timeDesktop(process.platform)),
+    'manager:sendAppPhone': (request: Parameters<typeof manager.sendApp>[0], device?: TimeDevice) => manager.sendApp(request, 'phone', device),
     'manager:receipt': (...args: Parameters<typeof manager.receipt>) => manager.receipt(...args),
     'manager:answerApp': (...args: Parameters<typeof manager.answerApp>) => manager.answerApp(...args),
     'manager:answerCard': (...args: Parameters<typeof manager.answerCard>) => manager.answerCard(...args),
@@ -346,7 +348,9 @@ export function application(runtime: CoreRuntime) {
     'chat:steer': (...args: Parameters<Sessions['steer']>) => sessions.steer(...args),
     'chat:retry': (...args: Parameters<Sessions['retry']>) => sessions.retry(...args),
     'chat:retryVpn': () => sessions.retryVpn(),
-    'chat:send': async (message: SessionMessage) => sessions.send(await followUp(message, exportDeps())),
+    'chat:send': async (message: SessionMessage, source: 'desktop' | 'phone' = 'desktop', device?: TimeDevice) => sessions.send(await followUp({
+      ...message, timeSource: { source, via: 'geckit', by: 'you', device: source === 'desktop' ? timeDesktop(process.platform) : device, chars: message.text.length },
+    }, exportDeps())),
     'chat:answer': (...args: Parameters<Sessions['answer']>) => sessions.answer(...args),
     'chat:answerRequest': (...args: Parameters<Sessions['answerRequest']>) => sessions.answerRequest(...args),
     'chat:startAll': (...args: Parameters<Sessions['startAll']>) => sessions.startAll(...args),

@@ -485,7 +485,7 @@ export function createDiscord(context: ChannelContext, transport: DiscordTranspo
     const request = `${text === '' ? attached === '' ? 'They mentioned you without a message. Read the thread above and help with it.' : 'They sent only files.' : text}${attached}`
     mark(thread, message.channel_id, message.id)
     const replyTo = repliedTo(message)
-    await context.conversations.send(thread, { text: before === '' ? request : `${before}\n\nMessage to you:\n${request}`, from, ...(replyTo === undefined ? {} : { replyTo }), ...(attachments.length === 0 ? {} : { attachments, authorized: current }) })
+    await context.conversations.send(thread, { text: before === '' ? request : `${before}\n\nMessage to you:\n${request}`, from, id: message.id, sender: { id: user, name: from }, timeSource: { chat: parent ?? message.channel_id, thread: inThread ? message.channel_id : undefined, at: /^\d{17,20}$/.test(message.id) ? new Date(snowflakeAt(message.id)).toISOString() : undefined, chars: (message.content ?? '').length, link: `https://discord.com/channels/${message.guild_id ?? '@me'}/${message.channel_id}/${message.id}` }, ...(replyTo === undefined ? {} : { replyTo }), ...(attachments.length === 0 ? {} : { attachments, authorized: current }) })
     context.store.set(`seen:${key}`, message.id)
 
   }

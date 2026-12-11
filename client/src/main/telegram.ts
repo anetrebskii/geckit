@@ -21,7 +21,7 @@ import { StatusMessage } from './manager-status'
 import { heard, say } from './manager-voice'
 import type { Speech } from './manager-voice'
 import type { ThreadActivity } from './manager-status'
-import type { ChannelSealed } from './channels/channel-api'
+import type { ChannelSealed, ChannelSend } from './channels/channel-api'
 
 /** Where the bot keeps its files, bound to its Manager thread by the channel. */
 export interface TelegramFiles {
@@ -30,13 +30,15 @@ export interface TelegramFiles {
   hold(ids: readonly ChannelAttachment['id'][]): void
 }
 
+type TelegramChannelMessage = Required<Pick<ChannelSend, 'sender' | 'messageId'>> & Pick<ChannelSend, 'timeSource'>
+
 export interface TelegramManager {
   thread?(): string
   accepted?(id: string): boolean
   historyBoundary?(chatId: number): ManagerHistoryBoundary | undefined
   originCurrent?(origin: ManagerReplyOrigin): boolean
-  submit(text: string, id?: string, attachments?: readonly ChannelAttachment['id'][], authorized?: () => boolean, source?: ManagerRequestSource): Promise<void | ManagerReplyOrigin['session']>
-  reply?(text: string, id: string | undefined, reference: ManagerTelegramReply, authorized?: () => boolean, attachments?: readonly ChannelAttachment['id'][], source?: ManagerRequestSource): Promise<unknown>
+  submit(text: string, id?: string, attachments?: readonly ChannelAttachment['id'][], authorized?: () => boolean, source?: ManagerRequestSource, message?: TelegramChannelMessage): Promise<void | ManagerReplyOrigin['session']>
+  reply?(text: string, id: string | undefined, reference: ManagerTelegramReply, authorized?: () => boolean, attachments?: readonly ChannelAttachment['id'][], source?: ManagerRequestSource, message?: TelegramChannelMessage): Promise<unknown>
   typingAllowed?(): boolean
   pending?(): readonly string[]
   onPending?(changed: () => void): () => void
@@ -65,7 +67,7 @@ type Button = { readonly text: string; readonly callback_data: string } | { read
 type TelegramFileReference = Pick<TelegramMessage, 'file' | 'mediaGroup' | 'id'>
 
 type Callback = { readonly token: string } & (
-  | { readonly kind: 'late'; readonly text: string; readonly run: boolean; readonly group: string; readonly question?: string; readonly reference?: ManagerTelegramReply; readonly attachment?: TelegramFileReference }
+  | { readonly kind: 'late'; readonly text: string; readonly run: boolean; readonly group: string; readonly question?: string; readonly reference?: ManagerTelegramReply; readonly attachment?: TelegramFileReference; readonly channelMessage?: TelegramChannelMessage }
   | { readonly kind: 'decision'; readonly id: TelegramDecision['id']; readonly value: string; readonly signature?: string; readonly messageId?: number }
   | { readonly kind: 'unshare'; readonly id: string }
 )
@@ -146,7 +148,13 @@ function keptOf(text: string): KeptTelegram | undefined {
     const restored = file === undefined ? undefined : telegramUpdate({ update_id: 0, message: { message_id: source?.['id'] ?? 0, date: 0, chat: { id: 0, type: 'private' }, document: { file_id: file['fileId'] ?? null, file_name: file['name'] ?? null, mime_type: file['media'] ?? null, file_size: file['size'] ?? null } } })?.message?.file
     const attachment: TelegramFileReference | undefined = restored === undefined || !safeInteger(source?.['id']) ? undefined : { id: source['id'], file: restored, ...(typeof source['mediaGroup'] === 'string' ? { mediaGroup: source['mediaGroup'] } : {}) }
     if (item['reference'] !== undefined && reference === undefined) continue
-    if (item['kind'] === 'late' && typeof item['text'] === 'string' && typeof item['run'] === 'boolean' && typeof item['group'] === 'string') callbacks.push({ token: item['token'], kind: 'late', text: item['text'], run: item['run'], group: item['group'], ...(typeof item['question'] === 'string' ? { question: item['question'] } : {}), ...(reference === undefined ? {} : { reference }), ...(attachment === undefined ? {} : { attachment }) })
+    const metadata = jsonObject(item['channelMessage'])
+    const sender = jsonObject(metadata?.['sender'])
+    const place = jsonObject(metadata?.['timeSource'])
+    const channelMessage: TelegramChannelMessage | undefined = typeof metadata?.['messageId'] === 'string' && typeof sender?.['id'] === 'string'
+      ? { messageId: metadata['messageId'], timeSource: { ...(typeof place?.['chat'] === 'string' ? { chat: place['chat'] } : {}), ...(typeof place?.['thread'] === 'string' ? { thread: place['thread'] } : {}), ...(typeof place?.['chars'] === 'number' ? { chars: place['chars'] } : {}), ...(typeof place?.['at'] === 'string' ? { at: place['at'] } : {}) }, sender: { id: sender['id'], ...(typeof sender['name'] === 'string' ? { name: sender['name'] } : {}) } }
+      : undefined
+    if (item['kind'] === 'late' && typeof item['text'] === 'string' && typeof item['run'] === 'boolean' && typeof item['group'] === 'string') callbacks.push({ token: item['token'], kind: 'late', text: item['text'], run: item['run'], group: item['group'], ...(typeof item['question'] === 'string' ? { question: item['question'] } : {}), ...(reference === undefined ? {} : { reference }), ...(attachment === undefined ? {} : { attachment }), ...(channelMessage === undefined ? {} : { channelMessage }) })
     if (item['kind'] === 'decision' && typeof item['id'] === 'string' && typeof item['value'] === 'string') callbacks.push({ token: item['token'], kind: 'decision', id: item['id'], value: item['value'], ...(typeof item['signature'] === 'string' ? { signature: item['signature'] } : {}), ...(safeInteger(item['messageId']) ? { messageId: item['messageId'] } : {}) })
     if (item['kind'] === 'unshare' && typeof item['id'] === 'string') callbacks.push({ token: item['token'], kind: 'unshare', id: item['id'] })
   }
@@ -676,7 +684,7 @@ export class ManagerTelegram {
       connection.kept = { ...connection.kept, audit: [...(connection.kept.audit ?? []), { actor: query.from.id, decision: callback.kind === 'decision' ? callback.id : callback.token, choice: callback.kind === 'decision' ? callback.value : callback.kind, at: this.now() }].slice(-TEAM_AUDIT_LIMIT), callbacks: connection.kept.callbacks.filter((item) => callback.kind === 'decision' ? item.kind !== 'decision' || item.id !== callback.id : item.kind !== 'late' || item.group !== callback.group) }
       this.save(connection)
       if (callback.kind === 'late') {
-        if (callback.run) await this.dispatch(connection, callback.text, callback.question, `telegram:late:${callback.group}`, undefined, callback.reference, callback.attachment)
+        if (callback.run) await this.dispatch(connection, callback.text, callback.question, `telegram:late:${callback.group}`, undefined, callback.reference, callback.attachment, undefined, callback.channelMessage)
         else await this.send(connection, words.discarded)
       } else if (this.options.manager.answer !== undefined) {
         try {
@@ -719,14 +727,15 @@ export class ManagerTelegram {
     if (invalid || (message.replyTo !== undefined || message.reference !== undefined) && question === undefined && !(account.team !== undefined && message.replyTo !== undefined && connection.kept.entryMessages?.includes(message.replyTo) === true) && (reference === undefined || this.options.manager.reply === undefined)) { await this.send(connection, words.unmatched); return }
     if (message.file !== undefined && question !== undefined) { await this.send(connection, words.fileAnswer); return }
     const attachment: TelegramFileReference | undefined = message.file === undefined ? undefined : { file: message.file, id: message.id, ...(message.mediaGroup === undefined ? {} : { mediaGroup: message.mediaGroup }) }
+    const channelMessage: TelegramChannelMessage = { messageId: String(message.id), timeSource: { chat: String(account.chatId), thread: message.topicId === undefined ? undefined : String(message.topicId), at: Math.abs(message.date) < 253_402_300_800 ? new Date(message.date * 1_000).toISOString() : undefined, chars: message.text?.length ?? 0 }, sender: { id: String(message.from.id), name: message.from.name } }
     if (!recovering && message.date * 1000 < this.now() - 10 * 60_000) {
       if (account.team !== undefined) await this.send(connection, 'This request is older than ten minutes. Send a fresh request.', [], undefined, message.id)
-      else await this.late(connection, text, question, reference, attachment)
+      else await this.late(connection, text, question, reference, attachment, channelMessage)
       return
     }
     const id = (account.team === undefined ? `telegram:${String(update.id)}` : `telegram:${connection.kept.bot.id}:${account.team.generation}:${String(update.id)}`)
     const source: ManagerRequestSource | undefined = account.team === undefined ? undefined : { id, bot: connection.kept.bot.id, chatId: account.chatId, topicId: account.team.topicId, generation: account.team.generation, actor: message.from.id, messageId: message.id }
-    await this.dispatch(connection, text, question, id, message.id, reference, attachment, source)
+    await this.dispatch(connection, text, question, id, message.id, reference, attachment, source, channelMessage)
   }
 
   private async approver(connection: Connection, actor: number): Promise<boolean> {
@@ -742,7 +751,7 @@ export class ManagerTelegram {
     } catch { return false }
   }
 
-  private async dispatch(connection: Connection, text: string, question?: string, id?: string, replyTo?: number, reference?: ManagerTelegramReply, attachment?: TelegramFileReference, source?: ManagerRequestSource): Promise<void> {
+  private async dispatch(connection: Connection, text: string, question?: string, id?: string, replyTo?: number, reference?: ManagerTelegramReply, attachment?: TelegramFileReference, source?: ManagerRequestSource, channelMessage?: TelegramChannelMessage): Promise<void> {
     if (id !== undefined && this.options.manager.accepted?.(id) === true) return
     const historyEpoch = connection.historyEpoch
     const authorized = (): boolean => this.current(connection) && this.options.manager.enabled() && historyEpoch === connection.historyEpoch
@@ -764,6 +773,7 @@ export class ManagerTelegram {
     const previous = connection.kept
     let origin: ManagerReplyOrigin | undefined = reference
     const attachments: ChannelAttachment['id'][] = []
+    const metadata: [source?: ManagerRequestSource | undefined, message?: TelegramChannelMessage] = channelMessage !== undefined ? [source, channelMessage] : source === undefined ? [] : [source]
     const typingId = question === undefined && command !== '/pause' && command !== '/resume' ? id : undefined
     if (typingId !== undefined) { connection.typingFailed = false; connection.dispatches.add(typingId); connection.kept = { ...connection.kept, pendingInputs: [...new Set([...this.pendingInputs(connection), typingId])] }; this.save(connection); this.syncTyping(connection) }
     try {
@@ -809,11 +819,10 @@ export class ManagerTelegram {
       }
       else if (reference !== undefined) {
         if (this.options.manager.reply === undefined) throw new Error('Reply routing unavailable')
-        if (source !== undefined) await this.options.manager.reply(text, id, reference, authorized, attachments.length === 0 ? undefined : attachments, source)
-        else if (attachments.length === 0) await this.options.manager.reply(text, id, reference, authorized)
-        else await this.options.manager.reply(text, id, reference, authorized, attachments)
+        if (metadata.length === 0 && attachments.length === 0) await this.options.manager.reply(text, id, reference, authorized)
+        else await this.options.manager.reply(text, id, reference, authorized, attachments.length === 0 ? undefined : attachments, ...metadata)
       } else {
-        const session = source === undefined ? attachments.length === 0 ? await this.options.manager.submit(text, id, undefined, authorized) : await this.options.manager.submit(text, id, attachments, authorized) : await this.options.manager.submit(text, id, attachments.length === 0 ? undefined : attachments, authorized, source)
+        const session = await this.options.manager.submit(text, id, attachments.length === 0 ? undefined : attachments, authorized, ...metadata)
         if (session !== undefined) origin = { session, workers: [], ...(this.options.manager.thread === undefined ? {} : { thread: this.options.manager.thread() }) }
       }
       if (question !== undefined || command === '/pause' || command === '/resume') await this.send(connection, question !== undefined ? words.answered : command === '/pause' ? words.paused : words.resumed, [], undefined, replyTo, question === undefined ? origin : undefined)
@@ -834,11 +843,11 @@ export class ManagerTelegram {
     }
   }
 
-  private async late(connection: Connection, text: string, question?: string, reference?: ManagerTelegramReply, attachment?: TelegramFileReference): Promise<void> {
+  private async late(connection: Connection, text: string, question?: string, reference?: ManagerTelegramReply, attachment?: TelegramFileReference, channelMessage?: TelegramChannelMessage): Promise<void> {
     const words = say(this.speech(text))
     if (connection.kept.callbacks.length > 254) { await this.send(connection, words.tooManyLate); return }
     const group = nonce()
-    const callbacks: Callback[] = [true, false].map((run) => ({ token: nonce(), kind: 'late', group, text, run, ...(question === undefined ? {} : { question }), ...(reference === undefined ? {} : { reference }), ...(attachment === undefined ? {} : { attachment }) }))
+    const callbacks: Callback[] = [true, false].map((run) => ({ token: nonce(), kind: 'late', group, text, run, ...(question === undefined ? {} : { question }), ...(reference === undefined ? {} : { reference }), ...(attachment === undefined ? {} : { attachment }), ...(channelMessage === undefined ? {} : { channelMessage }) }))
     connection.kept = { ...connection.kept, callbacks: [...connection.kept.callbacks, ...callbacks] }
     const choices = callbacks.map((callback) => ({ text: callback.kind === 'late' && callback.run ? words.run : words.discard, callback_data: callback.token }))
     await this.send(connection, `${words.late}\n\n${text.split('\n').map((one) => `> ${one}`).join('\n')}`, choices)

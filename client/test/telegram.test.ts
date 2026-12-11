@@ -582,7 +582,7 @@ describe('Manager Telegram, with a fake Bot API', () => {
     const decision = 100 + sent(again.api).length
     again.telegram.resolve('native:card')
     again.api.deliver([message(5, 'allow', { replyTo: decision }), message(6, 'Ordinary instruction')])
-    await vi.waitFor(() => expect(again.submit).toHaveBeenCalledWith('Ordinary instruction', 'telegram:6', undefined, expect.any(Function)))
+    await vi.waitFor(() => expect(again.submit).toHaveBeenCalledWith('Ordinary instruction', 'telegram:6', undefined, expect.any(Function), undefined, { messageId: '6', sender: { id: '81', name: 'Alex' }, timeSource: { at: '2027-01-15T08:00:00.000Z', chat: '81', chars: 20 } }))
     expect(reply).toHaveBeenCalledTimes(1)
     expect(again.answer).not.toHaveBeenCalled()
   })
@@ -704,14 +704,14 @@ describe('Manager Telegram, with a fake Bot API', () => {
     await paired(value)
     value.api.deliver([message(2, 'Other user', { sender: 82 }), message(3, 'Group', { private: false }), message(4, 'Wrong private chat', { chat: 82 }), message(5, 'Do the task'), message(5, 'Duplicate')])
     await vi.waitFor(() => expect(value.submit).toHaveBeenCalledTimes(1))
-    expect(value.submit).toHaveBeenCalledWith('Do the task', 'telegram:5', undefined, expect.any(Function))
+    expect(value.submit).toHaveBeenCalledWith('Do the task', 'telegram:5', undefined, expect.any(Function), undefined, { messageId: '5', sender: { id: '81', name: 'Alex' }, timeSource: { at: '2027-01-15T08:00:00.000Z', chat: '81', chars: 11 } })
     await vi.waitFor(() => expect(value.api.calls.filter((item) => item.method === 'getUpdates').at(-1)?.body['offset']).toBe(6))
     value.telegram.stop()
     const again = fixture({ directory: value.directory })
     await again.telegram.start()
     again.api.deliver([message(5, 'Replay'), message(6, 'Next task')])
     await vi.waitFor(() => expect(again.submit).toHaveBeenCalledTimes(1))
-    expect(again.submit).toHaveBeenCalledWith('Next task', 'telegram:6', undefined, expect.any(Function))
+    expect(again.submit).toHaveBeenCalledWith('Next task', 'telegram:6', undefined, expect.any(Function), undefined, { messageId: '6', sender: { id: '81', name: 'Alex' }, timeSource: { at: '2027-01-15T08:00:00.000Z', chat: '81', chars: 9 } })
   })
 
   it('holds delayed instructions for an explicit, account-bound decision and persists that decision', async () => {
@@ -728,7 +728,7 @@ describe('Manager Telegram, with a fake Bot API', () => {
     await again.telegram.start()
     again.api.deliver([callback(3, run, 82), callback(4, run, 81, 82), callback(5, run), callback(6, run)])
     await vi.waitFor(() => expect(again.submit).toHaveBeenCalledTimes(1))
-    expect(again.submit).toHaveBeenCalledWith('Delayed task', expect.stringMatching(/^telegram:late:/), undefined, expect.any(Function))
+    expect(again.submit).toHaveBeenCalledWith('Delayed task', expect.stringMatching(/^telegram:late:/), undefined, expect.any(Function), undefined, { messageId: '2', sender: { id: '81', name: 'Alex' }, timeSource: { at: '2027-01-15T07:49:59.000Z', chat: '81', chars: 12 } })
     expect(again.telegram.view().pendingLate).toBe(0)
   })
 
@@ -853,7 +853,7 @@ describe('Manager Telegram, with a fake Bot API', () => {
     await value.telegram.action({ kind: 'cancel-pairing' })
     expect(value.telegram.view().state).toBe('connected')
     value.api.deliver([message(2, 'Original connection')])
-    await vi.waitFor(() => expect(value.submit).toHaveBeenCalledWith('Original connection', 'telegram:2', undefined, expect.any(Function)))
+    await vi.waitFor(() => expect(value.submit).toHaveBeenCalledWith('Original connection', 'telegram:2', undefined, expect.any(Function), undefined, { messageId: '2', sender: { id: '81', name: 'Alex' }, timeSource: { at: '2027-01-15T08:00:00.000Z', chat: '81', chars: 19 } }))
   })
 
   it('reports revoked and competing receiver errors without revealing API descriptions or token URLs', async () => {

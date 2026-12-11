@@ -1,3 +1,5 @@
+import type { TimeMarkInput } from '../shared/time'
+import type { ActivityRange } from '../shared/time-report'
 import './local-data'
 
 import { exec, execFile } from 'node:child_process'
@@ -45,6 +47,7 @@ log.transports.file.level = 'info'
 const primary = app.requestSingleInstanceLock()
 let service: DesktopServiceClient | undefined
 let snapshot: ServiceSnapshot | undefined
+let refreshDesktopTime: ((force?: boolean) => void) | undefined
 let currentSettings = DEFAULT_SETTINGS
 const settingsListeners = new Set<(settings: Settings) => void>()
 const invoke = <K extends keyof ServiceMethods>(method: K, ...args: Parameters<ServiceMethods[K]>): Promise<Awaited<ReturnType<ServiceMethods[K]>>> => {
@@ -532,6 +535,7 @@ function coreEvent(event: RpcEvent<ServiceEvents>): void {
       shownPeer()?.webContents.send('peer:tabVideo', video)
       return
     }
+    case 'time:changed': tellChats('time:changed', undefined); return
     case 'core:idle': void invoke('desktop:idle', event.args[0], powerMonitor.getSystemIdleState(AWAY_AFTER) !== 'active').catch(report); return
     case 'core:trash': {
       const [id, path] = event.args
@@ -545,6 +549,7 @@ function coreEvent(event: RpcEvent<ServiceEvents>): void {
 
 function applySnapshot(next: ServiceSnapshot): void {
   snapshot = next
+  refreshDesktopTime?.(true)
   tellChats('chat:notice', { session: '', title: '', subtitle: '', body: '', asks: false })
   settingsChanged(next.settings)
   listChanged(next.sessions)
@@ -764,14 +769,72 @@ function wire(): void {
 
   // The conversation in front is the one in the window the person is looking at, Chat or a conversation's own.
   const shownIn = new Map<Electron.WebContents, string | undefined>()
+  const conversationsIn = new Map<Electron.WebContents, string | undefined>()
+  const managerIn = new Map<Electron.WebContents, string | undefined>()
+  let available = true
+  let previous = ''
+  const updateTime = (force = false): void => {
+    const window = focusedChat()
+    const id = window?.isVisible() === true && !window.isMinimized() ? shownIn.get(window.webContents) : undefined
+    if (watched !== id || force && id !== undefined) {
+      watched = id
+      send('chat:watching', id)
+    }
+    const session = window?.isVisible() === true && !window.isMinimized()
+      ? managerIn.get(window.webContents) ?? conversationsIn.get(window.webContents)
+      : undefined
+    if (service === undefined || session === undefined && previous === '') return
+    let idle = 0
+    if (session !== undefined) {
+      try {
+        const measured = powerMonitor.getSystemIdleTime()
+        if (Number.isFinite(measured) && measured >= 0) idle = measured
+      } catch { /* System idle detection is unavailable. */ }
+    }
+    const key = JSON.stringify([session, available, idle >= 300])
+    if (!force && key === previous) return
+    previous = key
+    void invoke('desktop:time', session, idle, available).catch(() => { if (previous === key) previous = '' })
+  }
+  refreshDesktopTime = updateTime
   ipcMain.on('chat:watching', (event, id: string | undefined) => {
     if (!isChatPage(event.sender)) return
-    if (!shownIn.has(event.sender)) event.sender.once('destroyed', () => shownIn.delete(event.sender))
+    if (!shownIn.has(event.sender)) event.sender.once('destroyed', () => { shownIn.delete(event.sender); updateTime() })
     shownIn.set(event.sender, id)
-    const looking = focusedChat()?.webContents
-    watched = looking === undefined ? undefined : shownIn.get(looking)
-    send('chat:watching', watched)
+    updateTime()
   })
+  const watchTime = (channel: string, sessions: Map<Electron.WebContents, string | undefined>): void => {
+    ipcMain.on(channel, (event, id: string | undefined) => {
+      if (!isChatPage(event.sender)) return
+      if (!sessions.has(event.sender)) event.sender.once('destroyed', () => { sessions.delete(event.sender); updateTime() })
+      sessions.set(event.sender, typeof id === 'string' ? id : undefined)
+      updateTime()
+    })
+  }
+  watchTime('time:watch', conversationsIn)
+  watchTime('time:manager', managerIn)
+  const inputWindows = new Set<Electron.WebContents>()
+  ipcMain.on('time:mark', (event, mark: TimeMarkInput) => {
+    const contents = event.sender
+    if (!inputWindows.has(contents)) {
+      inputWindows.add(contents)
+      const windowId = contents.id
+      contents.once('destroyed', () => { inputWindows.delete(contents); void invoke('time:inputClosed', windowId).catch(() => undefined) })
+    }
+    void invoke('time:mark', mark, contents.id).catch(() => undefined)
+  })
+  ipcMain.handle('time:today', (event) => isChatPage(event.sender) ? invoke('time:today') : undefined)
+  ipcMain.handle('time:activity', (event, range: ActivityRange, through?: string) => isChatPage(event.sender) ? invoke('time:activity', range, through) : undefined)
+  const refocus = (): void => { setImmediate(updateTime) }
+  app.on('browser-window-focus', refocus)
+  app.on('browser-window-blur', refocus)
+  powerMonitor.on('lock-screen', () => { available = false; updateTime() })
+  powerMonitor.on('suspend', () => { available = false; updateTime() })
+  powerMonitor.on('unlock-screen', () => { available = true; updateTime() })
+  powerMonitor.on('resume', () => { available = true; updateTime() })
+  const checkTime = setInterval(updateTime, 5_000)
+  checkTime.unref()
+  app.once('will-quit', () => clearInterval(checkTime))
   ipcMain.on('chat:popOut', (event, id: string) => { if (event.sender === shownChat()?.webContents && typeof id === 'string') openConversationWindow(id) })
   ipcMain.on('chat:away', (event, away: boolean) => { if (event.sender === shownChat()?.webContents) chatShowsAway(away === true) })
 

@@ -141,6 +141,8 @@ async function main(): Promise<void> {
     listener = serveLocal(directory, serviceHandler(runtime, token, shutdown))
     rpc = listenRpc<ServiceMethods, ServiceEvents>(directory, token, serviceApplication(runtime, directory, security, native, remote, computers, scaler, idler), {
       observeCloseAfter: 'service:bootstrap',
+      scoped: ['desktop:time', 'time:mark', 'time:inputClosed'],
+      onScopeClose: (owner) => targetRuntime.time.desktopClosed(owner),
       onSocketClose: (details) => log.info('GeckIt service RPC socket closed', { pid: process.pid, ...details }),
       onAnswered: (method) => {
         if ((method === 'service:shutdownForUpdate' || method === 'service:importConfiguration') && runtime?.sessions.working().length === 0) shutdown()

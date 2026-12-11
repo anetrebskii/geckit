@@ -44,7 +44,7 @@ The person runs `geckit time`, `geckit time yesterday` or `geckit time 2026-12-0
 1. **Given** a day with events, **When** the person runs `geckit time <date>`, **Then** it prints the day header, the four totals, the device split when more than one device recorded, and one line per task with open, AI and typing time and message count.
 2. **Given** a day with no events, **Then** it prints "Nothing recorded on <date>."
 3. **Given** an unreadable date, **Then** it prints "Give a date as YYYY-MM-DD, or today, yesterday."
-4. **Given** `--spans`, **Then** each span and message is one CSV row with its kind, task, device, folder, start, end, seconds and keys, and messages add source, sender and links.
+4. **Given** `--spans`, **Then** each span and message is one CSV row with its kind, conversation, task, Manager thread, device, folder, start, end, seconds and keys, and messages add source, sender and links.
 5. **Given** a start with no end that is not still open, **Then** the totals skip it and the output says how many were skipped.
 
 ---
@@ -116,7 +116,8 @@ Every message to a task or to Manager is recorded with how it was sent (GeckIt c
 
 - **FR-001**: The service MUST append time events to one JSON Lines file per local day in `time/` under its data folder, and MUST never rewrite or remove a line.
 - **FR-002**: Each event MUST be a start or end mark (`open`, `typing`, `dictation`, `ai`) or a single event (`message`, `file`, `zone`), with times in UTC; durations MUST be calculated only when read.
-- **FR-003**: Marks MUST name the task by its task number (`0` where there is no task) and, for the person's own marks, the device type (`mac`, `windows`, `linux`, `iphone`, `android`).
+- **FR-003**: Marks MUST name the conversation by its id (`session`), a task's marks MUST add its task number (`task`), a Manager thread's marks MUST add the thread id (`manager`), and the person's own marks MUST add the device type (`mac`, `windows`, `linux`, `iphone`, `android`). A start MUST pair with the next end of the same kind, conversation and device.
+- **FR-003a**: Totals MUST group a task's time by its task number, a Manager thread's time by its thread id across changes of its session, and a question's time by its conversation id. The Manager thread id MUST NOT be shown.
 - **FR-004**: The service MUST keep marks that are open in `time/open.json`, refreshed when a mark starts or ends and once a minute while any is open, and MUST end every mark left there at its last `seen` time with `recovered` at its next start.
 - **FR-005**: The service MUST end a desktop client's open marks when that client's link closes; it MUST NOT end a phone's marks on link loss.
 - **FR-006**: An open stretch MUST start when a task conversation is shown in a focused window while the computer is in use, and end on blur, another conversation, the board, 5 minutes without input, lock, sleep or quit.
@@ -136,7 +137,7 @@ Every message to a task or to Manager is recorded with how it was sent (GeckIt c
 ### Key Entities
 
 - **Day log**: one file per local date; a first line with the format version, date and time zone, then events in append order.
-- **Mark**: a start or end of one kind for one task on one device (AI marks have no device); a pair makes a stretch.
+- **Mark**: a start or end of one kind for one conversation on one device (AI marks have no device); a pair makes a stretch. It names the task by number, or the Manager thread by id, for grouping.
 - **Message event**: one message to a task or Manager, with how it was sent, by whom, and where it can be found.
 - **Open state**: the marks open right now with their start and last seen time, used to recover after a sudden quit.
 - **Sender**: the channel's own id and display name of the person who sent a message; `you` for GeckIt's composer.
@@ -154,7 +155,8 @@ Every message to a task or to Manager is recorded with how it was sent (GeckIt c
 
 ## Assumptions
 
-- Task numbers exist on every task before this feature ships; they are built in a separate change and are never reused.
+- Task numbers are on `main` (`deb4b531`). Only tasks have one: Manager threads and questions do not, and a number can repeat if the notes file is cleared by hand, so the conversation id, not the number, identifies a stretch.
+- Manager threads keep their own stable id; no number is added for them.
 - AI time is summed per conversation, so it can exceed the hours in a day.
 - There is no Settings switch; everything stays on the computer.
 - Manager conversations count toward Open and AI like task conversations.

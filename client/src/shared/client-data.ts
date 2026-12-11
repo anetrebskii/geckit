@@ -23,6 +23,8 @@ export interface DataLink {
   readonly keeps?: { readonly prefix: string; readonly read: <T>(key: string) => Promise<T | undefined>; readonly keep: (key: string, value: unknown) => Promise<void> }
   /** Whether the link is down now, when what was kept is shown first. */
   readonly down?: () => boolean
+  readonly phoneTime?: 'iphone' | 'android'
+  readonly onCapabilities?: (can: readonly string[]) => void
 }
 
 // How much of a conversation is asked for when it opens, and how much more each time the person scrolls to its top.
@@ -44,7 +46,7 @@ export function clientData(link: DataLink) {
   const told = (channel: string, value: unknown): void => { for (const one of heard.get(channel) ?? []) one(value as never) }
   // Whether the other side answers in pages; one from before that is asked for everything, and the page folds it here.
   let paged: Promise<boolean> | undefined
-  const pages = (): Promise<boolean> => (paged ??= link.call<{ readonly can: readonly string[] }>('link:can', ['deflate', 'pictures', 'steps', 'sessionsChanged', 'find']).then(() => true, (error: unknown) => {
+  const pages = (): Promise<boolean> => (paged ??= link.call<{ readonly can: readonly string[] }>('link:can', ['deflate', 'pictures', 'steps', 'sessionsChanged', 'find', ...(link.phoneTime === undefined ? [] : ['timeMarks'])], ...(link.phoneTime === undefined ? [] : [link.phoneTime])).then((reply) => { link.onCapabilities?.(reply.can); return true }, (error: unknown) => {
     if (unknown(error)) return false
     paged = undefined
     throw error

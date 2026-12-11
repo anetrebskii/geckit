@@ -10,6 +10,7 @@ import type { RpcEvent } from './rpc'
 import type { SessionListStatus } from '../shared/session-list'
 
 export interface CoreEvents {
+  'time:changed': () => void
   'shortcuts:runChanged': (run: ShortcutRun) => void
   'chat:sessions': (sessions: readonly ChatSession[]) => void
   'chat:listStatus': (status: readonly SessionListStatus[]) => void

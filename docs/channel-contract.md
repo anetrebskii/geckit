@@ -150,6 +150,9 @@ interface ChannelContext {
 interface ChannelSend {
   readonly text: string
   readonly from?: string
+  readonly id?: string
+  readonly sender?: { readonly id: string; readonly name?: string }
+  readonly messageId?: string
   readonly images?: readonly SessionImage[]
   readonly attachments?: readonly ChannelAttachmentId[]
   readonly authorized?: () => boolean

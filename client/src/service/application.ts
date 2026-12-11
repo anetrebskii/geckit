@@ -1,3 +1,7 @@
+import { rpcCaller } from '../core/rpc'
+import { timeDesktop } from '../shared/time'
+import type { TimeMarkInput } from '../shared/time'
+import type { ActivityRange } from '../shared/time-report'
 import type { RemoteAccess } from './remote/access'
 import type { RemoteComputers } from './remote/computers'
 import { randomUUID } from 'node:crypto'
@@ -218,6 +222,20 @@ export function serviceApplication(runtime: CoreRuntime, directory: string, secu
     'desktop:hello': () => ({ protocol: 1, version, methods: [...Object.keys(core), ...Object.keys(desktop)], migration: migrationState(directory, security, runtime.channels.legacySealed()) }),
     'desktop:completeNative': (id: string, error?: string) => native.complete(id, error),
     'desktop:scaled': (id: string, image?: SessionImage) => scaler?.scaled(id, image),
+    'time:today': () => runtime.time.today(),
+    'time:activity': (range: ActivityRange, through?: string) => runtime.time.activity(range, through),
+    'time:mark': (mark: TimeMarkInput, window: number) => {
+      const owner = rpcCaller()
+      if (owner !== undefined) runtime.time.input(mark, timeDesktop(process.platform), `desktop:${owner}:${window}`)
+    },
+    'time:inputClosed': (window: number) => {
+      const owner = rpcCaller()
+      if (owner !== undefined) runtime.time.inputClosed(`desktop:${owner}:${window}`)
+    },
+    'desktop:time': (session: string | undefined, idle: number, available: boolean) => {
+      const owner = rpcCaller()
+      if (owner !== undefined) runtime.time.desktop(owner, { device: timeDesktop(process.platform), session, idle, available })
+    },
     'desktop:idle': (id: string, idle: boolean) => idler?.answered(id, idle),
     'desktop:migrateSecrets': async (request: SecretMigration) => {
       const legacy = runtime.channels.legacySealed()

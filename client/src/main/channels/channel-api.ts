@@ -1,3 +1,4 @@
+import type { TimeMessageInput } from '../../shared/time'
 import type { ChannelScreen, ChannelScreenRequest } from '../../shared/channel-ui'
 import type { ChannelChange, ChannelSetting, ChannelsView } from '../../shared/channels'
 import type { ChannelFileSender } from './channel-files'
@@ -63,6 +64,9 @@ export interface ChannelSend {
   readonly from?: string
   /** The channel's own id for this message, so sending it again after a restart queues it once. Version 2. */
   readonly id?: string
+  readonly sender?: ChannelActor
+  readonly messageId?: ChannelSend['id']
+  readonly timeSource?: Pick<TimeMessageInput, 'chat' | 'thread' | 'chars' | 'link' | 'at'>
   /** Who asked, in the channel's terms; kept with the work it starts. Never permissions. Version 2. */
   readonly request?: ManagerRequestSource
   /** replies: the `reply` of an earlier `answer` the person replied to, with the words quoted. */

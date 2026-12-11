@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { randomUUID } from 'node:crypto'
 import { timingSafeEqual } from 'node:crypto'
 import { chmodSync, mkdirSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
@@ -186,11 +188,16 @@ function matches(actual: string, expected: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right)
 }
 
+const caller = new AsyncLocalStorage<string>()
+export const rpcCaller = (): string | undefined => caller.getStore()
+
 interface RpcServerOptions<Methods> {
+  readonly scoped?: readonly EventName<Methods>[]
   readonly onConnect?: () => void
   readonly onAnswered?: (name: EventName<Methods>) => void
   readonly observeCloseAfter?: EventName<Methods>
   readonly onSocketClose?: (details: RpcSocketClosure) => void
+  readonly onScopeClose?: (owner: string) => void
 }
 
 export function listenRpc<Methods extends MethodsOf<Methods>, Events extends MethodsOf<Events>>(directory: string, token: string, methods: Methods, options: RpcServerOptions<Methods> = {}): RpcServer<Events> {
@@ -199,6 +206,7 @@ export function listenRpc<Methods extends MethodsOf<Methods>, Events extends Met
   let closing: Promise<void> | undefined
   mkdirSync(directory, { recursive: true, mode: 0o700 })
   const server = createServer((socket) => {
+    let owner: string | undefined
     sockets.add(socket)
     const timer = setTimeout(() => destroy(socket, 'handshake-timeout', new Error('GeckIt service authentication timed out.')), HANDSHAKE_TIMEOUT)
     const pending = new Set<number>()
@@ -208,6 +216,7 @@ export function listenRpc<Methods extends MethodsOf<Methods>, Events extends Met
       clearTimeout(timer)
       sockets.delete(socket)
       const wasAuthenticated = authenticated.delete(socket)
+      if (owner !== undefined) options.onScopeClose?.(owner)
       if (observeClose || (wasAuthenticated && hadError)) options.onSocketClose?.(closure(socket))
     })
     receive(socket, (message) => {
@@ -229,7 +238,8 @@ export function listenRpc<Methods extends MethodsOf<Methods>, Events extends Met
       if (typeof method !== 'function') { send(socket, { kind: 'failure', id: message.id, error: 'Unknown GeckIt service method.' }); return }
       if (message.name === options.observeCloseAfter) observeClose = true
       pending.add(message.id)
-      void Promise.resolve().then(() => method(...message.args as never[]) as Value | Promise<Value>).then(
+      const invoke = () => method(...message.args as never[]) as Value | Promise<Value>
+      void Promise.resolve().then(() => options.scoped?.some((one) => one === message.name) === true ? caller.run(owner ??= randomUUID(), invoke) : invoke()).then(
         (value) => { send(socket, { kind: 'result', id: message.id, value }, () => options.onAnswered?.(message.name as EventName<Methods>), message.name) },
         (error: Error) => { send(socket, { kind: 'failure', id: message.id, error: error instanceof Error ? error.message : String(error) }, undefined, message.name) },
       ).finally(() => pending.delete(message.id))

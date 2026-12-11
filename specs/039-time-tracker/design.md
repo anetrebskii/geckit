@@ -5,19 +5,19 @@
 
 ## Scope
 
-The person sees today's own time and the AI's time in the Chat status bar, reads any day or range with `geckit time`, and keeps a durable per-day event log they can slice with their own tools. Phone time is recorded with its device type; the phone shows no totals. Messages from GeckIt, Slack, Discord and Telegram are recorded with how and by whom they were sent and where to find them. Out of scope: Correct tab time, a history screen, any Settings switch, sending times off the computer.
+The person sees today's own time and the AI's time in the Chat status bar, opens Activity to compare recent days, and reads any day or range with `geckit time`. Phone time is recorded with its device type. Messages from GeckIt, Slack, Discord and Telegram are recorded with how and by whom they were sent and where to find them.
 
 ## Artifacts
 
 - UX document: [docs/ux/time-tracker.md](../../docs/ux/time-tracker.md)
 - Stored events reference: [docs/time-tracker-events.md](../../docs/time-tracker-events.md)
-- Layout prototype: not drawn. The only visible addition is one text item ("Today" and four totals) in the existing status bar, plus its tooltip. It is reviewed on the real `AssistantStatus` component in the browser preview during implementation instead (see Review Evidence).
+- Layout preview: `client/src/renderer/assistant-status-preview.html?time=busy` renders the actual `AssistantStatus` and Activity sheet with fixtures.
 
 ## Decisions
 
 - Facts, not durations: start/end marks and single events in JSON Lines, UTC times, durations on read. UX "What is stored", "Line format", "Time in the log".
 - Open marks survive a sudden quit through `open.json` and `recovered` ends, not heartbeat lines. UX "Surviving a sudden quit".
-- Task number as `task`, device type as `device`. UX "How a mark names its conversation", "Phone".
+- Conversation id as `session` pairs a stretch; task number as `task` and Manager thread id as `manager` group it; device type as `device`. UX "How a mark names its conversation", "Phone".
 - Thresholds: 30 s typing gap, 2 s after the last key, 5 minutes idle, 1 minute refresh and `seen`. UX section 6. Alex kept 30 s and 2 s on 2026-12-03.
 - AI time summed per conversation. UX "How AI time is summed".
 - Messages: one `message` event with `source`, `via`, `by`, `name`, channel ids, `manager`, `session`, `task`, `chars`. Agreed in conversation on 2026-12-03; [docs/time-tracker-events.md](../../docs/time-tracker-events.md) holds the keys.
@@ -35,7 +35,9 @@ The person sees today's own time and the AI's time in the Chat status bar, reads
 
 ## Review Evidence
 
-None yet. Planned: the status bar item in the Chat browser preview with a narrow mock of the totals call, at 1440x900 and 1024x700, light and dark, with keyboard focus showing the tooltip, and the bar at its narrowest width. Recorded here during implementation.
+On 2026-12-10, the Chat browser preview exercised the actual `AssistantStatus` component with fixture totals. The four totals and ranked tooltip fit at 1440×900 and 1024×700 in light and dark themes, and at the 480×420 popped-out window size in dark mode. Tab and Shift+Tab reached the trigger. Escape dismissed the tooltip and kept focus on the trigger. The empty fixture displayed four zero totals and both empty messages. The phone preview hid the Today totals.
+
+The Activity follow-up was reviewed in the same preview. Light 1440×900 and dark 1440×900 show the whole sheet. At dark 1024×700 and 480×420 the sheet scrolls vertically and keeps the Done button visible. The range, chart metric, date menu, chart bars, arrow navigation, empty day, Retry, Escape and Done were exercised with fixture data. See [Apple's guidance on charts](https://developer.apple.com/design/human-interface-guidelines/charts) and [design principles](https://developer.apple.com/design/human-interface-guidelines/design-principles).
 
 ## Open Decisions
 
@@ -44,5 +46,5 @@ None yet. Planned: the status bar item in the Chat browser preview with a narrow
 ## Planning Handoff
 
 - Preserve the exact wording in UX section 7 and the thresholds in section 6.
-- Shared contracts touched: `client/src/shared/api.ts` (record and read calls, status totals), the channel contract (`ChannelSend` gains a sender), `phoneCalls()` for the phone's record call.
-- Depends on task numbers landing on `main` first.
+- The desktop uses the shared renderer API and local service calls. The paired phone negotiates `timeMarks` on its remote connection and replays batches to the paired service. The channel contract carries an optional `ChannelSend.sender`.
+- Task numbers are on `main` (`deb4b531`). Manager threads and questions have none; Manager marks use the thread id, never shown.

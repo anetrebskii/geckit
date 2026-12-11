@@ -696,9 +696,15 @@ async function refreshBoot(pairing: Pairing, link: Link): Promise<void> {
 
 // Back from the background, a link iOS froze may look open and carry nothing; one that does not answer in a few seconds is closed, which starts the mending.
 const SILENT = 3000
-void App.addListener('pause', () => { for (const phone of everyPhone()) phone.away(true) })
+window.geckitTimeDevice = Capacitor.getPlatform() === 'android' ? 'android' : 'iphone'
+const foreground = (visible: boolean): void => {
+  window.geckitPhoneForeground = visible
+  window.dispatchEvent(new Event('geckit:foreground'))
+}
+void App.addListener('pause', () => { foreground(false); for (const phone of everyPhone()) phone.away(true) })
 
 void App.addListener('resume', () => {
+  foreground(true)
   void syncPushRoute()
   for (const phone of everyPhone()) if (phone !== phoneCalls()) phone.away(false)
   const link = current

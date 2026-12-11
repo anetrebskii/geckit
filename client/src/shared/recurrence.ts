@@ -41,7 +41,7 @@ export function calendarDate(at: number, zone = localCalendarZone()): string {
   return civil(at, zone).toISOString().slice(0, 10)
 }
 
-function dateOf(text: string): Date | undefined {
+export function dateOf(text: string): Date | undefined {
   if (typeof text !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(text) || text.startsWith('0000')) return undefined
   const date = new Date(`${text}T00:00:00Z`)
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === text ? date : undefined

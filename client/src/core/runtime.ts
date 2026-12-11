@@ -1,3 +1,4 @@
+import { TimeTracker } from './time-tracker'
 import { ShortcutRuns } from '../main/shortcut-runs'
 import { providerSettings } from '../main/provider-settings'
 import { join } from 'node:path'
@@ -54,6 +55,7 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
   let cliTargets: { readonly run: (host: string, args: readonly string[], authorized: () => boolean) => Promise<string>; readonly local: (args: readonly string[]) => Promise<string>; readonly registry: (args: readonly string[]) => string; readonly list: () => readonly { readonly id: string; readonly name: string }[] } | undefined
   const events = coreEvents()
   let all: readonly ChatSession[] = []
+  let bySession = new Map<string, ChatSession>()
   let sessionRevision = 0
   const browserRegistered = new Map<ChatSession['id'], string>()
   const sessionList = () => ({ sessions: all, sessionRevision })
@@ -70,6 +72,11 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
   let sessions: Sessions | undefined
   let shortcutRuns: ShortcutRuns | undefined
   let manager: Manager | undefined
+  const time = new TimeTracker(directory, (id) => {
+    const row = bySession.get(id)
+    const note = notes.all()[id]
+    return { task: row?.number ?? note?.number, manager: manager?.threadOf(id), folder: row?.root ?? note?.unborn, title: row?.title ?? note?.title }
+  }, () => events.emit('time:changed'))
   const routes = createCoreHosts({
     folder: join(directory, 'hosts'),
     executable: process.execPath,
@@ -156,6 +163,7 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
   const dispose = async (): Promise<void> => {
     if (stopped) return
     stopped = true
+    time.stop()
     stopSettings?.()
     stopSchedule?.()
     if (providerUpdateTimer !== undefined) clearInterval(providerUpdateTimer)
@@ -176,6 +184,7 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
     const parentUpdates = new ParentUpdates({ isManager: (id) => sessions?.isManager(id) ?? false, send: (message) => sessions?.send(message) ?? Promise.resolve() })
     sessions = await createCoreSessions(routes, {
       notes,
+      messageAccepted: (session, message) => time.message({ ...message, session }),
       validateEmployee: (id) => { employees.active(id) },
       lineup: (now) => { lineup = now; events.emit('lineup:changed', now) },
       ...(process.platform === 'darwin' ? { terminal: (root: string, run: string, status?: string) => {
@@ -185,6 +194,8 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
       } } : {}),
       changed: (changed) => {
         all = changed
+        bySession = new Map(changed.map((one) => [one.id, one]))
+        time.observe(new Set(changed.filter((one) => one.state === 'working' && sessions?.hasActiveTurn(one.id) === true).map((one) => one.id)))
         sessionRevision++
         const projects = getSettings().projects
         const projectsKey = projects.join('\n')
@@ -218,7 +229,7 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
     const attachments = new ChannelAttachments(directory)
     const sources = new Map<string, VoiceMemosSource>()
     const registry = await installedChannels()
-    const coordinator: Manager = new Manager({ directory, restoreRecord: (record) => restoreChannelManager(record, registry.loaded), threadAllowed: (thread) => channels?.allowed(thread) ?? coordinator.threadRecord(thread)?.shared !== true, syncInstructions, attachments, intake: {
+    const coordinator: Manager = new Manager({ directory, messageAccepted: (message) => time.message(message), restoreRecord: (record) => restoreChannelManager(record, registry.loaded), threadAllowed: (thread) => channels?.allowed(thread) ?? coordinator.threadRecord(thread)?.shared !== true, syncInstructions, attachments, intake: {
       pairing: () => channels?.pairing(),
       adapters: () => (view.config.intake ?? DEFAULT_MANAGER_INTAKE).sources.filter((source) => source.enabled).map((source) => { const key = JSON.stringify(source); let adapter = sources.get(key); if (adapter === undefined) { adapter = new VoiceMemosSource(source, { transcribe: transcribeInstalledFile, transcription: () => localTranscriptionReadiness({ cli: whisperCli(), model: installedSpeechModel() }) }); sources.set(key, adapter) }; return adapter }),
       classify: (text) => classifyIntake(text, { config: () => view.config, settings: getSettings, check: () => checkVpnIp(getSettings), correct }),
@@ -290,6 +301,7 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
     const start = async (): Promise<void> => {
       if (active || stopped) return
       active = true
+      time.start()
       sweepRecordings()
       providerUpdateTimer = setInterval(() => { if (getSettings().providerAutoUpdate) void checkProviderUpdates().catch(() => undefined) }, 24 * 60 * 60_000)
       if (getSettings().providerAutoUpdate) void checkProviderUpdates().catch(() => undefined)
@@ -313,7 +325,7 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
       void Promise.allSettled(hosts.map((id) => routes.hosts.ensure(id))).then(() => stopped ? undefined : started.reattach(running)).catch((error: Error) => console.error(error.message))
     }
     const configureManager = (change: Partial<ManagerConfig>): Promise<ManagerView> => coordinator.configure(change)
-    return { shortcutRuns: runs, cliRegistry: (args: readonly string[]): string => { if (cliTargets === undefined) throw new Error('Computer registry is unavailable on this runtime.'); return cliTargets.registry(args) }, setCliTargets: (targets: NonNullable<typeof cliTargets>) => { cliTargets = targets }, sessions: started, manager: coordinator, channels: hub, shares, plans, employees, routes, notes, hostNamed, start, dispose, wake: () => { resumeSchedule?.(); started.again() }, configureManager, checkProviderUpdates, subscribe: events.subscribe, emit: events.emit, managerView: () => view, refreshManager: async () => { view = await coordinator.view(); events.emit('manager:view', view) }, sessionList, current: () => ({ ...sessionList(), lineup, settings: getSettings(), employees: employees.list(), hosts: routes.hosts.views(), prompts: routes.hosts.prompts(), channels: hub.views(), channelPhoneViews: hub.views('phone'), shares: shares.rooms(), working: started.working(), wanting: started.wanting(), watched: started.watched() }) }
+    return { time, shortcutRuns: runs, cliRegistry: (args: readonly string[]): string => { if (cliTargets === undefined) throw new Error('Computer registry is unavailable on this runtime.'); return cliTargets.registry(args) }, setCliTargets: (targets: NonNullable<typeof cliTargets>) => { cliTargets = targets }, sessions: started, manager: coordinator, channels: hub, shares, plans, employees, routes, notes, hostNamed, start, dispose, wake: () => { resumeSchedule?.(); started.again() }, configureManager, checkProviderUpdates, subscribe: events.subscribe, emit: events.emit, managerView: () => view, refreshManager: async () => { view = await coordinator.view(); events.emit('manager:view', view) }, sessionList, current: () => ({ ...sessionList(), lineup, settings: getSettings(), employees: employees.list(), hosts: routes.hosts.views(), prompts: routes.hosts.prompts(), channels: hub.views(), channelPhoneViews: hub.views('phone'), shares: shares.rooms(), working: started.working(), wanting: started.wanting(), watched: started.watched() }) }
   } catch (error) {
     await dispose()
     throw error

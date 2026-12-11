@@ -1,3 +1,4 @@
+import { typed } from '../time-marks'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 
@@ -789,6 +790,7 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
           disabled={chat.root === undefined}
           readOnly={dictation.capturing}
           onChange={(event) => {
+            typed(session)
             recall.current = undefined
             chat.setDraft(event.target.value)
             setCaret(event.target.selectionStart)

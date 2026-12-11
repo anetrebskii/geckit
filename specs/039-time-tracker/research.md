@@ -49,4 +49,6 @@ Paths are under `client/src/`.
 
 ## Task number
 
-- **Finding**: no task number exists in `shared/api.ts` or core today. Phase 3 waits for it; phases 1 and 2 do not need it.
+- **Finding** (2026-12-10): task numbers landed in `deb4b531`. `ChatSession.number` is given by `#numbered` (`main/sessions/index.ts:1713`) before every list broadcast (`:1591`), so the session diff sees it. A task keeps its number when its first message gives it a new id (`preparedDestination`, `:1716`). Manager sessions and questions get none (`:1723`), and numbering restarts from what is left if the notes file is cleared by hand (`:1711`).
+- **Decision**: pair marks by `session`; group by `task`, by `manager` (the thread id) for Manager threads, by `session` for questions. Manager's thread id is stable while its backing session changes (`previousSessions`, `main/manager.ts:85`).
+- **Alternatives considered**: a hidden number for Manager threads from the task counter: rejected, it would leave gaps in the visible `T-` sequence and repeat an id that exists. Pairing by `task`: rejected, every Manager thread and question would share one key.

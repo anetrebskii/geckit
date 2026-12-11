@@ -1,3 +1,4 @@
+import { recordingTime } from './time-marks'
 import { useEffect, useState } from 'react'
 
 import { join } from '../../shared/wav'
@@ -132,9 +133,32 @@ const onHost = (mic: Voice): Dictate => {
   }
 }
 
-export const dictate = (): Dictate | undefined => {
+let endTime: (() => void) | undefined
+let captureId = 0
+const endCapture = (): void => { endTime?.(); endTime = undefined }
+
+export const dictate = (session?: string): Dictate | undefined => {
   const mic = voice()
-  return ear() === 'host' && mic !== undefined ? onHost(mic) : window.geckitDictate
+  const ears = ear() === 'host' && mic !== undefined ? onHost(mic) : window.geckitDictate
+  if (ears === undefined) return undefined
+  return {
+    live: ears.live,
+    start: async (language, heard, ended, place, goOn) => {
+      const id = ++captureId
+      let finished = false
+      await ears.start(language, heard, () => {
+        finished = true
+        if (id === captureId) endCapture()
+        ended()
+      }, place, goOn)
+      if (!finished && id === captureId) {
+        endCapture()
+        endTime = recordingTime(session)
+      }
+    },
+    stop: () => { captureId++; endCapture(); return ears.stop() },
+    cancel: () => { captureId++; endCapture(); ears.cancel() },
+  }
 }
 
 const CODES: Readonly<Partial<Record<string, string>>> = {

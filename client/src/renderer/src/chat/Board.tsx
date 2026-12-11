@@ -1,3 +1,4 @@
+import { typed } from '../time-marks'
 import { EmployeeCardAssign, EmployeeFilter, EmployeeSelect } from '../employees/Employees'
 import type { Employee } from '../../../shared/employees'
 import { ProviderIcon } from './ProviderIcon'
@@ -1302,7 +1303,7 @@ export function NewTask({
               aria-label={question ? 'Question' : 'What to do'}
               rows={7}
               value={text}
-              onChange={(event) => setText(event.target.value)}
+              onChange={(event) => { typed(); setText(event.target.value) }}
               placeholder={question ? 'Ask anything. Paste a picture, drop a file, or record the screen' : `What should ${providerInfo.shortName} do? Paste a picture, drop a file, or record the screen`}
               onPaste={(event) => {
                 const files = [...event.clipboardData.files]
@@ -1530,7 +1531,7 @@ function PhoneNewTask({
             aria-label={question ? 'Question' : 'What to do'}
             placeholder={question ? 'Ask anything; it is not a task' : 'What to do'}
             readOnly={capturing}
-            onChange={(event) => onText(event.target.value)}
+            onChange={(event) => { typed(); onText(event.target.value) }}
           />
           {copying === undefined ? null : (
             <div className={copying.failed ? 'phone-task-note error' : 'phone-task-note'}>{copying.text}</div>
