@@ -15,7 +15,7 @@ import { letGo, taken } from '../lineup'
 import { LINK_KIND_NAMES, LINK_KINDS, START_LINK_KINDS, noteLinks, relinked, withLinked } from '../../shared/task-links'
 import type { KeptLinks, LinkKind, LinkRule, RefusedLink, StartLinksAnswered, TaskLink } from '../../shared/task-links'
 import type { ChecklistEdit, ChecklistItem, TaskChecklist } from '../../shared/checklists'
-import { awaitingApproval, checklistDone, checklistMet, checklistStopped, currentItem, isPersonGoal, nextCondition, personTurn, taskChecklist } from '../../shared/checklists'
+import { awaitingApproval, checklistDone, checklistMet, checklistStopped, currentItem, goalChecklist, isPersonGoal, nextCondition, personTurn, taskChecklist } from '../../shared/checklists'
 import { importedNote } from '../session-migration'
 import type { Standing } from '../lineup'
 
@@ -923,13 +923,11 @@ export class Sessions {
     return live.backend
   }
 
-  /**
-   * A goal held, so the card says so; the last item of a checklist ticked, it goes to Done. A goal of its own leaves
-   * the card where it is. Given up on, it is for the person to unblock. A mark made by hand is left as it is.
-   */
+  /** The last completed checklist item moves the card to Done. A mark made by hand is left as it is. */
   #goalEnded(id: string, ended: 'met' | 'blocked', condition: string): void {
     if (ended === 'met') {
       const checklist = this.#deps.notes.all()[id]?.checklist
+        ?? (condition !== '' && !this.isManager(id) && this.#live.get(id)?.question !== true ? goalChecklist(condition) : undefined)
       const ticked = checklist === undefined ? undefined : checklistMet(checklist, condition)
       this.#note(id, { goalMet: condition, ...(ticked === undefined ? {} : { checklist: ticked }) })
       const waiting = ticked === undefined ? undefined : currentItem(ticked)
@@ -937,6 +935,21 @@ export class Sessions {
       if (ticked !== undefined && checklistDone(ticked)) this.#goalsMet(id)
       if (checklist !== undefined) (this.#deps.later ?? after)(() => this.#advance(id), pause())
     } else if (this.#deps.notes.all()[id]?.status === undefined) this.#note(id, { status: 'blocked' })
+  }
+
+  /** A typed goal edits a plain single item. Structured checklists are edited in the task's checklist panel. */
+  #goalChecklistChange(live: Live, condition: string | undefined, clear: boolean): SessionNote {
+    if (condition === undefined || live.question || this.isManager(live.id)) return {}
+    const checklist = this.#deps.notes.all()[live.id]?.checklist
+    const item = checklist?.items[0]
+    if (condition === '') {
+      return clear && checklist?.items.length === 1 && item?.id === 'goal' ? { checklist: undefined, goalMet: undefined } : {}
+    }
+    if (checklist !== undefined && nextCondition(checklist) === condition) return {}
+    if (checklist !== undefined && (checklist.items.length !== 1 || item?.check !== 'none' || item.description?.trim() || item.final)) {
+      throw new Error('Edit the goal in the task’s checklist.')
+    }
+    return { checklist: goalChecklist(condition), goalMet: undefined }
   }
 
   /** Every item of a task's checklist passed: it is finished, so it goes to Done, unless a mark already says where it stands. */
@@ -1025,8 +1038,11 @@ export class Sessions {
   setChecklist(id: string, checklist: TaskChecklist, edit: ChecklistEdit = false): void {
     this.#ordinary(id)
     const kept = taskChecklist(checklist)
-    const before = this.#deps.notes.all()[id]?.checklist
-    this.#note(id, { checklist: kept.items.length === 0 ? undefined : kept })
+    const note = this.#deps.notes.all()[id]
+    const before = note?.checklist
+    const condition = note?.prepared === undefined ? undefined : nextCondition(kept)
+    const goal = condition === undefined ? undefined : { condition, checks: 0 }
+    this.#note(id, { checklist: kept.items.length === 0 ? undefined : kept, ...(note?.prepared === undefined ? {} : { goal }) })
     if (kept.items.length > 0 && checklistDone(kept) && (before === undefined || !checklistDone(before))) this.#goalsMet(id)
     if (before !== undefined && currentItem(before)?.state === 'approval' && (kept.items.length === 0 || currentItem(kept)?.state !== 'approval')) this.#deps.notify({ session: id, title: '', subtitle: '', body: '', asks: false })
     this.#changed()
@@ -1393,7 +1409,10 @@ export class Sessions {
       }
       void this.#loadBackgroundTasks(provider, rows)
     }
-    const goalRows = [...this.#rows.values()].filter((row) => this.#provider(providerOf(row.id)).nativeGoals && this.#live.get(row.id)?.driver === undefined && (this.#deps.notes.all()[row.id]?.goal !== undefined || row.id === this.#watching))
+    const goalRows = [...this.#rows.values()].filter((row) => {
+      const note = this.#deps.notes.all()[row.id]
+      return note?.prepared === undefined && this.#provider(providerOf(row.id)).nativeGoals && this.#live.get(row.id)?.driver === undefined && (note?.goal !== undefined || row.id === this.#watching)
+    })
     const messages = goalRows.map((row) => this.#live.get(row.id)?.messages)
     const goals = await Promise.all(goalRows.map((row) => this.#provider(providerOf(row.id)).goal(row.root, row.id).catch(() => undefined)))
     for (const [index, row] of goalRows.entries()) {
@@ -1406,7 +1425,8 @@ export class Sessions {
       if (goal.status === 'complete' && live !== undefined && live.messages > 0 && live.goal === undefined) continue
       if (live !== undefined) live.goal = shown
       const blocked = stoppedCodexGoal(goal.status) && note.status === undefined && (note.goal?.state !== 'stopped' || note.goal.condition !== shown?.condition)
-      this.#note(row.id, { goal: shown, ...(blocked ? { status: 'blocked' as const } : {}), ...(goal.status === 'complete' ? { goalMet: shown?.condition ?? note.goal?.condition ?? '' } : goal.status === 'active' && shown?.condition !== note.goalMet ? { goalMet: undefined } : {}) })
+      this.#note(row.id, { goal: shown, ...(blocked ? { status: 'blocked' as const } : {}), ...(goal.status === 'active' && shown?.condition !== note.goalMet ? { goalMet: undefined } : {}) })
+      if (goal.status === 'complete' && note.goal !== undefined && note.prepared === undefined) this.#goalEnded(row.id, 'met', note.goal.condition)
     }
     // A model not seen before is measured, so its rows can say how much context it holds.
     for (const provider of new Set([...this.#rows.values()].filter((row) => row.model !== undefined && !isRemote(row.root) && !this.#measurements.has(providerOf(row.id), row.model)).map((row) => providerOf(row.id)))) void this.measure(provider).catch(() => undefined)
@@ -2048,14 +2068,13 @@ export class Sessions {
           return started === undefined ? [] : [{ kind: one.kind, to: started }]
         }).filter((one) => this.#deps.notes.all()[one.to]?.deleted !== true && !(LINK_KINDS[one.kind].waits && this.#deps.notes.all()[one.to]?.status === 'done'))
         const waiting = linked.filter((one) => LINK_KINDS[one.kind].waits)
-        const id = await this.send({ root, mode: pending.mode, text, provider: task.provider ?? providerOf(live.id), ...(task.checklist === undefined ? {} : { checklist: task.checklist }), ...(waiting.length === 0 ? {} : { linked: waiting, ...(task.goal === undefined ? {} : { goal: task.goal }) }) })
+        const checklist = task.checklist ?? (task.goal?.trim() ? goalChecklist(task.goal) : undefined)
+        const id = await this.send({ root, mode: pending.mode, text, provider: task.provider ?? providerOf(live.id), ...(checklist === undefined ? {} : { checklist }), ...(waiting.length === 0 ? {} : { linked: waiting }) })
         this.rename(id, task.title)
         // Kinds that hold nothing are set once it is there; those that wait went with its message, so it waits from the start.
         for (const kind of new Set(linked.filter((one) => !LINK_KINDS[one.kind].waits).map((one) => one.kind))) this.#setLinks(id, kind, linked.filter((one) => one.kind === kind).map((one) => one.to))
         // A program's card is gone in a moment, so there is no conversation to be the parent.
         if (!this.#holders.has(live.id)) this.#setLinks(id, 'from', [live.id])
-        // One that waits got its goal with its kept message; a goal sent now would take the message's place.
-        if (waiting.length === 0 && task.goal !== undefined && task.checklist === undefined) await this.send({ session: id, root, mode: pending.mode, text: `/goal ${task.goal}` })
         const child = this.#live.get(id)
         if (waiting.length > 0 || (child !== undefined && (this.#waiting(child) || child.heldOperation !== undefined))) waits.add(id)
         tasks.push({ ...task, started: id, ...noted })
@@ -2182,7 +2201,9 @@ export class Sessions {
     if (backend.localOnly && isRemote(message.root)) throw new Error(`${backend.name} is available for local folders.`)
     const id = `${provider === 'claude' ? '' : `${provider}:`}copy-${randomUUID()}`
     const title = firstLine(message.text, 80)
-    const note: SessionNote = { ...(message.follows === undefined ? {} : { linked: [{ kind: 'from', to: message.follows }] }), ...(message.tags === undefined || message.tags.length === 0 ? {} : { tags: [...message.tags] }), ...(message.employeeId === undefined ? {} : { employeeId: message.employeeId, employeeRoot: message.root }), prepared: { text: message.text }, unborn: message.root, mode: message.mode, ...(message.model === undefined ? {} : { model: message.model }), ...(message.reasoning === undefined ? {} : { reasoning: message.reasoning }), title, here: true, created: this.#now() }
+    const checklist = message.checklist === undefined ? (message.goal?.trim() ? goalChecklist(message.goal) : undefined) : taskChecklist(message.checklist)
+    const goal = checklist === undefined ? undefined : nextCondition(checklist)
+    const note: SessionNote = { ...(checklist === undefined || checklist.items.length === 0 ? {} : { checklist }), ...(goal === undefined ? {} : { goal: { condition: goal, checks: 0 } }), ...(message.follows === undefined ? {} : { linked: [{ kind: 'from', to: message.follows }] }), ...(message.tags === undefined || message.tags.length === 0 ? {} : { tags: [...message.tags] }), ...(message.employeeId === undefined ? {} : { employeeId: message.employeeId, employeeRoot: message.root }), prepared: { text: message.text }, unborn: message.root, mode: message.mode, ...(message.model === undefined ? {} : { model: message.model }), ...(message.reasoning === undefined ? {} : { reasoning: message.reasoning }), title, here: true, created: this.#now() }
     this.#deps.notes.set(id, note)
     const live = this.#fresh(id, message.root, title, message.mode)
     live.chosen = message.model
@@ -2194,15 +2215,13 @@ export class Sessions {
 
   /** A task put in To do: its text waits in the composer and its goal on the card, and nothing is sent until the person sends it. */
   schedule(message: SessionMessage): string {
-    const { checklist: given, linked = [], ...plain } = message
-    const id = this.prepare(plain)
+    const { linked = [], ...task } = message
+    const id = this.prepare(task)
     for (const kind of LINK_KIND_NAMES) {
       const to = linked.filter((one) => one.kind === kind).map((one) => one.to)
       if (to.length > 0) this.link(id, kind, to)
     }
-    const checklist = given === undefined ? undefined : taskChecklist(given)
-    const goal = (checklist === undefined ? undefined : nextCondition(checklist)) ?? message.goal?.trim() ?? ''
-    this.#note(id, { status: 'todo', ...(goal === '' ? {} : { goal: { condition: goal, checks: 0 } }), ...(checklist === undefined || checklist.items.length === 0 ? {} : { checklist }) })
+    this.#note(id, { status: 'todo' })
     const live = this.#live.get(id)
     if (live !== undefined) live.stands = 'Planned'
     this.#changed()
@@ -2819,16 +2838,16 @@ export class Sessions {
         else this.#changed()
         return id
       }
-      // A planned task's goal goes with its first message, as New task sends one.
-      const goal = this.#deps.notes.all()[id]?.goal?.condition
+      // A planned task starts with its current checklist, including drafts saved before plain goals became items.
+      const note = this.#deps.notes.all()[id]
+      const goal = note?.goal?.condition
+      const checklist = note?.checklist ?? (goal === undefined ? undefined : goalChecklist(goal))
       const provider = message.provider ?? providerOf(id)
       this.#preparedSending.add(id)
       try {
         const employeeId = this.#deps.notes.all()[id]?.employeeId
         const tags = this.#deps.notes.all()[id]?.tags
-        const sent = await this.send({ ...first, ...(employeeId === undefined ? {} : { employeeId }), ...(tags === undefined || tags.length === 0 ? {} : { tags }), ...(goal !== undefined && isCodexProvider(provider) ? { goal } : {}) }, go, id, queued, delegateFrom, guardAttempt, delivery)
-        if (goal !== undefined && !isCodexProvider(provider)) await this.send({ session: sent, root: message.root, mode: message.mode, text: `/goal ${goal}`, ...(message.model === undefined ? {} : { model: message.model }) })
-        return sent
+        return await this.send({ ...first, provider, ...(employeeId === undefined ? {} : { employeeId }), ...(tags === undefined || tags.length === 0 ? {} : { tags }), ...(checklist === undefined ? {} : { checklist }) }, go, id, queued, delegateFrom, guardAttempt, delivery)
       } finally { this.#preparedSending.delete(id) }
     }
     if (message.session !== undefined && this.#holders.has(message.session)) throw new Error('Answer the request first: nothing is said in its card.')
@@ -2983,8 +3002,13 @@ export class Sessions {
     const goalOnly = backend.nativeGoals && message.text === '' ? message.goal?.trim() || undefined : undefined
     const busy = live.state === 'working' || live.state === 'asks' || live.injecting !== undefined
     const held = !busy && !go && (!live.question || this.#managerIds.has(live.id)) && (live.queued.length > 0 || !this.#may() || this.#startsAfter(live.id))
-    const nativeGoal = backend.nativeGoals ? goalOnly ?? goalSent(message.text) : undefined
-    if (nativeGoal !== undefined && (goalOnly === undefined ? nativeGoal.toLowerCase() !== 'pause' && nativeGoal.toLowerCase() !== 'resume' : !busy && !held)) {
+    const commandGoal = goalSent(message.text)
+    const nativeGoal = backend.nativeGoals ? goalOnly ?? commandGoal : undefined
+    const isNativeControl = goalOnly === undefined && nativeGoal !== undefined && ['pause', 'resume'].includes(nativeGoal.toLowerCase())
+    const condition = isNativeControl ? undefined : goalOnly ?? commandGoal
+    const priorChecklist = this.#deps.notes.all()[live.id]?.checklist
+    const checklistChange = this.#goalChecklistChange(live, condition, !go)
+    if (nativeGoal !== undefined && (goalOnly === undefined ? !isNativeControl : !busy && !held)) {
       if ((await backend.account()).key === true) throw new Error('Sign in with your ChatGPT plan to change a Codex goal.')
       if (goalOnly !== undefined) {
         await this.#hold(live, attempt)
@@ -2996,12 +3020,15 @@ export class Sessions {
       if (nativeGoal === '') {
         await backend.clearGoal(live.id)
         if (this.#live.get(live.id) !== live) throw new Error('The conversation was released during goal dispatch. Inspect the deletion receipt.')
+        if (this.#deps.notes.all()[live.id]?.checklist === priorChecklist) this.#note(live.id, checklistChange)
         this.#signal(live, { kind: 'goal', goal: undefined })
       } else {
         const goal = await backend.setGoal(live.id, nativeGoal)
         if (this.#live.get(live.id) !== live) throw new Error('The conversation was released during goal dispatch. Inspect the deletion receipt.')
-        this.#signal(live, { kind: 'goal', goal: goal?.goal, ...(goal?.status === undefined ? {} : { status: goal.status }) })
+        if (this.#deps.notes.all()[live.id]?.checklist === priorChecklist) this.#note(live.id, checklistChange)
         if (this.#deps.notes.all()[live.id]?.status !== undefined) this.mark(live.id, undefined)
+        const reported = goal?.status === 'complete' ? { condition: nativeGoal, checks: 0 } : goal?.goal
+        this.#signal(live, { kind: 'goal', goal: reported, ...(goal?.status === undefined ? {} : { status: goal.status }) })
       }
       live.vpnGoalPaused = false
       this.#note(live.id, { vpnGoalPaused: undefined })
@@ -3018,7 +3045,7 @@ export class Sessions {
       // A goal keeps the turn going until it holds, so it is cleared by stopping the turn and clearing it once it has.
       if (busy && live.goal !== undefined && goalSent(message.text) === '') {
         live.goal = undefined
-        this.#note(live.id, { goal: undefined })
+        this.#note(live.id, { ...checklistChange, goal: undefined })
         live.clearing = true
         this.stop(live.id)
         this.#changed()
@@ -3056,7 +3083,7 @@ export class Sessions {
     const goal = message.goal?.trim() || (backend.nativeGoals ? undefined : goalSent(message.text))
     if (goal !== undefined) {
       live.goal = goal === '' ? undefined : { condition: goal, checks: 0 }
-      if (!backend.nativeGoals) this.#note(live.id, { goal: live.goal })
+      if (!backend.nativeGoals) this.#note(live.id, { ...checklistChange, goal: live.goal })
     }
 
     // The message is in the transcript before anything can go wrong with it.
@@ -4546,16 +4573,17 @@ export class Sessions {
         live.goal = goal
         this.#note(live.id, { goal })
         if (terminal) {
+          const condition = signal.goal?.condition ?? previous?.condition ?? ''
           if (previous !== undefined) {
-            const item: SessionItem = { kind: 'note', id: `goal:${String(this.#now())}`, note: 'goal', text: signal.status === 'complete' ? `Goal met: ${previous.condition}` : `Goal stopped: ${previous.condition}` }
+            const item: SessionItem = { kind: 'note', id: `goal:${String(this.#now())}`, note: 'goal', text: signal.status === 'complete' ? `Goal met: ${condition}` : `Goal stopped: ${condition}` }
             live.items.set(item.id, item)
             this.#tellItems({ id: live.id, items: [item] })
           }
           const ended = signal.status === 'complete' ? 'met' : 'blocked'
           if (live.state === 'working' || live.state === 'asks') {
-            live.goalStatus = live.queued.length === 0 ? { ended, condition: previous?.condition ?? goal?.condition ?? '' } : undefined
+            live.goalStatus = live.queued.length === 0 ? { ended, condition } : undefined
           } else if (live.queued.length === 0) {
-            this.#goalEnded(live.id, ended, previous?.condition ?? goal?.condition ?? '')
+            this.#goalEnded(live.id, ended, condition)
           }
         } else {
           live.goalStatus = undefined

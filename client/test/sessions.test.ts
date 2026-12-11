@@ -582,9 +582,22 @@ describe('prepared conversation copies', () => {
     const real = await built.sessions.send({ session: id, root: ROOT, mode: 'manual', text: 'Fix the spinner' })
     expect(real).not.toBe(id)
     expect(of(built.rows, real)?.status).toBeUndefined()
+    expect(of(built.rows, real)?.checklist?.items).toEqual([{ id: 'goal', title: 'the spinner stops', check: 'none' }])
     built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
     await vi.waitFor(() => expect(built.fake.sent).toEqual([{ text: 'Fix the spinner' }, { text: '/goal the spinner stops' }]))
     built.sessions.dispose()
+  })
+
+  it('does not restore a planned goal after the checklist was removed', async () => {
+    const built = build()
+    try {
+      const id = built.sessions.schedule({ root: ROOT, mode: 'manual', text: 'Fix the spinner', goal: 'the spinner stops' })
+      built.sessions.setChecklist(id, { items: [] })
+      expect(of(built.rows, id)?.goal).toBeUndefined()
+      const real = await built.sessions.send({ session: id, root: ROOT, mode: 'manual', text: 'Fix the spinner' })
+      expect(of(built.rows, real)?.checklist).toBeUndefined()
+      expect(built.fake.sent).toEqual([{ text: 'Fix the spinner' }])
+    } finally { built.sessions.dispose() }
   })
 
   it('keeps the draft after provider creation failure and prevents concurrent first sends', async () => {
@@ -1205,6 +1218,37 @@ describe('a task checklist', () => {
     await vi.waitFor(() => expect(built.fake.sent.at(-1)).toEqual({ text: '/goal Docs updated' }))
   })
 
+  it('updates a typed goal as one item, preserving its exact condition', async () => {
+    let read: GoalRead = {}
+    const built = build({ disk: { list: async () => [], read: async () => undefined, has: async () => false, goal: async () => read } })
+    try {
+      const id = await started(built)
+      built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
+      const sendGoal = (condition: string): Promise<string> => built.sessions.send({ session: id, root: ROOT, mode: 'manual', text: `/goal ${condition}` })
+      await sendGoal('Page loads')
+      expect(of(built.rows, id)?.checklist?.items).toEqual([{ id: 'goal', title: 'Page loads', check: 'none' }])
+      read = { goal: { condition: 'Page loads', checks: 0 } }
+      built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
+      const condition = 'Page loads.\nThe preview is visible.'
+      await sendGoal(condition)
+      expect(of(built.rows, id)?.checklist?.items).toEqual([{ id: 'goal', title: condition, check: 'none' }])
+      read = metNote(condition)
+      built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
+      await vi.waitFor(() => expect(of(built.rows, id)).toMatchObject({ status: 'done', checklist: { items: [{ title: condition, state: 'passed' }] } }))
+    } finally { built.sessions.dispose() }
+  })
+
+  it('preserves a multi-item checklist when a different goal is typed', async () => {
+    const built = build({ later: soon })
+    try {
+      const id = await started(built)
+      const checklist = { items: [{ id: 'one', title: 'Page loads', check: 'none' }, { id: 'two', title: 'Preview is visible', check: 'none' }] } as const
+      built.sessions.setChecklist(id, checklist, true)
+      await expect(built.sessions.send({ session: id, root: ROOT, mode: 'manual', text: '/goal Something else' })).rejects.toThrow('Edit the goal in the task’s checklist.')
+      expect(of(built.rows, id)?.checklist).toEqual(checklist)
+    } finally { built.sessions.dispose() }
+  })
+
   it('starts the next item at the end of a later turn when the handoff after a tick was lost', async () => {
     let read: GoalRead = {}
     const timers: Array<() => void> = []
@@ -1470,7 +1514,7 @@ describe('a goal', () => {
   const met: GoalRead['ended'] = { kind: 'note', id: '', note: 'goal', text: `Goal met: ${condition}`, detail: 'All 12 pass.' }
 
   it.each([
-    { name: 'met', read: { ended: met, met: true }, status: undefined },
+    { name: 'met', read: { ended: met, met: true }, status: 'done' },
     { name: 'given up', read: { ended: met, met: false }, status: 'blocked' },
     { name: 'cleared in the terminal', read: {}, status: undefined },
   ] satisfies readonly { name: string; read: GoalRead; status: ChatSession['status'] }[])(
@@ -1549,6 +1593,7 @@ describe('a goal', () => {
     await built.sessions.send({ session: id, root: ROOT, mode: 'manual', text: '/goal clear' })
     expect(built.fake.stopped).toBe(1)
     expect(of(built.rows, id)?.goal).toBeUndefined()
+    expect(of(built.rows, id)?.checklist).toBeUndefined()
     expect(built.fake.sent.at(-1)).toEqual({ text: `/goal ${condition}` })
     built.fake.hear({ signals: [{ kind: 'ended', how: 'stopped' }] })
     await vi.waitFor(() => expect(built.fake.sent.at(-1)).toEqual({ text: '/goal clear' }))
@@ -1571,7 +1616,7 @@ describe('a goal', () => {
     expect(last(built.fanned)?.items).toEqual([expect.objectContaining({ note: 'goal', text: `Goal met: ${condition}`, detail: 'All 12 pass.' })])
   })
 
-  it('marks the conversation for review once it holds, and blocked where it was given up on', async () => {
+  it('marks a single-goal task Done once it holds, and blocked where it was given up on', async () => {
     const ended = async (read: GoalRead): Promise<string | undefined> => {
       const built = build({
         disk: { list: async () => [], read: async () => undefined, has: async () => false, goal: async () => read },
@@ -1583,8 +1628,7 @@ describe('a goal', () => {
       await vi.waitFor(() => expect(of(built.rows, id)?.goal).toBeUndefined())
       return of(built.rows, id)?.status ?? of(built.rows, id)?.goalMet
     }
-    // Met, the card stays where it is and says which goal held.
-    expect(await ended({ ended: met, met: true })).toBe(condition)
+    expect(await ended({ ended: met, met: true })).toBe('done')
     expect(await ended({ ended: met })).toBe('blocked')
   })
 
@@ -1604,8 +1648,7 @@ describe('a goal', () => {
 
     read = { ended: met, met: true }
     built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
-    await vi.waitFor(() => expect(of(built.rows, id)?.goalMet).toBe(condition))
-    expect(of(built.rows, id)?.status).toBeUndefined()
+    await vi.waitFor(() => expect(of(built.rows, id)).toMatchObject({ goalMet: condition, status: 'done' }))
   })
 
   it('leaves a mark made by hand alone, since that one says what the person decided', async () => {
@@ -1616,12 +1659,14 @@ describe('a goal', () => {
     const id = await started(built)
     built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
     await built.sessions.send({ session: id, root: ROOT, mode: 'manual', text: `/goal ${condition}` })
-    built.sessions.mark(id, 'done')
+    built.sessions.mark(id, 'blocked')
 
     read = { ended: met, met: true }
     built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
-    await vi.waitFor(() => expect(of(built.rows, id)?.goal).toBeUndefined())
-    expect(of(built.rows, id)?.status).toBe('done')
+    await vi.waitFor(() => expect(of(built.rows, id)).toMatchObject({
+      status: 'blocked',
+      checklist: { items: [{ title: condition, state: 'passed' }] },
+    }))
   })
 })
 
@@ -3263,7 +3308,7 @@ describe('marking a conversation', () => {
       expect(of(built.rows, id)?.goalMet).toBeUndefined()
       expect(of(built.rows, id)?.goal).toEqual(status === 'complete' ? undefined : { ...goal, state: 'stopped' })
       fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
-      expect(of(built.rows, id)?.status).toBe(status === 'complete' ? undefined : 'blocked')
+      expect(of(built.rows, id)?.status).toBe(status === 'complete' ? 'done' : 'blocked')
       expect(of(built.rows, id)?.goalMet).toBe(status === 'complete' ? 'Finish it' : undefined)
     })
 
@@ -3297,7 +3342,7 @@ describe('marking a conversation', () => {
       expect(of(built.rows, id)?.state).toBe('asks')
       expect(of(built.rows, id)?.status).toBeUndefined()
       fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
-      expect(of(built.rows, id)?.status).toBeUndefined()
+      expect(of(built.rows, id)?.status).toBe('done')
       expect(of(built.rows, id)?.goalMet).toBe('Finish it')
     })
 

@@ -46,6 +46,8 @@ export const CHECK_LABELS: Readonly<Record<ChecklistCheck, string>> = { none: 'N
 
 export const newItem = (title = ''): ChecklistItem => ({ id: crypto.randomUUID(), title, check: 'none' })
 
+export const goalChecklist = (condition: string): TaskChecklist => ({ items: [{ id: 'goal', title: condition.trim(), check: 'none' }] })
+
 const filled = (items: readonly ChecklistItem[]): readonly ChecklistItem[] => items.filter((one) => one.title.trim() !== '')
 
 const PERSON_PROOF = 'check: ready for the person to approve; do not ask them, GeckIt does'
@@ -156,12 +158,12 @@ export interface GoalAsked {
 }
 
 /** What a task started from the command line works to: its goal, a copy of a saved checklist, typed items, or the folder's default. */
-export function taskPlan(all: readonly Checklist[], root: string, asked: GoalAsked): { readonly goal?: string; readonly checklist?: TaskChecklist } {
+export function taskPlan(all: readonly Checklist[], root: string, asked: GoalAsked): { readonly checklist?: TaskChecklist } {
   const goal = typeof asked.goal === 'string' && asked.goal.trim() !== '' ? asked.goal.trim() : undefined
   const named = typeof asked.checklist === 'string' && asked.checklist.trim() !== '' ? asked.checklist.trim() : undefined
   const typed = asked.items !== undefined && asked.items !== null && asked.items !== ''
   if ([goal !== undefined, named !== undefined, typed].filter(Boolean).length > 1) throw new Error('Give one of goal, checklist or items, not several.')
-  if (goal !== undefined) return { goal }
+  if (goal !== undefined) return { checklist: goalChecklist(goal) }
   if (typed) return { checklist: { items: checklistItems(asked.items) } }
   if (named !== undefined) {
     const found = findChecklist(all, root, named)
@@ -181,11 +183,13 @@ export function shortcutChecklist(shortcut: { readonly checklist?: TaskChecklist
   const kept = shortcut.checklist === undefined ? undefined : taskChecklist({ ...shortcut.checklist, items: shortcut.checklist.items.map(({ state: _state, ...one }) => one) })
   if (kept !== undefined && kept.items.length > 0) return kept
   const goal = shortcut.goal?.trim() ?? ''
-  return goal === '' ? undefined : { items: [{ ...newItem(goal), id: 'goal' }] }
+  return goal === '' ? undefined : goalChecklist(goal)
 }
 
 /** What one item says as a goal: the result, how to prove it, and its check. A single plain item reads as a plain goal. */
-export const itemCondition = (item: ChecklistItem): string => [sentence(item.title), sentence(item.description ?? ''), proof(item)].filter((one) => one !== '').join(' - ')
+export const itemCondition = (item: ChecklistItem): string => item.id === 'goal' && item.check === 'none' && !item.description?.trim()
+  ? item.title.trim()
+  : [sentence(item.title), sentence(item.description ?? ''), proof(item)].filter((one) => one !== '').join(' - ')
 
 /** The item worked on now: the first not yet passed. */
 export const currentItem = (checklist: TaskChecklist): ChecklistItem | undefined => filled(checklist.items).find((one) => one.state !== 'passed')

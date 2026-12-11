@@ -1618,8 +1618,11 @@ describe('provider routing', () => {
     expect(rows.at(-1)?.find((one) => one.id === id)?.state).toBe('working')
     server.complete(id.slice(6))
     await tick()
-    expect(rows.at(-1)?.find((one) => one.id === id)).toMatchObject({ goalMet: 'The regression test passes' })
-    expect(rows.at(-1)?.find((one) => one.id === id)?.status).toBeUndefined()
+    expect(rows.at(-1)?.find((one) => one.id === id)).toMatchObject({
+      goalMet: 'The regression test passes',
+      status: 'done',
+      checklist: { items: [{ title: 'The regression test passes', state: 'passed' }] },
+    })
     expect(rows.at(-1)?.find((one) => one.id === id)?.goal).toBeUndefined()
     await sessions.send({ session: id, root: ROOT, mode: 'auto', text: '/goal A new outcome is verified' })
     expect(rows.at(-1)?.find((one) => one.id === id)?.status).toBeUndefined()
@@ -1666,7 +1669,7 @@ describe('provider routing', () => {
     notes.set('codex:terminal', { shown: true, goal: { condition: 'Tests pass', checks: 0 } })
     server.goals.set('terminal', { threadId: 'terminal', objective: 'Tests pass', status: 'complete', tokenBudget: null, tokensUsed: 1, timeUsedSeconds: 1, createdAt: 100, updatedAt: 200 })
     const sessions = new Sessions({ codex, notes, changed: () => undefined, items: () => undefined, account: () => undefined, notify: () => undefined, disk: { list: async () => [], read: async () => undefined, has: async () => false } })
-    expect((await sessions.list([ROOT])).find((one) => one.id === 'codex:terminal')).toMatchObject({ goalMet: 'Tests pass' })
+    expect((await sessions.list([ROOT])).find((one) => one.id === 'codex:terminal')).toMatchObject({ goalMet: 'Tests pass', status: 'done', checklist: { items: [{ title: 'Tests pass', state: 'passed' }] } })
     expect(notes.all()['codex:terminal']?.goal).toBeUndefined()
     sessions.dispose()
   })

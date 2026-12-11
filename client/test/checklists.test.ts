@@ -122,6 +122,7 @@ describe('a running task checklist', () => {
     const task = copyChecklist(feature)
     expect(checklistMet(task, 'something else')).toBeUndefined()
     expect(itemCondition({ id: 'x', title: 'Tests pass.', check: 'none' })).toBe('Tests pass')
+    expect(taskPlan([feature], '/work/app', { goal: 'One result.' }).checklist?.items).toEqual([{ id: 'goal', title: 'One result.', check: 'none' }])
     expect(taskPlan([feature], '/work/app', { items: ['a', 'b'] }).checklist?.items.map((one) => one.title)).toEqual(['a', 'b'])
     expect(taskPlan([feature], '/work/app', {}).checklist?.from?.name).toBe('Feature flow')
   })

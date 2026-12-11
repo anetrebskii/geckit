@@ -7,7 +7,7 @@ import { taskTerminal } from '../shared/background-tasks'
 import { settingsCommand } from './agent-settings'
 import { CHECKLIST_COMMANDS, checklistsCommand } from './checklists-cli'
 import type { TaskChecklist } from '../shared/checklists'
-import { checklistDone, checklistItems, checklistProgress, currentItem, itemCondition, newItem, taskPlan } from '../shared/checklists'
+import { checklistDone, checklistItems, checklistProgress, currentItem, itemCondition, taskPlan } from '../shared/checklists'
 import { AGENT_SETTINGS_SCHEMA } from '../shared/agent-settings'
 import { MANAGER_TEAM_EDITS } from './employees'
 import type { Employees } from './employees'
@@ -588,8 +588,7 @@ export class ManagerOperations {
         const text = required(flags, '--text')
         const plan = taskPlan(settings.checklists ?? [], root, { goal: flags.get('--goal'), checklist: flags.get('--checklist'), items: flags.get('--items') })
         const first = plan.checklist === undefined ? undefined : currentItem(plan.checklist)
-        const goal = plan.goal ?? (first === undefined ? undefined : itemCondition(first))
-        if (goal === undefined) throw new Error('Missing --goal, --checklist or --items, and this folder has no default checklist. Use capabilities for the command format.')
+        if (first === undefined || plan.checklist === undefined) throw new Error('Missing --goal, --checklist or --items, and this folder has no default checklist. Use capabilities for the command format.')
         const model = flags.has('--model') ? required(flags, '--model') : providerModel(settings, resolved.provider)
         if (flags.has('--model')) {
           const session = this.#deps.managerSession()
@@ -599,7 +598,8 @@ export class ManagerOperations {
           if (session !== this.#deps.managerSession() || this.#deps.authorized?.() === false || !managerProjects(current).includes(root) || managerProvider(current, root, provider).provider !== resolved.provider) throw new Error('The Manager, project or provider changed while validating the model. Read current state before retrying.')
           if (employeeId !== undefined) this.#deps.employees?.active(employeeId)
         }
-        const message: SessionMessage = { root, ...(employeeId === undefined ? {} : { employeeId }), provider: resolved.provider, mode: settings.chatMode, text, checklist: plan.checklist ?? { items: [newItem(goal)] }, ...(model === '' ? {} : { model }), ...(isCodexProvider(resolved.provider) ? { reasoning: settings.codexReasoning } : {}) }
+        const goal = itemCondition(first)
+        const message: SessionMessage = { root, ...(employeeId === undefined ? {} : { employeeId }), provider: resolved.provider, mode: settings.chatMode, text, checklist: plan.checklist, ...(model === '' ? {} : { model }), ...(isCodexProvider(resolved.provider) ? { reasoning: settings.codexReasoning } : {}) }
         const manager = this.#deps.managerSession()
         const request = this.#deps.managerRequest?.()
         const ownership = team ? { managerThread: this.#deps.managerThread?.() ?? 'main', ...(request === undefined ? {} : { managerRequestSource: request }), labels: this.#deps.threadLabels?.() ?? {} } : undefined
@@ -607,7 +607,7 @@ export class ManagerOperations {
         this.#own(id)
         if (flags.has('--title')) this.#deps.sessions.rename(id, required(flags, '--title'))
         const worker = await this.#worker(id)
-        return JSON.stringify({ id, provider: resolved.provider, providerReason: resolved.reason, model, modelReason: flags.has('--model') ? 'task' : 'default', employeeId: worker.employeeId, state: worker.waits === true || (worker.queued?.length ?? 0) > 0 ? 'queued' : worker.state, goal, ...(plan.checklist === undefined ? {} : { checklist: { ...checklistProgress(plan.checklist), items: plan.checklist.items.map((one) => one.title) } }) })
+        return JSON.stringify({ id, provider: resolved.provider, providerReason: resolved.reason, model, modelReason: flags.has('--model') ? 'task' : 'default', employeeId: worker.employeeId, state: worker.waits === true || (worker.queued?.length ?? 0) > 0 ? 'queued' : worker.state, goal, checklist: { ...checklistProgress(plan.checklist), items: plan.checklist.items.map((one) => one.title) } })
       }
       const id = this.#deps.sessions.taskId(required(flags, '--id'))
       const managerSession = this.#deps.managerSession()

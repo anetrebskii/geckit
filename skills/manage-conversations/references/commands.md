@@ -40,7 +40,7 @@ Do not do that work here, and do not only mention it at the end of an answer: a 
 - `project` is the folder's name as `sessions` prints it. At most 20 at once.
 - `title` is what the person reads on the card to decide, so say the work in a few words.
 - `text` is all the new conversation is given, and it knows nothing of this one. Write what to do, where - files, commands, links -, what you already found, and how to tell it is done.
-- `goal` is optional. Give it when being done can be checked, such as tests passing or a page loading.
+- `goal` is optional. It creates a one-item checklist for a result that can be checked, such as tests passing. When its item passes, GeckIt moves the task to Done unless a manual status is set.
 - `checklist` names a saved checklist instead: results to reach in order, the folder's own first, then shared ones. `{{said}} checklists list --project <name>` shows what there is. Use one that fits the job rather than writing the same steps again.
 - `items` gives this conversation its own checklist when none fits and the job has more than one result to reach: `["Failing test reproduces the bug", {"title": "npm test passes", "command": "npm test"}]`. Each item is a result, not a step.
 - Give one of `goal`, `checklist` or `items`. With none, the folder's default checklist applies, if it has one.

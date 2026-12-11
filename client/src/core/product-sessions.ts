@@ -67,7 +67,7 @@ export async function productSessions(api: CoreMethods, args: readonly string[],
     const root = required(flags, '--project')
     const provider = enabled(flags.get('--provider') ?? getSettings().projectAssistants.find((one) => one.root === root)?.provider ?? getSettings().chatProvider)
     const plan = taskPlan(getSettings().checklists ?? [], root, { goal: flags.get('--goal'), checklist: flags.get('--checklist'), items: flags.get('--items') })
-    const message: SessionMessage = { root, provider, mode: mode(flags.get('--mode') ?? getSettings().chatMode), text: required(flags, '--text'), ...(plan.goal === undefined ? {} : { goal: plan.goal }), ...(plan.checklist === undefined ? {} : { checklist: plan.checklist }), ...(flags.has('--model') ? { model: required(flags, '--model') } : {}), ...(flags.has('--employee') ? { employeeId: required(flags, '--employee') } : {}) }
+    const message: SessionMessage = { root, provider, mode: mode(flags.get('--mode') ?? getSettings().chatMode), text: required(flags, '--text'), ...plan, ...(flags.has('--model') ? { model: required(flags, '--model') } : {}), ...(flags.has('--employee') ? { employeeId: required(flags, '--employee') } : {}) }
     if (message.model !== undefined && !(await api['chat:models'](root, provider))?.some((one) => one.value === message.model && one.disabled !== true)) throw new Error('Selected model is unavailable; no replacement was selected.')
     if (!getSettings().projects.includes(root) || !getSettings().chatProviders.includes(provider)) throw new Error('Project or provider changed before dispatch.')
     return json({ id: command === 'start' ? await api['chat:send'](message) : command === 'prepare' ? api['chat:prepare'](message) : api['chat:schedule'](message) })

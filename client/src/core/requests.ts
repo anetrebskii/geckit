@@ -36,10 +36,9 @@ export async function requestTasks(held: Sessions, ask: StartAsked, gone: AbortS
     const text = typeof task.text === 'string' ? task.text.trim() : ''
     if (text === '') return { ok: false, error: `Task ${String(index + 1)} has no text.` }
     const title = typeof task.title === 'string' && task.title.trim() !== '' ? task.title.trim() : text.split(/(?<=[.!?])\s/)[0] ?? text
-    let goal: string | undefined
     let checklist: TaskChecklist | undefined
     try {
-      ({ goal, checklist } = taskPlan(getSettings().checklists ?? [], root, { goal: typeof task.goal === 'string' ? task.goal : undefined, checklist: typeof task.checklist === 'string' ? task.checklist : undefined, items: task.items }))
+      ({ checklist } = taskPlan(getSettings().checklists ?? [], root, { goal: typeof task.goal === 'string' ? task.goal : undefined, checklist: typeof task.checklist === 'string' ? task.checklist : undefined, items: task.items }))
     } catch (error) {
       return { ok: false, error: `Task ${String(index + 1)}: ${error instanceof Error ? error.message : String(error)}` }
     }
@@ -48,7 +47,7 @@ export async function requestTasks(held: Sessions, ask: StartAsked, gone: AbortS
     if (!enabled.includes(provider)) return { ok: false, error: `Task ${String(index + 1)}: provider ${provider} is not enabled.` }
     const linked = requestLinks(held, listed, task, index)
     if (typeof linked === 'string') return { ok: false, error: `Task ${String(index + 1)}: ${linked}` }
-    asking.push({ provider, project: task.project, root, title: firstLine(title, 100), text, ...(goal === undefined ? {} : { goal }), ...(checklist === undefined ? {} : { checklist }), ...(linked.length === 0 ? {} : { linked }) })
+    asking.push({ provider, project: task.project, root, title: firstLine(title, 100), text, ...(checklist === undefined ? {} : { checklist }), ...(linked.length === 0 ? {} : { linked }) })
   }
   const mode = getSettings().chatMode
   const answered = from === undefined ? await held.requestFromApp(app, asking, mode, gone) : await held.request(from, asking, mode, gone, asking.length < ASK_FROM)

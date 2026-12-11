@@ -442,7 +442,7 @@ export class Employees {
       const root = project === undefined ? was?.root : team.project(project)
       const planned = flags.has('--checklist') || flags.has('--items') ? taskPlan(team.settings().checklists ?? [], root ?? '', { goal: goalSaid, checklist: flags.get('--checklist'), items: flags.get('--items') }) : undefined
       const checklist: TaskChecklist | undefined = planned?.checklist
-      const goal = planned === undefined ? goalSaid : planned.goal ?? (checklist === undefined ? '' : undefined)
+      const goal = planned === undefined ? goalSaid : checklist === undefined ? '' : undefined
       const goalLine = checklist !== undefined ? [`Checklist: ${checklist.from === undefined ? '' : `${checklist.from.name}, `}${String(checklist.items.length)} ${checklist.items.length === 1 ? 'item' : 'items'}`] : goal === undefined ? [] : [goal === '' ? 'Goal: none' : `Goal: ${brief(goal)}`]
       if (reasoning !== undefined && !isCodexProvider(provider ?? was?.provider ?? assistantFor(team.settings(), root))) throw new Error('--reasoning is for Codex shortcuts only. Claude Code takes its effort from the model.')
       if (action === 'add' && (name === undefined || root === undefined || prompt === undefined)) throw new Error('A shortcut needs --name, --project and --prompt or --prompt-file.')
