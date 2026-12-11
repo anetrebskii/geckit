@@ -70,6 +70,14 @@ for (const phone of [false, true]) {
       expect(inGroup(asking, 'Needs you')).toContain(session.title)
       expect(inGroup(asking, 'In the background')).toBe('')
     })
+
+    it('puts a parent under Needs you with a label while a task it started asks', () => {
+      const child: ChatSession = { ...session, id: 'child', title: 'Child task', number: 5, state: 'asks', linked: [{ kind: 'from', way: 'out', id: 'parent', title: 'Parent task' }] }
+      const html = drawn(phone, [{ ...session, id: 'parent', title: 'Parent task', state: 'idle' }, child])
+      expect(inGroup(html, 'Needs you')).toContain('Parent task')
+      expect(inGroup(html, 'Needs you')).toContain('T-5 needs you')
+      expect(inGroup(drawn(phone, [{ ...session, id: 'parent', title: 'Parent task' }, { ...child, state: 'working' }]), 'Needs you')).toBe('')
+    })
   })
 }
 

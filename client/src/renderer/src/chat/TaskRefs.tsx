@@ -12,6 +12,7 @@ import { Sheet } from '../ui/Sheet'
 import { Floating } from './TagPicker'
 import { Menu } from '../ui/Menu'
 import { childSaid } from './Request'
+import { needsYou } from './Tasks'
 import { Cell } from './PhoneKit'
 import { SwipeRow } from './SwipeRow'
 import { closeness, FoundRow, named, used } from './Switcher'
@@ -365,6 +366,8 @@ export function TaskLinks({ session, sessions, colors, onGo }: { readonly sessio
       </span>
     )
   }
+  // A linked task in In progress that waits on the person: asking, unread, stopped or awaiting approval.
+  const waitsOnYou = (id: string): boolean => ((there) => there !== undefined && inProgress(there.status) && needsYou(there))(sessions.find((one) => one.id === id))
   // A linked task's checklist as a count, its current item in the tooltip, Done tasks included; none without items.
   const progressOf = (id: string, className: string): React.JSX.Element | null => {
     const there = sessions.find((one) => one.id === id)
@@ -486,7 +489,7 @@ export function TaskLinks({ session, sessions, colors, onGo }: { readonly sessio
               return (
                 <div
                   key={ref.id}
-                  className={`task-links-row${ref.deleted === true ? ' lost' : ''}${acting?.id === ref.id ? ' on' : ''}`}
+                  className={`task-links-row${ref.deleted === true ? ' lost' : ''}${acting?.id === ref.id ? ' on' : ''}${waitsOnYou(ref.id) ? ' needs' : ''}`}
                   title={ref.deleted === true ? 'Right-click to remove' : undefined}
                   onContextMenu={(event) => {
                     event.preventDefault()
@@ -499,6 +502,7 @@ export function TaskLinks({ session, sessions, colors, onGo }: { readonly sessio
                     <button type="button" className="task-links-open" title={`Open ${named}`} onClick={() => onGo(ref.id)}>
                       {stateOf(ref.id, 13, 'task-links-state')}
                       <span className="task-links-title">{ref.title}</span>
+                      {waitsOnYou(ref.id) ? <span className="task-links-needs">Needs you</span> : null}
                       {progressOf(ref.id, 'task-links-progress')}
                     </button>
                   )}

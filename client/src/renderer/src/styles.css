@@ -17708,6 +17708,10 @@ html.phone .wait-note button { height: 32px; padding: 0 12px; font-size: 13px; }
 button.task-links-open:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .task-links-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-links-row.lost .task-links-open { color: var(--warning-text); }
+/* A linked task waiting on the person: the board card's warning bar and tint, and its words before the count. */
+.task-links-row.needs { background: var(--warning-bg); box-shadow: inset 3px 0 0 var(--warning-text); }
+.task-links-needs { flex-shrink: 0; margin-left: auto; font-size: 11px; color: var(--warning-text); white-space: nowrap; }
+.task-links-needs + .task-links-progress { margin-left: 6px; }
 .task-links-follow { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 20px; height: 20px; color: var(--text-faint); border-radius: 4px; opacity: 0.55; }
 .task-links-follow.on { color: var(--text); opacity: 1; }
 .task-links-follow:hover, .task-links-follow:focus-visible { color: var(--text); background: var(--bg-raised); opacity: 1; }

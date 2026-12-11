@@ -44,7 +44,7 @@ import { TagsChoice } from './TaskTags'
 import type { TaskTag } from '../../../shared/api'
 import { BoardSearch } from './Switcher'
 import type { Seek } from './Switcher'
-import { cardSays, running, useNeedsYou, working } from './Tasks'
+import { cardSays, childNeedsLine, childrenNeedingYou, running, useNeedsYou, working } from './Tasks'
 import { shortUrl } from '../../../shared/links'
 import type { Link } from '../../../shared/links'
 import { ago, byDay } from './time'
@@ -243,7 +243,9 @@ const BoardView = memo(function BoardView({
   }, [chat.sessions])
   const progress = all.find((one) => one.order === 'lineup')?.rows ?? []
   // What needs the person is drawn on top of In progress; the rest keeps the order, which still holds every card and decides who takes a free slot.
-  const needs = useNeedsYou(progress, chat.shown.kind === 'session' ? chat.shown.id : undefined)
+  const needs = useNeedsYou(progress, chat.shown.kind === 'session' ? chat.shown.id : undefined, chat.sessions)
+  // A parent whose started task waits on the person says which one, worked out once for the board.
+  const askingLines = useMemo(() => new Map([...childrenNeedingYou(chat.sessions)].map(([parent, child]) => [parent, childNeedsLine(child)])), [chat.sessions])
   // What works now comes under it, out of the order while it works and back in its place once it stops.
   const busy = progress.filter((one) => !needs.includes(one) && one.state === 'working')
   const background = progress.filter((one) => !needs.includes(one) && one.state !== 'working' && working(one))
@@ -429,6 +431,7 @@ const BoardView = memo(function BoardView({
                         picked={picked.has(session.id)}
                         landing={landing?.column === column.id && tiled && landingId === session.id}
                         started={startedLines.get(session.id)}
+                        asking={askingLines.get(session.id)}
                         onPress={(one, how) => latest.current.press(one, how)}
                         onDrag={(id) => (held.current = id === undefined ? [] : latest.current.targets(id))}
                         onMenu={(id, at) => setMenu({ id, at })}
@@ -610,6 +613,7 @@ function Card({
   picked,
   landing,
   started,
+  asking,
   onPress,
   onDrag,
   onMenu,
@@ -636,6 +640,8 @@ function Card({
   readonly landing: boolean
   /** "Started 2 - 1 working", worked out once for the board rather than by each card. */
   readonly started: string | undefined
+  /** "T-1802 needs you": a task it started waits on the person. */
+  readonly asking: string | undefined
   /** Cmd+click picks one card, Shift+click the run up to it, and a plain click opens it unless some are picked. */
   readonly onPress: (session: ChatSession, how: 'open' | 'one' | 'run') => void
   /** The card being dragged, which the board holds on to until it lands. */
@@ -659,7 +665,8 @@ function Card({
   }, [session.id, session.at])
   // Out of reach, what was working or asking there still is, and the card says so in place of what it last said.
   const away = host !== undefined && outOfReach(host.state) && (session.state === 'working' || session.state === 'asks')
-  const stands = away ? { words: outOfReachLine(host.name), tone: 'said-away' } : cardSays(session)
+  const said = cardSays(session)
+  const stands = away ? { words: outOfReachLine(host.name), tone: 'said-away' } : asking !== undefined && said?.tone !== 'said-asks' ? { words: asking, tone: 'said-asks' } : said
   const background = session.tasks?.filter(running).length ?? 0
   const queued = session.queued?.length ?? 0
   // The line above already says it is working, so what it says it is doing does not say it again.
@@ -667,7 +674,7 @@ function Card({
   const goal = session.goal?.condition ?? session.goalMet
   return (
     <div
-      className={`board-card${starred ? ' starred' : ''}${open ? ' on' : ''}${picked ? ' picked' : ''}${landing ? ' landing' : ''}${session.state === 'asks' || session.state === 'unread' ? ` waits ${session.state}` : ''}`}
+      className={`board-card${starred ? ' starred' : ''}${open ? ' on' : ''}${picked ? ' picked' : ''}${landing ? ' landing' : ''}${session.state === 'asks' || session.state === 'unread' ? ` waits ${session.state}` : asking !== undefined ? ' waits asks' : ''}`}
       draggable={!renaming}
       role="button"
       tabIndex={0}
@@ -836,7 +843,8 @@ const BoardCard = memo(
     was.parent?.id === now.parent?.id &&
     was.parent?.title === now.parent?.title &&
     was.parent?.number === now.parent?.number &&
-    was.started === now.started,
+    was.started === now.started &&
+    was.asking === now.asking,
 )
 
 /**

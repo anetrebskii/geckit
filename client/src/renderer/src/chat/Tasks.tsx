@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { awaitingApproval } from '../../../shared/checklists'
 import { flushSync } from 'react-dom'
 
 import { taskTerminal } from '../../../shared/background-tasks'
 import type { BackgroundTask, ChatSession, TaskOutput } from '../../../shared/api'
-import { providerOf } from '../../../shared/api'
+import { inProgress, providerOf } from '../../../shared/api'
+import { parentOf } from '../../../shared/task-links'
 import { llmProviderInfo } from '../../../shared/providers'
 import { ON_PHONE } from '../on-phone'
 import { Icon } from '../ui/Icon'
@@ -87,6 +88,25 @@ export function needsYou(session: ChatSession): boolean {
   return session.state === 'asks' || session.state === 'unread' || session.state === 'failed' || session.state === 'limit' || session.status === 'blocked' || awaitingApproval(session.checklist) !== undefined || waitsForDeleted(session)
 }
 
+/** By parent, the task it started that waits on the person longest, so the parent is drawn as needing them too. */
+export function childrenNeedingYou(sessions: readonly ChatSession[]): ReadonlyMap<string, ChatSession> {
+  const found = new Map<string, ChatSession>()
+  for (const one of sessions) {
+    const up = parentOf(one)
+    if (up === undefined || !inProgress(one.status) || !needsYou(one)) continue
+    const was = found.get(up)
+    if (was === undefined || one.at < was.at) found.set(up, one)
+  }
+  return found
+}
+
+/** The task a conversation started that waits on the person longest, for one row; a board uses childrenNeedingYou. */
+export const childNeedingYou = (session: ChatSession, sessions: readonly ChatSession[]): ChatSession | undefined =>
+  sessions.filter((one) => parentOf(one) === session.id && inProgress(one.status) && needsYou(one)).sort((one, other) => one.at - other.at)[0]
+
+/** What a parent's card says while a task it started waits on the person. */
+export const childNeedsLine = (child: ChatSession): string => `${child.number === undefined ? `"${child.title}"` : `T-${String(child.number)}`} needs you`
+
 /** Whether its turn is over and read but a command, a watch or a helper it started still runs in the background. */
 export function inBackground(session: ChatSession): boolean {
   return session.state === 'idle' && (session.tasks?.some(running) ?? false)
@@ -101,12 +121,14 @@ export function working(session: ChatSession): boolean {
  * The conversations of In progress drawn over the others because they need the person, the one waiting longest first.
  * One that stops needing them while it is open stays until it is closed, so it does not jump away while being read.
  */
-export function useNeedsYou(rows: readonly ChatSession[], open: string | undefined): readonly ChatSession[] {
+export function useNeedsYou(rows: readonly ChatSession[], open: string | undefined, sessions: readonly ChatSession[]): readonly ChatSession[] {
   const [held, setHeld] = useState<string | undefined>()
-  const lifted = open !== undefined && rows.some((one) => one.id === open && needsYou(one))
+  const parents = useMemo(() => childrenNeedingYou(sessions), [sessions])
+  const needing = (one: ChatSession): boolean => needsYou(one) || parents.has(one.id)
+  const lifted = open !== undefined && rows.some((one) => one.id === open && needing(one))
   if (lifted && held !== open) setHeld(open)
   if (!lifted && held !== undefined && held !== open) setHeld(undefined)
-  return rows.filter((one) => needsYou(one) || (one.id === open && one.id === held)).sort((one, other) => one.at - other.at)
+  return rows.filter((one) => needing(one) || (one.id === open && one.id === held)).sort((one, other) => one.at - other.at)
 }
 
 /** How long something ran, as short as a row allows: 12s, 3m 4s, 1h 2m. */

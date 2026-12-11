@@ -25,7 +25,7 @@ import { Ways } from './PhoneShortcuts'
 import { macs } from '../macs'
 import type { Macs } from '../macs'
 import { awayLine, emptyProfile, projectLabel } from './project'
-import { helping, inBackground, scripts, useNeedsYou, waitsOnHelpers, working } from './Tasks'
+import { childNeedingYou, childNeedsLine, helping, inBackground, scripts, useNeedsYou, waitsOnHelpers, working } from './Tasks'
 import { ago, byDay, questionLeft } from './time'
 import type { Chat } from './useChat'
 import { useBack } from '../phone-back'
@@ -129,7 +129,7 @@ export function PhoneBoard({
     for (const one of chat.sessions) if (chat.settings.boardChildren || parentOf(one) === undefined) count.set(columnOf(one.status).id, (count.get(columnOf(one.status).id) ?? 0) + 1)
     return count
   }, [chat.sessions, chat.settings.boardChildren])
-  const needs = useNeedsYou(lineup ? rows : [], chat.shown.kind === 'session' ? chat.shown.id : undefined)
+  const needs = useNeedsYou(lineup ? rows : [], chat.shown.kind === 'session' ? chat.shown.id : undefined, chat.sessions)
   const asking = lineup ? needs : []
   const busy = lineup ? rows.filter((one) => !asking.includes(one) && one.state === 'working') : []
   const background = lineup ? rows.filter((one) => !asking.includes(one) && one.state !== 'working' && working(one)) : []
@@ -649,6 +649,7 @@ export function RowBody({
   const up = parentOf(session)
   const parent = up === undefined ? undefined : chat.sessions.find((one) => one.id === up)
   const started = startedLine(chat.sessions, session.id)
+  const asking = ((child) => (child === undefined ? undefined : childNeedsLine(child)))(childNeedingYou(session, chat.sessions))
   const employee = session.question === true || session.manager === true ? undefined : chat.employeesById.get(session.employeeId ?? '')
   return (
     <>
@@ -665,6 +666,8 @@ export function RowBody({
             <div className="phone-row-asks">{card?.title ?? 'Needs an answer'}</div>
             {card?.detail === undefined ? null : <div className="phone-row-cmd">{card.detail}</div>}
           </>
+        ) : asking !== undefined ? (
+          <div className="phone-row-asks">{asking}</div>
         ) : away !== undefined ? (
           <div className="phone-row-said away">{away}</div>
         ) : said === '' ? null : (
@@ -743,7 +746,8 @@ const PhoneRow = memo(
         projectColor(homeOf(was.session), was.chat.settings) === projectColor(homeOf(now.session), now.chat.settings))) &&
     (was.chat.sessions === now.chat.sessions ||
       (parentTitle(was.chat, was.session) === parentTitle(now.chat, now.session) &&
-        startedLine(was.chat.sessions, was.session.id) === startedLine(now.chat.sessions, now.session.id))),
+        startedLine(was.chat.sessions, was.session.id) === startedLine(now.chat.sessions, now.session.id) &&
+        childNeedingYou(was.session, was.chat.sessions) === childNeedingYou(now.session, now.chat.sessions))),
 )
 
 function Row({
