@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { Activity } from './Activity'
 import type { ChatSession, ShortcutDraft } from '../../../shared/api'
 import { phoneCalls } from '../phone-calls'
 import { tap } from '../tap'
@@ -33,7 +34,7 @@ import './phone-home.css'
  * conversation comes up over all of it. See docs/ux/sidebar-navigation.md.
  */
 
-const PLACES: readonly PlaceId[] = ['tasks', 'manager', 'questions', 'repeating', 'scheduled', 'shortcuts', 'team', 'checklists', 'browsers', 'secrets', 'settings']
+const PLACES: readonly PlaceId[] = ['tasks', 'manager', 'questions', 'activity', 'repeating', 'scheduled', 'shortcuts', 'team', 'checklists', 'browsers', 'secrets', 'settings']
 
 const keptPhonePlace = (): PlaceId => {
   try {
@@ -162,6 +163,7 @@ export function PhoneHome({
       <div className="phone-tab" hidden={place !== 'questions'}>
         <PhoneQuestions chat={chat} onAsk={onAsk} />
       </div>
+      {place === 'activity' ? <div className="phone-tab"><Page title="Activity"><div className="phone-section"><Activity open={(id) => chat.goTo(id)} /></div></Page></div> : null}
       {place === 'team' ? <div className="phone-tab"><PhoneTeam key={teamFirst.at} chat={chat} first={teamFirst.first} onEdit={edit} /></div> : null}
       {place === 'repeating' || place === 'scheduled' || place === 'shortcuts' ? <div className="phone-tab"><PhoneShortcuts key={place} chat={chat} kind={place === 'shortcuts' ? 'shortcut' : place} onEdit={edit} /></div> : null}
       {place === 'checklists' ? <div className="phone-tab"><Page title="Checklists"><div className="phone-section"><ChecklistsSection settings={chat.settings} change={chat.change} /></div></Page></div> : null}

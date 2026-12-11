@@ -1,7 +1,6 @@
 import { rpcCaller } from '../core/rpc'
 import { timeDesktop } from '../shared/time'
 import type { TimeMarkInput } from '../shared/time'
-import type { ActivityRange } from '../shared/time-report'
 import type { RemoteAccess } from './remote/access'
 import type { RemoteComputers } from './remote/computers'
 import { randomUUID } from 'node:crypto'
@@ -223,7 +222,7 @@ export function serviceApplication(runtime: CoreRuntime, directory: string, secu
     'desktop:completeNative': (id: string, error?: string) => native.complete(id, error),
     'desktop:scaled': (id: string, image?: SessionImage) => scaler?.scaled(id, image),
     'time:today': () => runtime.time.today(),
-    'time:activity': (range: ActivityRange, through?: string) => runtime.time.activity(range, through),
+    'time:activity': () => runtime.time.activity(),
     'time:mark': (mark: TimeMarkInput, window: number) => {
       const owner = rpcCaller()
       if (owner !== undefined) runtime.time.input(mark, timeDesktop(process.platform), `desktop:${owner}:${window}`)

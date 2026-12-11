@@ -1,4 +1,4 @@
-export type PlaceId = 'tasks' | 'manager' | 'questions' | 'repeating' | 'scheduled' | 'shortcuts' | 'team' | 'checklists' | 'browsers' | 'secrets' | 'settings'
+export type PlaceId = 'tasks' | 'manager' | 'questions' | 'activity' | 'repeating' | 'scheduled' | 'shortcuts' | 'team' | 'checklists' | 'browsers' | 'secrets' | 'settings'
 
 /** A place the Chat window shows: one of the sidebar's items. */
 export type Place = PlaceId
@@ -14,6 +14,7 @@ export const WORK_PLACES: readonly PlaceItem[] = [
   { id: 'tasks', name: 'Tasks', icon: 'board' },
   { id: 'manager', name: 'Manager', icon: 'manager' },
   { id: 'questions', name: 'Quick chats', icon: 'chat' },
+  { id: 'activity', name: 'Activity', icon: 'chart' },
 ]
 
 /** The sidebar's prompts, under "Prompts": what runs by itself, what runs once later, what is run by hand. */

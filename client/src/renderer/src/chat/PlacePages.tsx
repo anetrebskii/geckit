@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 
+import { Activity } from './Activity'
 import type { ChatSession, Shortcut, ShortcutDraft } from '../../../shared/api'
 import geckoGlyph from '../gecko/frames/hA.webp'
 import { EmployeeAvatar } from '../employees/Employees'
@@ -309,6 +310,8 @@ export function PlacePage({
       return <ManagerPlace chat={chat} onSetUp={() => onTeam('manager')} onOpen={onOpenHere} />
     case 'questions':
       return <QuestionsPlace chat={chat} openId={openId} onAsk={onAsk} onOpen={onOpenHere} />
+    case 'activity':
+      return <><PageHead title="Activity" /><div className="place-body"><Activity open={toTasks} /></div></>
     case 'team':
       return <div className="place-team"><Team key={teamFirst ?? ''} place chat={chat} first={teamFirst as Parameters<typeof Team>[0]['first']} onClose={() => onPlace('tasks')} onOpen={toTasks} onShortcut={onShortcut} /></div>
     case 'repeating':

@@ -27,6 +27,7 @@ import { coreEvents } from './events'
 import { installedChannels } from '../main/channels/libraries'
 import { Channels, restoreChannelManager } from '../main/channels/channels'
 import type { ChannelVault } from '../main/channels/channels'
+import { parentsFinished } from '../shared/time-report'
 
 import { Employees } from '../main/employees'
 import { keepBrowserBridge, setGuideEmployees, setGuideManager, syncEmployeeGuides } from '../main/guide'
@@ -75,8 +76,9 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
   const time = new TimeTracker(directory, (id) => {
     const row = bySession.get(id)
     const note = notes.all()[id]
-    return { task: row?.number ?? note?.number, manager: manager?.threadOf(id), folder: row?.root ?? note?.unborn, title: row?.title ?? note?.title }
-  }, () => events.emit('time:changed'))
+    const status = row?.status ?? note?.status
+    return { task: row?.number ?? note?.number, manager: manager?.threadOf(id), folder: row?.root ?? note?.unborn, title: row?.title ?? note?.title, done: status === 'done' || status === 'archived' }
+  }, () => events.emit('time:changed'), () => parentsFinished([...bySession.values()]))
   const routes = createCoreHosts({
     folder: join(directory, 'hosts'),
     executable: process.execPath,

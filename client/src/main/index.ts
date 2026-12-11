@@ -1,5 +1,4 @@
 import type { TimeMarkInput } from '../shared/time'
-import type { ActivityRange } from '../shared/time-report'
 import './local-data'
 
 import { exec, execFile } from 'node:child_process'
@@ -824,7 +823,7 @@ function wire(): void {
     void invoke('time:mark', mark, contents.id).catch(() => undefined)
   })
   ipcMain.handle('time:today', (event) => isChatPage(event.sender) ? invoke('time:today') : undefined)
-  ipcMain.handle('time:activity', (event, range: ActivityRange, through?: string) => isChatPage(event.sender) ? invoke('time:activity', range, through) : undefined)
+  ipcMain.handle('time:activity', (event) => isChatPage(event.sender) ? invoke('time:activity') : undefined)
   const refocus = (): void => { setImmediate(updateTime) }
   app.on('browser-window-focus', refocus)
   app.on('browser-window-blur', refocus)

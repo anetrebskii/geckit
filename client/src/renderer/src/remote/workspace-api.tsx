@@ -118,7 +118,7 @@ export async function workspaceApi(connection: WorkspaceConnection, server: Remo
   const transport: RendererTransport = {
     invoke: async <Result,>(channel: string, ...args: readonly RendererArgument[]): Promise<Result> => {
       try {
-        if (channel === 'time:today' || channel === 'time:activity') return undefined as Result
+        if (channel === 'time:today') return undefined as Result
         if (ownCalls.has(channel)) return await localInvoke(channel) as Result
         return await connection.call(channel as keyof CoreMethods, ...args as Parameters<CoreMethods[keyof CoreMethods]>) as Result
       } catch (error) {

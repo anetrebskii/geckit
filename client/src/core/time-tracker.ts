@@ -1,15 +1,17 @@
 import type { Json } from '../shared/elicitation'
-import { calendarDate, dateOf } from '../shared/recurrence'
-import { timeEvent, timeMarkKey, timeAt, uniqueTimeMessages } from '../shared/time'
+import { calendarDate } from '../shared/recurrence'
+import { timeEvent, timeMarkKey, timeAt } from '../shared/time'
 import type { TimeDevice, TimeMark, TimeMarkInput, TimeMessage, TimeMessageInput } from '../shared/time'
-import { timeTotals } from '../shared/time-report'
-import type { ActivityDay, ActivityRange, DayTotals } from '../shared/time-report'
+import { activityTotal, countedOnce, groupKey } from '../shared/time-report'
+import type { ActivityDay, ActivityFolder, ActivitySplit, ActivityTask } from '../shared/time-report'
 import { readDay } from './time-command'
 import { TimeLog } from './time-log'
 import { TimeOpen } from './time-open'
 
 type Desktop = { readonly device: TimeDevice; readonly session?: string | undefined; readonly idle: number; readonly available: boolean }
-type Describe = (session: string) => Pick<TimeMark, 'task' | 'manager' | 'folder'> & { readonly title?: string | undefined }
+type Describe = (session: string) => Pick<TimeMark, 'task' | 'manager' | 'folder'> & { readonly title?: string | undefined; readonly done?: boolean }
+/** When each parent task still Done or Archived last reached Done. */
+type Finished = () => readonly number[]
 
 const stamp = (at = Date.now()): string => new Date(at).toISOString()
 const idleAfter = 300
@@ -18,6 +20,7 @@ export class TimeTracker {
   readonly #log: TimeLog
   readonly #describe: Describe
   readonly #changed: () => void
+  readonly #finished: Finished
   #open: TimeOpen | undefined
   #timer: ReturnType<typeof setInterval> | undefined
   #ai = new Set<string>()
@@ -25,10 +28,11 @@ export class TimeTracker {
   readonly #remoteMarks = new Map<string, Set<string>>()
   readonly #messages = new Map<string, Set<string>>()
 
-  constructor(directory: string, describe: Describe, changed: () => void) {
+  constructor(directory: string, describe: Describe, changed: () => void, finished: Finished = () => []) {
     this.#log = new TimeLog(directory)
     this.#describe = describe
     this.#changed = changed
+    this.#finished = finished
   }
 
   #safely(work: (open: TimeOpen) => void): boolean {
@@ -173,44 +177,40 @@ export class TimeTracker {
     cache.set(date, entries)
   }
 
-  today(now = Date.now()): DayTotals {
-    const { channels: _channels, messages: _messages, tasks: _tasks, ...totals } = this.#day(calendarDate(now), now)
-    return totals
+  today(now = Date.now()): ActivityDay {
+    return this.#day(calendarDate(now), now)
   }
 
-  activity(range: ActivityRange, through?: string, now = Date.now()): ActivityDay[] {
-    if (range !== 7 && range !== 30) throw new Error('Choose 7 or 30 days.')
-    const today = calendarDate(now)
-    const end = through ?? today
-    const last = dateOf(end)
-    if (last === undefined || end > today) throw new Error('Choose today or an earlier date.')
-    const first = Math.max(Date.parse('0001-01-01'), last.getTime() - (range - 1) * 86_400_000)
-    const length = (last.getTime() - first) / 86_400_000 + 1
-    const seen = new Set<string>()
-    return Array.from({ length }, (_, index) => this.#day(new Date(first + index * 86_400_000).toISOString().slice(0, 10), now, seen))
+  /** The last 7 local days, ending today. */
+  activity(now = Date.now()): ActivityDay[] {
+    const finished = this.#finished()
+    return Array.from({ length: 7 }, (_, index) => this.#day(calendarDate(now - (6 - index) * 86_400_000), now, finished))
   }
 
-  #day(date: string, now: number, seen?: Set<string>): ActivityDay {
-    const { spans, messages: recorded } = readDay(this.#log, date, this.#open?.entries ?? [], now, true)
-    const messages = seen === undefined ? [] : uniqueTimeMessages(recorded, seen)
-    const { groups, channels, typing, dictation, open, ai } = timeTotals(spans, messages)
-    const tasks = [...groups].map(([id, { session, manager, task, ...metrics }]) => {
-      const conversation = session === undefined ? undefined : this.#describe(session)
-      const name = conversation?.title ?? (task === undefined ? manager === undefined ? 'Conversation' : 'Manager' : `T-${task}`)
-      const folder = metrics.folder ?? conversation?.folder
-      return { id, task, name, ...metrics, ...(folder === undefined ? {} : { folder }) }
-    })
-    const rank = (kind: 'open' | 'ai') => tasks
-      .filter((one) => one[kind] > 0).sort((one, other) => other[kind] - one[kind]).slice(0, 5)
-      .map((one) => ({ name: one.name, seconds: one[kind] }))
-    let until = 0
-    const parallelAi = spans.filter((one) => one.kind === 'ai' && one.seconds > 0).sort((one, other) => Date.parse(one.start) - Date.parse(other.start)).some((one) => {
-      const overlaps = Date.parse(one.start) < until
-      until = Math.max(until, Date.parse(one.end))
-      return overlaps
-    })
-    return { date, typing, dictation, open, ai, longestOpen: rank('open'), longestAi: rank('ai'), parallelAi,
-      messages: messages.length, tasks: seen === undefined ? [] : tasks.sort((left, right) => (left.task ?? Infinity) - (right.task ?? Infinity) || left.name.localeCompare(right.name)),
-      channels: [...channels].map(([via, { count }]) => ({ via, count })).sort((left, right) => right.count - left.count || left.via.localeCompare(right.via)) }
+  #day(date: string, now: number, finished = this.#finished()): ActivityDay {
+    const { spans } = readDay(this.#log, date, this.#open?.entries ?? [], now, true)
+    const split = (): { reading: number; writing: number; dictating: number } => ({ reading: 0, writing: 0, dictating: 0 })
+    const total = split()
+    const folders = new Map<string | undefined, { split: ReturnType<typeof split>; tasks: Map<string, Omit<ActivityTask, keyof ActivitySplit> & { split: ReturnType<typeof split> }> }>()
+    for (const { span, part, seconds } of countedOnce(spans)) {
+      total[part] += seconds
+      const conversation = span.session === undefined ? undefined : this.#describe(span.session)
+      const path = span.folder ?? conversation?.folder
+      const folder = folders.get(path) ?? { split: split(), tasks: new Map() }
+      folders.set(path, folder)
+      folder.split[part] += seconds
+      const key = groupKey(span)
+      if (key === undefined || span.session === undefined) continue
+      const task = folder.tasks.get(key) ?? { id: span.session, split: split(), ...(span.task === undefined ? {} : { task: span.task }),
+        name: conversation?.title ?? (span.task === undefined ? span.manager === undefined ? 'Conversation' : 'Manager' : `T-${span.task}`), ...(conversation?.done === true ? { done: true as const } : {}) }
+      folder.tasks.set(key, task)
+      task.split[part] += seconds
+    }
+    const whole = <Shape extends ActivitySplit>(one: Shape): Shape => ({ ...one, reading: Math.round(one.reading), writing: Math.round(one.writing), dictating: Math.round(one.dictating) })
+    const longest = (left: ActivitySplit, right: ActivitySplit): number => activityTotal(right) - activityTotal(left)
+    const listed: ActivityFolder[] = [...folders].map(([path, one]) => whole({ ...one.split, ...(path === undefined ? {} : { folder: path }),
+      tasks: [...one.tasks.values()].map(({ split: amounts, ...task }) => whole({ ...task, ...amounts })).sort(longest) }))
+      .sort((left, right) => Number(left.folder === undefined) - Number(right.folder === undefined) || longest(left, right))
+    return { date, ...whole(total), finished: finished.filter((at) => calendarDate(at) === date).length, folders: listed }
   }
 }

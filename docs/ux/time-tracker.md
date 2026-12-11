@@ -245,15 +245,7 @@ flowchart LR
 
 ## Activity dashboard
 
-Select Today in desktop Chat to open Activity. Hover and keyboard focus show the compact summary. Activity opens on By day with the last seven days and today selected. Choose 30 days for a wider range, or enter any past End date and press Go. Today returns to the current range.
-
-- **By day** lists every date in the range, including days with zero activity. Columns show Typing, Dictation, Open, AI work and Messages. Select a date to open its task report.
-- **By task** shows every task and conversation with time or messages on the selected date, with its title, task number and folder when available. The task date menu moves between days in the range. Select a task title to see its own daily rows across the range. All tasks returns to the selected day's list. An empty list says “No task activity on this day.”
-- **Trend** charts Typing, Dictation, Open, or AI work against a zero baseline. Select a bar to change the day. Left and Right move between days in the chart.
-
-The selected day's four totals, rankings and message counts by channel remain available. Done or Escape closes Activity and returns focus to Today.
-
-The sheet says “Loading activity…” while it reads, “Couldn’t load activity.” with a Retry button on failure, and “No activity recorded for this day.” for a day without time or messages. An empty day keeps the range and date controls available. The log stays on the local computer. Opening the sheet, changing the range or end date, or retrying requests the report.
+Replaced on 2026-12-11 by the Activity page in the left panel, and the status bar item became one number, "Today 3h 12m". Both are defined in [time-dashboard.md](time-dashboard.md), which overrides this document's status bar wording.
 
 ## 9. What is deliberately absent
 
@@ -262,7 +254,7 @@ The sheet says “Loading activity…” while it reads, “Couldn’t load acti
 | Correct tab time | Not chosen; Correct is seconds per use |
 | A Settings switch | Nothing leaves the computer and nothing is configurable; a switch for a local count adds a decision with no benefit |
 | Any text of what was typed or said | Only times and conversation ids are kept |
-| More than 30 days at once in Activity | Choose an earlier end date for older windows or use `geckit time` for longer ranges |
+| More than 7 days in Activity | Alex: 7 days, not more; `geckit time` reads any date |
 | Editing or deleting marks in the app | The log is append-only by design; the files are plain text in the data folder |
 | Storing durations or daily totals | Totals are calculated from the marks; a stored total cannot be sliced again |
 | A packed text format (seconds since midnight, one-letter codes) | Saved about 30 MB a year and cost readability, self-contained lines and room for new fields |

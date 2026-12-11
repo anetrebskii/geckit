@@ -1,3 +1,5 @@
+import type { ChatSession } from './api'
+import { parentOf } from './task-links'
 import { timeKinds } from './time'
 import type { TimeDevice, TimeMessage, TimeSpan } from './time'
 
@@ -6,23 +8,15 @@ const deviceNames = { mac: 'Mac', windows: 'Windows', linux: 'Linux', iphone: 'i
 
 type TimeIdentity = Pick<TimeSpan, 'session' | 'manager' | 'task'>
 type TimeAmounts = { typing: number; dictation: number; open: number; ai: number }
-export type DayTotals = TimeAmounts & {
-  readonly date: string
-  readonly longestOpen: readonly { readonly name: string; readonly seconds: number }[]
-  readonly longestAi: DayTotals['longestOpen']
-  readonly parallelAi: boolean
-}
-export type ActivityRange = 7 | 30
-export type ActivityTask = TimeAmounts & Pick<TimeGroup, 'task' | 'folder' | 'messages'> & { readonly id: string; readonly name: string }
-export type ActivityDay = DayTotals & {
-  readonly messages: number
-  readonly tasks: readonly ActivityTask[]
-  readonly channels: readonly (Pick<TimeMessage, 'via'> & Pick<MessageCount, 'count'>)[]
-}
+/** The person's own time, each second counted once: dictating over writing over reading. */
+export type ActivitySplit = { readonly reading: number; readonly writing: number; readonly dictating: number }
+export type ActivityTask = ActivitySplit & Pick<TimeSpan, 'task'> & { readonly id: string; readonly name: string; readonly done?: true }
+export type ActivityFolder = ActivitySplit & { readonly folder?: string; readonly tasks: readonly ActivityTask[] }
+export type ActivityDay = ActivitySplit & { readonly date: string; readonly finished: number; readonly folders: readonly ActivityFolder[] }
 type TimeGroup = TimeIdentity & TimeAmounts & { messages: number; folder?: string }
 type MessageCount = { count: number; chars: number; threads: Set<string> }
 const amounts = (): TimeAmounts => ({ typing: 0, dictation: 0, open: 0, ai: 0 })
-const groupKey = ({ task, manager, session }: TimeIdentity): string | undefined => task !== undefined ? `task:${task}` : manager !== undefined ? `manager:${manager}` : session === undefined ? undefined : `session:${session}`
+export const groupKey = ({ task, manager, session }: TimeIdentity): string | undefined => task !== undefined ? `task:${task}` : manager !== undefined ? `manager:${manager}` : session === undefined ? undefined : `session:${session}`
 
 export function timeTotals(spans: readonly TimeSpan[], messages: readonly TimeMessage[]) {
   const total = amounts()
@@ -116,3 +110,37 @@ export function timeCsv(spans: readonly TimeSpan[], messages: readonly TimeMessa
   ]
   return ['kind,session,task,manager,device,folder,start,end,seconds,keys,recovered,source,via,by,name,chat,thread,id,chars,link', ...rows.sort((one, other) => Date.parse(one.at) - Date.parse(other.at)).map((row) => row.line)].join('\n')
 }
+
+const PARTS = { open: 'reading', typing: 'writing', dictation: 'dictating' } as const
+const RANK = { open: 1, typing: 2, dictation: 3 } as const
+type Own = TimeSpan & { readonly kind: keyof typeof PARTS }
+
+export const activityTotal = (split: ActivitySplit): number => split.reading + split.writing + split.dictating
+
+/**
+ * Cuts the person's open, typing and dictation spans at every start and end, and gives each piece to the one span it belongs to:
+ * the highest of dictation, typing, open, the latest started among equals. So a second on two devices, or typing in an open conversation, counts once.
+ */
+export function countedOnce(spans: readonly TimeSpan[]): { readonly span: TimeSpan; readonly part: keyof ActivitySplit; readonly seconds: number }[] {
+  const own = spans.filter((one): one is Own => one.kind !== 'ai' && one.seconds > 0).map((span) => ({ span, from: Date.parse(span.start), to: Date.parse(span.end) }))
+  const cuts = [...new Set(own.flatMap(({ from, to }) => [from, to]))].sort((left, right) => left - right)
+  const pieces: ReturnType<typeof countedOnce> = []
+  for (let index = 0; index + 1 < cuts.length; index++) {
+    const from = cuts[index] ?? 0
+    const to = cuts[index + 1] ?? 0
+    let best: typeof own[number] | undefined
+    for (const one of own) if (one.from <= from && one.to >= to && (best === undefined || RANK[one.span.kind] > RANK[best.span.kind] || (RANK[one.span.kind] === RANK[best.span.kind] && one.from > best.from))) best = one
+    const last = pieces.at(-1)
+    if (best === undefined) continue
+    if (last?.span === best.span) pieces[pieces.length - 1] = { ...last, seconds: last.seconds + (to - from) / 1000 }
+    else pieces.push({ span: best.span, part: PARTS[best.span.kind], seconds: (to - from) / 1000 })
+  }
+  return pieces
+}
+
+/** When each parent task still Done or Archived last reached Done. A child task is how the work was split, not what was asked for. */
+export const parentsFinished = (rows: readonly Pick<ChatSession, 'status' | 'moves' | 'manager' | 'question' | 'linked' | 'parent'>[]): number[] => rows.flatMap((row) => {
+  if ((row.status !== 'done' && row.status !== 'archived') || row.manager === true || row.question === true || parentOf(row) !== undefined) return []
+  const done = row.moves?.findLast((move) => move.status === 'done')?.at
+  return done === undefined ? [] : [done]
+})

@@ -11,6 +11,7 @@ import { createRendererApi } from '../../shared/renderer-api'
 import type { RendererArgument } from '../../shared/renderer-api'
 import type { SecretMetadata } from '../../shared/secrets'
 import type { ConnectionStorage, SavedServer } from '../../shared/remote/storage'
+import { activityFixture } from './activity-fixture'
 
 // The real Chat window on a fake backend: every channel is answered from the fixtures below, and `window.preview` lets a test push changes.
 const query = new URLSearchParams(location.search)
@@ -99,6 +100,8 @@ const unknown = new Set<string>()
 const calls = new Map<string, number>()
 const answers: Record<string, (...args: readonly RendererArgument[]) => unknown> = {
   'settings:get': () => settings,
+  'time:activity': () => query.get('time') === 'error' ? Promise.reject(new Error('Cannot read activity.')) : query.get('time') === 'slow' ? new Promise(() => undefined) : activityFixture(query.get('time')),
+  'time:today': () => activityFixture(query.get('time')).at(-1),
   'settings:set': (change) => { settings = { ...settings, ...(change as Partial<Settings>) }; keep(); tell('settings:changed', settings); return settings },
   'hosts:remove': (id) => { hosts = hosts.filter((one) => one.id !== id); settings = { ...settings, hosts: settings.hosts.filter((one) => one.id !== id) }; keep(); tell('hosts:changed', hosts); tell('settings:changed', settings) },
   'chat:list': () => sessions,

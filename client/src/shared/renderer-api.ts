@@ -1,5 +1,5 @@
 import type { TimeMarkInput } from './time'
-import type { ActivityDay, ActivityRange, DayTotals } from './time-report'
+import type { ActivityDay } from './time-report'
 import type { LinkKind } from './task-links'
 import type { ChecklistEdit, TaskChecklist } from './checklists'
 import type { ShortcutRun } from './shortcut-runs'
@@ -105,8 +105,8 @@ return {
     watch: (id: string | undefined): void => rendererTransport.send('time:watch', id),
     watchManager: (id: string | undefined): void => rendererTransport.send('time:manager', id),
     mark: (mark: TimeMarkInput): void => rendererTransport.send('time:mark', mark),
-    today: (): Promise<DayTotals | undefined> => rendererTransport.invoke('time:today'),
-    activity: (range: ActivityRange, through?: string): Promise<readonly ActivityDay[] | undefined> => rendererTransport.invoke('time:activity', range, through),
+    today: (): Promise<ActivityDay | undefined> => rendererTransport.invoke('time:today'),
+    activity: (): Promise<readonly ActivityDay[] | undefined> => rendererTransport.invoke('time:activity'),
     onChanged: (said: () => void): (() => void) => rendererTransport.listen('time:changed', said),
   },
   /** The home folder, for writing paths under it as ~. */
