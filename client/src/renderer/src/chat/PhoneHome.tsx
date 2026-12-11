@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { Activity } from './Activity'
 import type { ChatSession, ShortcutDraft } from '../../../shared/api'
+import { providerOf } from '../../../shared/api'
 import { phoneCalls } from '../phone-calls'
 import { tap } from '../tap'
 import { TEAM_EVENT, openTeam } from '../employees/Employees'
@@ -15,7 +16,7 @@ import { PhoneBrowser } from './PhoneBrowser'
 import { Page, PhoneMenu } from './PhoneKit'
 import { Menu } from '../ui/Menu'
 import { menuDot, PROMPT_PLACES, waitingCount, waitingSaid, WORK_PLACES, WORKSPACE_PLACES, type PlaceId, type PlaceItem } from './places'
-import { needYou, needYouSaid } from '../../../shared/prompt-kinds'
+import { needYou, needYouSaid, sessionDraft } from '../../../shared/prompt-kinds'
 import { PhoneBoard } from './PhoneBoard'
 import { PhoneQuestions } from './PhoneQuestions'
 import { PhoneSay } from './PhoneSay'
@@ -97,16 +98,7 @@ export function PhoneHome({
 
   // A shortcut made from a conversation starts with what was asked in it first, as the Mac's menu makes one.
   const shortcutFrom = (session: ChatSession): void =>
-    void (phoneCalls()?.firstAsked(session.id) ?? Promise.resolve('')).catch(() => '').then((prompt) => {
-      edit({
-        name: session.title,
-        root: session.root,
-        prompt,
-        mode: session.mode,
-        ...(session.chosen === undefined || session.chosen === '' ? {} : { model: session.chosen }),
-        on: true,
-      })
-    })
+    void (phoneCalls()?.firstAsked(session.id) ?? Promise.resolve('')).catch(() => '').then((prompt) => edit(sessionDraft(session, prompt, providerOf(session.id))))
 
   const waiting = chat.sessions.filter((session) => session.state === 'asks' && session.question !== true).length
   const unread = chat.questions.some((one) => one.state === 'asks' || one.state === 'unread')

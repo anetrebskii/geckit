@@ -6,6 +6,7 @@ import { checklistStopped } from '../../../shared/checklists'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { DEFAULT_SETTINGS, homeOf, inProgress, providerOf, SESSION_STATUSES, shownProjects } from '../../../shared/api'
+import { sessionDraft } from '../../../shared/prompt-kinds'
 import type { ChatSession, CutOff, QueuedMessage, SessionImage, SessionStatus, ShortcutDraft } from '../../../shared/api'
 import { linksIn } from '../../../shared/links'
 import { llmProviderInfo, registerProviderInfo } from '../../../shared/providers'
@@ -281,21 +282,7 @@ export function Chat(): React.JSX.Element {
   const closeShortcuts = useCallback(() => setManaging(undefined), [])
   const shortcutFrom = useCallback(
     (session: ChatSession) => {
-      const said = (prompt: string): void => {
-        setManaging({
-          edit: {
-            name: session.title,
-            root: session.root,
-            prompt,
-            mode: session.mode,
-            provider: providerOf(session.id),
-            ...(session.chosen === undefined ? session.model === undefined ? {} : { model: session.model } : { model: session.chosen }),
-            ...(providerOf(session.id) !== 'codex' ? {} : { reasoning: session.reasoning ?? session.actualReasoning ?? '' }),
-            on: true,
-          },
-          at: Date.now(),
-        })
-      }
+      const said = (prompt: string): void => setManaging({ edit: sessionDraft(session, prompt, providerOf(session.id)), at: Date.now() })
       void window.geckit.chat.firstAsked(session.id).then(said)
     },
     [],

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import type { Shortcut } from '../src/shared/api'
-import { asDraft, catchUp, civilDay, dateField, duplicateDraft, kindError, kindOf, monthGrid, movedTo, needYou, needYouSaid, onceError, onceFrom, onDay, postponeChoices, problemLine, ranLine, runLaterDraft, scheduledLead, scheduledWhen, weekHeading, weekOf } from '../src/shared/prompt-kinds'
+import type { ChatSession, Shortcut } from '../src/shared/api'
+import { asDraft, catchUp, civilDay, dateField, duplicateDraft, kindError, kindOf, monthGrid, movedTo, needYou, needYouSaid, onceError, onceFrom, onDay, postponeChoices, problemLine, ranLine, runLaterDraft, scheduledLead, sessionDraft, scheduledWhen, weekHeading, weekOf } from '../src/shared/prompt-kinds'
 
 const at = (text: string): number => new Date(text).getTime()
 const base: Shortcut = { id: 'p1', name: 'Plan', root: '/p', prompt: 'Plan the day', mode: 'auto', on: true, since: at('2026-11-18T08:00') }
@@ -143,5 +143,12 @@ describe('editor fields', () => {
   it('saves a prompt back without its history', () => {
     const draft = asDraft({ ...base, at: at('2026-11-19T09:00'), lastRun: 1, outcome: { state: 'missed' }, postponedFrom: at('2026-11-18T09:00') })
     expect(draft).toEqual({ id: 'p1', name: 'Plan', root: '/p', prompt: 'Plan the day', mode: 'auto', on: true, at: at('2026-11-19T09:00') })
+  })
+})
+
+describe('sessionDraft', () => {
+  it('carries the conversation settings and an unchecked copy of its checklist', () => {
+    const session = { id: 'codex:1', root: '/p', title: 'Weekly report', mode: 'auto', chosen: 'gpt-5', reasoning: 'high', employeeId: 'e1', checklist: { from: { id: 'c', name: 'Report' }, rechecked: true, items: [{ id: 'i', title: 'Sent', check: 'review', state: 'passed' }] } } as unknown as ChatSession
+    expect(sessionDraft(session, 'Write the report', 'codex')).toEqual({ name: 'Weekly report', root: '/p', prompt: 'Write the report', mode: 'auto', on: true, provider: 'codex', model: 'gpt-5', reasoning: 'high', employeeId: 'e1', checklist: { from: { id: 'c', name: 'Report' }, items: [{ id: 'i', title: 'Sent', check: 'review' }] } })
   })
 })

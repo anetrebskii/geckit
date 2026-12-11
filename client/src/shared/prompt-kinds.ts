@@ -1,4 +1,4 @@
-import type { Shortcut, ShortcutDraft } from './api'
+import type { ChatSession, SessionProvider, Shortcut, ShortcutDraft } from './api'
 import { atTime, civil, localCalendarZone } from './recurrence'
 
 export type PromptKind = 'repeating' | 'scheduled' | 'shortcut'
@@ -143,6 +143,24 @@ export function catchUp(latest: number, now: number): { readonly run: true; read
 /** "Ran 09:12" or "Ran 09:12, 40 min late". */
 export function ranLine(outcome: Extract<Shortcut['outcome'], { state: 'ran' }>, zone?: string): string {
   return `Ran ${clockText(outcome.started, zone)}${outcome.lateMinutes === undefined ? '' : `, ${String(outcome.lateMinutes)} min late`}`
+}
+
+/** A shortcut made from a conversation: its title, first message, checklist (unchecked), employee, mode, model and assistant. */
+export function sessionDraft(session: ChatSession, prompt: string, provider?: SessionProvider): ShortcutDraft {
+  const model = session.chosen === undefined || session.chosen === '' ? session.model : session.chosen
+  const items = session.checklist?.items.map(({ state: _state, ...item }) => item) ?? []
+  return {
+    name: session.title,
+    root: session.root,
+    prompt,
+    mode: session.mode,
+    on: true,
+    ...(provider === undefined ? {} : { provider }),
+    ...(model === undefined ? {} : { model }),
+    ...(provider !== 'codex' ? {} : { reasoning: session.reasoning ?? session.actualReasoning ?? '' }),
+    ...(items.length === 0 ? {} : { checklist: { ...(session.checklist?.from === undefined ? {} : { from: session.checklist.from }), items } }),
+    ...(session.employeeId === undefined ? {} : { employeeId: session.employeeId }),
+  }
 }
 
 /** A new prompt of the same kind with every setting but the history, named "{name} copy"; a Scheduled time already past moves to the next day at the same time. */
