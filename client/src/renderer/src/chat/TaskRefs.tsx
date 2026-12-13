@@ -314,23 +314,6 @@ export function WaitNote({ session, sessions, colors }: { readonly session: Chat
   )
 }
 
-/** New task's "Start after": the tasks a new one waits for, chosen before it exists. */
-export function AfterChoice({ sessions, colors, value, onChange, disabled = false, className }: { readonly sessions: readonly ChatSession[]; readonly colors?: Settings['projectColors']; readonly value: readonly string[]; readonly onChange: (ids: readonly string[]) => void; readonly disabled?: boolean; readonly className: string }): React.JSX.Element {
-  const [anchor, setAnchor] = useState<DOMRect | undefined>()
-  const chosen = sessions.filter((one) => value.includes(one.id))
-  const first = chosen[0]
-  const label = first?.number === undefined ? 'None' : chosen.length === 1 ? `${LINK_KINDS.after.out} ${taskNumber(first.number)}` : `${LINK_KINDS.after.out} ${String(chosen.length)} tasks`
-  return (
-    <>
-      <button type="button" className={className} disabled={disabled} aria-haspopup="menu" aria-expanded={anchor !== undefined} onClick={(event) => setAnchor(event.currentTarget.getBoundingClientRect())}>
-        {label}
-        <Icon name="down" size={11} />
-      </button>
-      {anchor === undefined ? null : <StartAfterPicker anchor={anchor} sessions={sessions} colors={colors} self={undefined} chosen={value} onChange={onChange} onClose={() => setAnchor(undefined)} />}
-    </>
-  )
-}
-
 /** Why a link change was refused, as the service said it, without the transport's wrapping. */
 const refusal = (error: unknown): string => (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 

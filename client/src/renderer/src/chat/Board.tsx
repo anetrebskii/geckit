@@ -38,8 +38,8 @@ import { emptyProfile, hostName, projectLabel, projectName, tint } from './proje
 import { STATUS_ICONS, Tags, Views } from './Sidebar'
 import { TagChips } from './Tags'
 import { TagPicker, tagState } from './TagPicker'
-import { AfterChoice, LinkLines, TaskNumber } from './TaskRefs'
-import { LINK_KINDS, parentOf } from '../../../shared/task-links'
+import { LinkLines, TaskNumber } from './TaskRefs'
+import { parentOf } from '../../../shared/task-links'
 import { TagsChoice } from './TaskTags'
 import type { TaskTag } from '../../../shared/api'
 import { BoardSearch } from './Switcher'
@@ -1049,8 +1049,6 @@ export function NewTask({
   })
   const [tagIds, setTagIds] = useState<readonly string[]>(follows?.tags ?? kept?.tags ?? [])
   const startTags = tagIds.filter((id) => chat.settings.taskTags.some((one) => one.id === id))
-  const [afterIds, setAfterIds] = useState<readonly string[]>([])
-  const startAfter = afterIds.filter((id) => chat.everyone.some((one) => one.id === id && one.status !== 'done'))
   const chosenEmployee = chat.employeesById.get(employeeId)
   const unavailableEmployee = employeeId !== '' && (chosenEmployee === undefined || chosenEmployee.archived)
 
@@ -1062,7 +1060,6 @@ export function NewTask({
   const [starting, setStarting] = useState(false)
   const employeeChoice = <div className={ON_PHONE ? 'phone-task-group' : 'new-task-label'}><div className={ON_PHONE ? 'phone-task-cell' : 'new-task-label'}><span>Employee</span><EmployeeSelect className={ON_PHONE ? 'picker employee-select' : 'select employee-select'} employees={chat.employees} value={employeeId} onPick={setEmployeeId} disabled={starting} onManage={onEmployees} /></div>{unavailableEmployee ? <p className="employee-alert" role="alert">Choose an active employee or None.</p> : null}</div>
   const tagsChoice = <div className={ON_PHONE ? 'phone-task-group' : 'new-task-label'}><div className={ON_PHONE ? 'phone-task-cell' : 'new-task-label'}><span>Tags</span><TagsChoice className={ON_PHONE ? 'picker tags-select' : 'select tags-select'} catalog={chat.settings.taskTags} value={startTags} onChange={setTagIds} usedBy={(id) => chat.everyone.filter((one) => one.tags?.includes(id) === true).length} disabled={starting} /></div></div>
-  const afterChoice = <div className={ON_PHONE ? 'phone-task-group' : 'new-task-label'}><div className={ON_PHONE ? 'phone-task-cell' : 'new-task-label'}><span>{LINK_KINDS.after.out}</span><AfterChoice className={ON_PHONE ? 'picker tags-select' : 'select tags-select'} sessions={chat.everyone} colors={chat.settings.projectColors} value={startAfter} onChange={setAfterIds} disabled={starting} /></div></div>
   const startingRef = useRef(false)
   const [startError, setStartError] = useState<string | undefined>()
   const [over, setOver] = useState(false)
@@ -1183,7 +1180,7 @@ export function NewTask({
   const firstLine = text.trim().split('\n')[0]?.replace(/^>\s*/, '').trim() ?? ''
   const namedAfter = firstLine || 'Named after the first line'
   const named = name.trim() !== '' ? name.trim() : quoted && firstLine !== '' ? firstLine.slice(0, 80) : ''
-  const made = { ...(named === '' ? {} : { name: named }), ...(follows === undefined ? {} : { follows: follows.id }), ...(startAfter.length === 0 ? {} : { after: startAfter }) }
+  const made = { ...(named === '' ? {} : { name: named }), ...(follows === undefined ? {} : { follows: follows.id }) }
   const nameChoice = question ? null : ON_PHONE ? (
     <input className="phone-task-title" aria-label="Name" value={name} disabled={starting} placeholder={namedAfter} onChange={(event) => setName(event.target.value)} />
   ) : (
@@ -1373,7 +1370,6 @@ export function NewTask({
           )}
           {question ? null : employeeChoice}
           {question ? null : tagsChoice}
-          {question ? null : afterChoice}
           {!chat.showProviders ? null : <label className="new-task-label">
             Assistant
             <select className="new-task-where" value={provider} onChange={(event) => chat.change({ chatProvider: event.target.value as SessionProvider })}>
