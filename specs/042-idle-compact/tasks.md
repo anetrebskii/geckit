@@ -1,0 +1,4 @@
+- [x] T001 [US1] Add preference in client/src/shared/api.ts and SettingsDialog.tsx.
+- [x] T002 [US1] Implement guarded idle scheduling in client/src/main/sessions/index.ts.
+- [x] T003 [US2] Connect Skip through core/application.ts and render the countdown in Chat.tsx.
+- [x] T004 [US1] [US2] Verify boundaries in client/test/sessions.test.ts and review the chat footer.

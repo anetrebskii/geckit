@@ -362,6 +362,7 @@ return {
     deleteTag: (id: string): Promise<{ readonly removedFrom: number }> => rendererTransport.invoke('tags:delete', id),
     rename: (id: string, title: string): void => rendererTransport.send('chat:rename', id, title),
     setChecklist: (id: string, checklist: TaskChecklist, edit?: ChecklistEdit): void => rendererTransport.send('chat:setChecklist', id, checklist, edit),
+    skipCompact: (id: string, deadline: number): void => rendererTransport.send('chat:skipCompact', id, deadline),
     mark: (id: string, status: SessionStatus | undefined): void => rendererTransport.send('chat:mark', id, status ?? null),
     hide: (id: string): void => rendererTransport.send('chat:hide', id),
     /** Keeps a general question for good, or lets it go a day after its last answer again. */

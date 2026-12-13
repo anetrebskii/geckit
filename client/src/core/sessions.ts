@@ -62,6 +62,7 @@ export async function createCoreSessions(held: Routes, callbacks: SessionsDeps):
     browsers: (root, pick) => isRemote(root) ? Promise.resolve(undefined) : readBrowsers(root, pick),
     claudeModels: (root) => root !== undefined && isRemote(root) ? hostModels(held, root) : claudeModels(),
     search: (roots, asked) => searchClaude(roots, asked, (root) => foldersFor(held, root)),
+    autoCompactIdle: () => getSettings().autoCompactIdle === true,
     limit: () => getSettings().workingAtOnce,
     enabled: () => assistantsIn(getSettings()),
     order: () => getSettings().progressOrder,

@@ -160,3 +160,12 @@ describe('sectioned configuration', () => {
     expect(existsSync(file(source, 'backups'))).toBe(false)
   })
 })
+
+it('keeps the previous idle compaction preference until the shared setting changes', () => {
+  const folder = directory()
+  const before = configuration(folder)
+  writeFileSync(file(folder), JSON.stringify({ ...before, general: { autoCompactClaude: true } }))
+  expect(readPreferences(folder)?.autoCompactIdle).toBe(true)
+  setConfiguration(folder, { general: { ...before.general, autoCompactIdle: false } })
+  expect(readPreferences(folder)?.autoCompactIdle).toBe(false)
+})

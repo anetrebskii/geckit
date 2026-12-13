@@ -76,7 +76,7 @@ export class OpenCodeV2 {
       const result = await raw('/api/session', method, { ...other, location: { directory: root }, permissions: v2Rules(permission ?? []) })
       return v2Session(result.data)
     }
-    const session = /^\/session\/(ses_[A-Za-z0-9]+)(?:\/(message|abort|fork))?$/.exec(path)
+    const session = /^\/session\/(ses_[A-Za-z0-9]+)(?:\/(message|abort|fork|summarize))?$/.exec(path)
     if (session) {
       const [, id, action] = session
       const base = `/api/session/${id}`
@@ -85,6 +85,11 @@ export class OpenCodeV2 {
         if (method === 'DELETE') { await raw(base, method); return true }
         const { permission, ...other } = body
         await raw(base, method, { ...other, ...(permission ? { permissions: v2Rules(permission) } : {}) })
+        return
+      }
+      if (action === 'summarize') {
+        await raw(`${base}/compact`, 'POST', {})
+        await this.wait(root, id, signal, timeoutMs)
         return
       }
       if (action === 'abort') return raw(`${base}/interrupt`, 'POST')

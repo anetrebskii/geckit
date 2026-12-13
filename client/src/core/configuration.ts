@@ -129,6 +129,7 @@ export function readPreferences(directory: string, migrate = true): Partial<Sett
   const { shortcutHistory: _history, ...local } = state
   const preferences: Partial<Settings> = Object.assign({}, ...Object.entries(PREFERENCE_SECTIONS).map(([section, keys]) => pick(found[section as keyof typeof PREFERENCE_SECTIONS] ?? {}, keys)))
   return {
+    ...(found.general && 'autoCompactClaude' in found.general ? { autoCompactIdle: found.general.autoCompactClaude === true } : {}),
     ...preferences,
     ...local,
     ...(found.hosts === undefined ? {} : { hosts: found.hosts }),

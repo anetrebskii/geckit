@@ -2,6 +2,7 @@
   "apiVersion": 1,
   "entry": "index.mjs",
   "provider": {
+    "compactCommand": "/compact",
     "id": "plugin:codex-mirror",
     "family": "plugin:codex-mirror",
     "name": "Codex Mirror",

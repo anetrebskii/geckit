@@ -66,6 +66,7 @@ export class Backend {
       if (options.method === 'PATCH') Object.assign(saved, body)
       return json(saved)
     }
+    if (operation === 'summarize') return json(true)
     if (operation === 'message' && options.method === 'GET') return json(this.history.get(id))
     if (operation === 'fork') {
       const fork = this.session(root, saved.title)

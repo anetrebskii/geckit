@@ -223,7 +223,7 @@ var OpenCodeV2 = class {
       const result = await raw("/api/session", method, { ...other, location: { directory: root }, permissions: v2Rules(permission2 ?? []) });
       return v2Session(result.data);
     }
-    const session = /^\/session\/(ses_[A-Za-z0-9]+)(?:\/(message|abort|fork))?$/.exec(path);
+    const session = /^\/session\/(ses_[A-Za-z0-9]+)(?:\/(message|abort|fork|summarize))?$/.exec(path);
     if (session) {
       const [, id, action] = session;
       const base = `/api/session/${id}`;
@@ -235,6 +235,11 @@ var OpenCodeV2 = class {
         }
         const { permission: permission2, ...other } = body;
         await raw(base, method, { ...other, ...permission2 ? { permissions: v2Rules(permission2) } : {} });
+        return;
+      }
+      if (action === "summarize") {
+        await raw(`${base}/compact`, "POST", {});
+        await this.wait(root, id, signal, timeoutMs);
         return;
       }
       if (action === "abort") return raw(`${base}/interrupt`, "POST");
@@ -736,9 +741,15 @@ function holdOpenCode(provider, options, hear, left) {
       if (active !== turn || disposed) return;
       emit([], [{ kind: "started", session: geckitId(id), model: model.value, key: false, mode }]);
       turn.prompted = true;
+      const selected = { providerID: model.value.slice(0, slash), modelID: model.value.slice(slash + 1) };
+      if (turn.compact) {
+        await transport.request(root, `/session/${id}/summarize`, "POST", selected, turn.controller.signal, 0);
+        finish(turn, "done");
+        return;
+      }
       provider.log?.("info", "message.send.requested", { session: options.id });
       const result = await transport.request(root, `/session/${id}/message`, "POST", {
-        model: { providerID: model.value.slice(0, slash), modelID: model.value.slice(slash + 1) },
+        model: selected,
         agent: mode === "plan" ? "plan" : "build",
         ...provider.instructions ? { system: provider.instructions } : {},
         parts: [{ type: "text", text: [...before ?? [], text].join("\n\n") }]
@@ -779,10 +790,14 @@ function holdOpenCode(provider, options, hear, left) {
     await stopping;
   };
   const driver = {
+    compact() {
+      driver.send("/compact");
+      return "turn";
+    },
     send(text, images, before) {
       if (disposed) throw new Error("OpenCode driver has ended.");
       if (active) throw new Error("OpenCode is already answering this conversation.");
-      const turn = { controller: new AbortController() };
+      const turn = { controller: new AbortController(), compact: text.trim() === "/compact" && !before?.length };
       active = turn;
       provider.log?.("info", "session.turn.begun", { session: options.id });
       turn.done = run(turn, text, images, before);

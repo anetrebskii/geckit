@@ -6,6 +6,10 @@ created: 2026-10-03
 
 # Provider usage and model details
 
+## Desktop revision, 2026-12-13
+
+The composer retains its model and reasoning pickers. The separate Model details button and dialog have been removed. Context and account limits remain visible where reported. This supersedes the dialog behavior documented below.
+
 ## 1. Purpose
 
 People need limits and model capabilities for whichever assistant they select, including libraries. Plugins must report their own quotas, context, prices and version without being interpreted as Claude or Codex.

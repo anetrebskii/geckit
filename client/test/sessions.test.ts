@@ -4845,3 +4845,114 @@ it('prevents library changes while provider metadata creation is pending', async
     await expect(providerChange('codex', async () => undefined)).rejects.toThrow('runtime is being prepared')
   } finally { created?.('codex:pending-create'); await sending; built.sessions.dispose() }
 })
+
+describe('idle compaction', () => {
+  const minute = 60_000
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+
+  async function idle(used = 100_001, enabled = true): Promise<Built & { id: string }> {
+    const built = build({ autoCompactIdle: () => enabled, now: () => Date.now() })
+    const id = await built.sessions.send({ root: ROOT, mode: 'manual', text: 'Review' })
+    built.fake.hear({ signals: [{ kind: 'spend', used }, { kind: 'ended', how: 'done' }] })
+    return { ...built, id }
+  }
+
+  it('warns for two minutes, then compacts once even if the summary remains large', async () => {
+    const { sessions, rows, fake, id } = await idle()
+    await vi.advanceTimersByTimeAsync(50 * minute - 1)
+    expect(of(rows, id)?.idleCompactAt).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(of(rows, id)?.idleCompactAt).toBe(Date.now() + 2 * minute)
+    await vi.advanceTimersByTimeAsync(2 * minute - 1)
+    expect(fake.sent).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(fake.sent.at(-1)?.text).toBe('/compact')
+    expect(of(rows, id)?.idleCompactAt).toBeUndefined()
+    fake.hear({ signals: [{ kind: 'spend', used: 120_000 }, { kind: 'ended', how: 'done' }] })
+    await vi.advanceTimersByTimeAsync(60 * minute)
+    expect(fake.sent).toHaveLength(2)
+    sessions.dispose()
+  })
+
+  it('requires a fresh measurement on the new turn after Skip', async () => {
+    const { sessions, rows, fake, id } = await idle()
+    await vi.advanceTimersByTimeAsync(50 * minute)
+    sessions.skipCompact(id, Date.now() + 2 * minute)
+    await sessions.send({ session: id, root: ROOT, mode: 'manual', text: 'Continue' })
+    fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
+    await vi.advanceTimersByTimeAsync(50 * minute)
+    expect(of(rows, id)?.idleCompactAt).toBeUndefined()
+    sessions.dispose()
+  })
+
+  it.each(['skip', 'done', 'archived', 'message', 'expired', 'threshold', 'disabled'])('does not compact on %s', async (reason) => {
+    const { sessions, rows, fake, id } = await idle(reason === 'threshold' ? 100_000 : 110_000, reason !== 'disabled')
+    await vi.advanceTimersByTimeAsync(50 * minute)
+    if (reason === 'skip') sessions.skipCompact(id, Date.now() + 2 * minute)
+    if (reason === 'done' || reason === 'archived') sessions.mark(id, reason)
+    if (reason === 'message') await sessions.send({ session: id, root: ROOT, mode: 'manual', text: 'Continue' })
+    if (reason === 'expired') vi.setSystemTime(Date.now() + 8 * minute)
+    await vi.advanceTimersByTimeAsync(2 * minute)
+    expect(of(rows, id)?.idleCompactAt).toBeUndefined()
+    expect(fake.sent.some((message) => message.text === '/compact')).toBe(false)
+    sessions.dispose()
+  })
+})
+
+it.each(['plugin:claude-tmux', 'plugin:other'] as const)('uses the same declared native command for %s', async (family) => {
+  vi.useFakeTimers()
+  const terminal = fakeClaude()
+  const plugin: LlmProvider = {
+    ...llmProvider({ claude: terminal.claude }, 'claude'), id: family, family,
+    create: async () => `${family}:large`,
+  }
+  const { sessions } = build({ plugins: [plugin], autoCompactIdle: () => true, now: () => Date.now() })
+  try {
+    await sessions.send({ provider: family, root: ROOT, mode: 'manual', text: 'Review' })
+    terminal.fake.hear({ signals: [{ kind: 'spend', used: 120_000 }, { kind: 'ended', how: 'done' }] })
+    await vi.advanceTimersByTimeAsync(52 * 60_000)
+    expect(terminal.fake.sent.some((message) => message.text === '/compact')).toBe(true)
+  } finally {
+    sessions.dispose()
+    vi.useRealTimers()
+  }
+})
+
+it('compacts Codex on the shared idle deadline', async () => {
+  vi.useFakeTimers()
+  const held = heldCodex('codex:idle')
+  const { sessions } = build({ codex: held.codex, autoCompactIdle: () => true, now: () => Date.now() })
+  try {
+    await sessions.send({ provider: 'codex', root: ROOT, mode: 'manual', text: 'Review' })
+    held.fake.hear({ signals: [{ kind: 'spend', used: 120_000 }, { kind: 'ended', how: 'done' }] })
+    await vi.advanceTimersByTimeAsync(52 * 60_000)
+    expect(held.fake.sent.map((message) => message.text)).toEqual(['Review', '/compact'])
+  } finally {
+    sessions.dispose()
+    vi.useRealTimers()
+  }
+})
+
+it.each([true, false])('never sends a prompt for a plugin with native method present = %s', async (native) => {
+  vi.useFakeTimers()
+  const terminal = fakeClaude()
+  const { compactCommand: _command, ...base } = llmProvider({ claude: terminal.claude }, 'claude')
+  const compact = vi.fn(async (): Promise<void> => {})
+  const plugin: LlmProvider = {
+    ...base, id: 'plugin:other', family: 'plugin:other',
+    create: async () => 'plugin:other:idle',
+    hold: (...args) => ({ ...base.hold(...args), ...(native ? { compact } : {}) }),
+  }
+  const { sessions } = build({ plugins: [plugin], autoCompactIdle: () => true, now: () => Date.now() })
+  try {
+    await sessions.send({ provider: plugin.family, root: ROOT, mode: 'manual', text: 'Review' })
+    terminal.fake.hear({ signals: [{ kind: 'spend', used: 120_000 }, { kind: 'ended', how: 'done' }] })
+    await vi.advanceTimersByTimeAsync(52 * 60_000)
+    expect(compact).toHaveBeenCalledTimes(native ? 1 : 0)
+    expect(terminal.fake.sent.map((message) => message.text)).toEqual(['Review'])
+  } finally {
+    sessions.dispose()
+    vi.useRealTimers()
+  }
+})

@@ -13,6 +13,8 @@ export interface LlmProviderInfo {
   readonly browser: 'codex' | 'claude' | 'none'
   readonly loginCommand: string
   readonly planName: string
+  /** Explicit opt-in only for drivers that interpret this as a native command. */
+  readonly compactCommand?: '/compact'
   readonly resumeCommand?: string
   readonly source?: string
   readonly localOnly?: boolean

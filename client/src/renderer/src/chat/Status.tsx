@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 
-import { isCodexProvider, llmProviderInfo } from '../../../shared/providers'
+import { llmProviderInfo } from '../../../shared/providers'
 import { money } from '../../../shared/provider-usage'
 import { Meter } from './UsageMeter'
+import { CacheStatus } from './IdleCompact'
 export { Meter, until } from './UsageMeter'
 import type { GitState } from '../../../shared/api'
 import { ON_PHONE } from '../on-phone'
@@ -104,8 +105,6 @@ export function useGit(root: string | undefined, state: unknown): GitState | und
 export function TalkStatus({ chat, onClear }: { readonly chat: Chat; readonly onClear?: () => void }): React.JSX.Element {
   const [now, setNow] = useState(() => Date.now())
   const spend = chat.session?.spend
-  const model = chat.session?.model
-  const modelLabel = model === undefined ? undefined : Array.isArray(chat.models) ? chat.models.find((one) => one.value === model || one.id === model)?.name ?? model : model
   const shownGit = useGit(chat.session?.root ?? chat.root, chat.session?.state)
 
   useEffect(() => {
@@ -116,8 +115,6 @@ export function TalkStatus({ chat, onClear }: { readonly chat: Chat; readonly on
   return (
     <div className="talk-status">
       {shownGit === undefined ? null : <Git git={shownGit} now={now} />}
-      {model === undefined ? null : <span className="stat" title={`Model reported by ${llmProviderInfo(chat.provider).name} for this conversation: ${model}. The composer selects the model for the next message.`}><span>Model</span><span className="value">{modelLabel}</span></span>}
-      {!isCodexProvider(chat.provider) || chat.session?.actualReasoning === undefined ? null : <span className="stat" title="Reasoning level reported by Codex for this conversation. The composer selects the level for the next message."><span>Reasoning</span><span className="value">{chat.session.actualReasoning === 'xhigh' ? 'Extra high' : chat.session.actualReasoning.charAt(0).toUpperCase() + chat.session.actualReasoning.slice(1)}</span></span>}
       {spend?.used === undefined ? null : (
         <span
           className="stat"
@@ -135,6 +132,7 @@ export function TalkStatus({ chat, onClear }: { readonly chat: Chat; readonly on
           </span>
         </span>
       )}
+      {chat.session !== undefined && <CacheStatus session={chat.session} now={now} />}
       {chat.session === undefined ? null : (
         <>
           <button

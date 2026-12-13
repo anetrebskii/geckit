@@ -1,0 +1,4 @@
+# Auto-compact idle chats
+
+Settings → General offers an unchecked switch. Explain that summaries use plan allowance and can omit details.
+After 50 minutes idle, show “Auto-compact in 2:00” beside Context below the desktop composer with a Skip button. Keep the draft, focus and transcript scroll position. Tab then Enter or Space skips this pause. New activity or closing the task cancels. Otherwise show an approximate one-hour cache estimate based on chat activity, even with auto-compaction off. Every assistant uses the same estimate. Hide it until the first activity timestamp. Allow wrapping so Skip and Clear stay reachable. A failed guard skips silently. Provider errors use the conversation's existing failure UI. No modal or per-card timers. Phone can continue sending messages to cancel. The service can run while the window is closed.

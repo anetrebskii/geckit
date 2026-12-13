@@ -146,3 +146,10 @@ test('v2 bounds empty discovery and errors when configured Ollama models never l
   configured = true
   await assert.rejects(adapter.request('/project', '/provider'), /did not load the configured Ollama models/)
 })
+
+test('native compaction waits for the session without posting a prompt', async () => {
+  const paths = []
+  const adapter = new OpenCodeV2({ rawRequest: async (_root, path) => { paths.push(path) } })
+  await adapter.request('/project', '/session/ses_1/summarize', 'POST', {})
+  assert.deepEqual(paths, ['/api/session/ses_1/compact', '/api/experimental/session/ses_1/wait'])
+})

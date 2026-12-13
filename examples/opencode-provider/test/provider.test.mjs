@@ -259,7 +259,7 @@ test('stop during preparation prevents a late prompt', async (t) => {
   assert.equal(h.signals().filter((signal) => signal.kind === 'ended').length, 1)
 })
 
-test('Plan denies mutating tools, auto is manual, owned instruction toggle', async (t) => {
+test('Plan denies mutating tools, auto retains its mode, owned instruction toggle', async (t) => {
   const { provider, backend } = setup(t)
   const id = await provider.create({ root: '/project' })
   await provider.setInstructions(true, {})
@@ -277,7 +277,7 @@ test('Plan denies mutating tools, auto is manual, owned instruction toggle', asy
   auto.driver.send('task')
   await until(() => backend.prompts.length === 2)
   assert.equal(backend.prompts[1].body.system, undefined)
-  assert.equal(auto.signals().find((signal) => signal.kind === 'started').mode, 'manual')
+  assert.equal(auto.signals().find((signal) => signal.kind === 'started').mode, 'auto')
   backend.complete(backend.prompts[1])
   await auto.driver.end()
 })
@@ -490,4 +490,15 @@ test('canonical native directories match project aliases without changing the bo
   const rows = await provider.list([alias, folder])
   assert.equal(rows.length, 1)
   assert.equal(rows[0].root, alias)
+})
+
+test('driver compaction calls summarize without a chat prompt', async (t) => {
+  const { provider, backend } = setup(t)
+  const h = held(provider, await provider.create({ root: '/project' }))
+  assert.equal(h.driver.compact(), 'turn')
+  await until(() => h.signals().some((signal) => signal.kind === 'ended'))
+  assert.equal(h.signals().at(-1).how, 'done')
+  assert.equal(backend.prompts.length, 0)
+  assert.ok(backend.calls.some((call) => call.path.endsWith('/summarize')))
+  await h.driver.end()
 })

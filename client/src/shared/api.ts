@@ -247,6 +247,7 @@ export interface Lineup {
   readonly limit: number
 }
 
+export const ESTIMATED_CACHE_MS = 60 * 60_000
 export const GRACE = 10_000
 
 /** GeckIt Browser in the Chrome Web Store. */
@@ -451,6 +452,8 @@ export interface ChatSession {
   readonly model?: string
   /** The model chosen for it here, as the tool is handed it: `sonnet`. Nothing is Default. */
   readonly chosen?: string
+  readonly idleCompactAt?: number
+  readonly idleCompactUnavailable?: true
   readonly spend?: SessionSpend
   /** When it was last in front in this window, in milliseconds. */
   readonly seen?: number
@@ -1363,6 +1366,7 @@ export interface Settings {
   readonly soundFor: NoticeWhen
   /** How many conversations may work at once before a new one waits in the queue. Nought is no limit. */
   readonly workingAtOnce: number
+  readonly autoCompactIdle: boolean
   /** The conversations in In progress, top first. One coming into the column is put on top, and after that only dragging or Move to top and Move to bottom move it. */
   readonly progressOrder: readonly string[]
   /** The order cards were dragged into in each column ordered by hand, by column id, top first. One not in it stands on top, newest first. */
@@ -1552,6 +1556,7 @@ export const DEFAULT_SETTINGS: Settings = {
   anywhereOff: [],
   flashFor: 'asks',
   soundFor: 'never',
+  autoCompactIdle: false,
   workingAtOnce: 6,
   progressOrder: [],
   columnOrders: {},

@@ -36,6 +36,18 @@ export type ProviderFork = Pick<ClaudeOptions, 'id' | 'fork'> & { readonly begun
 export type ProviderLimits = Usage & Pick<ClaudeAccount, 'limits'> & Pick<ProviderUsage, 'quotas' | 'unavailableReason'>
 export type ProviderBrowser = Pick<Browser, 'id' | 'name'> & Partial<Pick<Browser, 'current'>>
 
+// Only adapters declaring a native command participate. Never infer support from the provider ID.
+export function heldDriver(provider: LlmProvider, driver: Driver): Driver {
+  const command = provider.compactCommand
+  if (command === '/compact' && !driver.compact) {
+    driver.compact = () => {
+      driver.send(command)
+      return 'turn'
+    }
+  }
+  return driver
+}
+
 export interface LlmProvider extends LlmProviderInfo {
   readonly available: boolean
   readonly localOnly: boolean
@@ -104,6 +116,7 @@ export function llmProvider(deps: ProviderDeps, family: 'claude' | 'codex'): Llm
     idleMs: 10 * 60_000,
     waitForExit: true,
     compacts: true,
+    compactCommand: '/compact',
     account: () => deps.codex?.account() ?? Promise.resolve({ provider: 'codex', here: false, signedIn: undefined }),
     program: async () => (await deps.codex?.account())?.program,
     models: (root) => root !== undefined && isRemote(root) ? Promise.resolve(undefined) : deps.codex?.models() ?? Promise.resolve(undefined),
@@ -158,6 +171,7 @@ export function llmProvider(deps: ProviderDeps, family: 'claude' | 'codex'): Llm
     idleMs: 10 * 60_000,
     waitForExit: false,
     compacts: true,
+    compactCommand: '/compact',
     systemPrompt: true,
     account: () => (deps.claudeAccount ?? claudeAccount)(),
     program: () => (deps.claudeProgram ?? claudeProgram)(),

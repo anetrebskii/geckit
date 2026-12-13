@@ -25,7 +25,6 @@ import { DictatingStrip, fitField, KeptRecording, PhoneDictationStatus, SendCont
 import { computerName, needsComputer } from './PhoneHosts'
 import { Preview } from './Preview'
 import { Tasks } from './Tasks'
-import { ModelDetailsButton } from './ModelDetails'
 import type { Choice } from '../ui/Menu'
 import { projectLabel } from './project'
 import { queueWhy } from './Queued'
@@ -892,8 +891,7 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
               if (value !== '__asking') chat.setModel(value)
             }}
           />
-            {!ON_PHONE ? <ModelDetailsButton chat={chat} /> : null}
-          {!showReasoning ? null : <Picker label={`Reasoning: ${efforts.find((one) => one.value === chat.reasoning)?.label ?? 'Default'}`} choices={efforts} chosen={chat.reasoning} title="Reasoning level for the next message" onOpen={() => chat.askModels()} onPick={(value) => chat.setReasoning(value as ReasoningEffort | '')} />}
+          {!showReasoning ? null : <Picker label={efforts.find((one) => one.value === chat.reasoning)?.label ?? 'Default'} tip="Reasoning level" choices={efforts} chosen={chat.reasoning} title="Reasoning level for the next message" onOpen={() => chat.askModels()} onPick={(value) => chat.setReasoning(value as ReasoningEffort | '')} />}
           {ON_PHONE ? null : (
             <>
               {chat.root === undefined ? null : <Mcp root={chat.root} id={chat.session?.id} opening={mcpOpening} />}

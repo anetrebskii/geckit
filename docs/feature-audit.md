@@ -285,7 +285,7 @@ Assistant status update (2026-10-08, current working tree): desktop compact summ
 - Show plan limits, quota windows and reset times, including measurements for connected hosts.
 - Show conversation context usage/capacity and reported cost, distinguishing API-equivalent and billed values where provided.
 - Show Git branch and checkout changes in the status bar.
-- Model details show reported model identity/version, context capacity, maximum output, reasoning, modes and token pricing with source/date when available.
+- Choose the model and supported reasoning level directly in the composer.
 - View and toggle Claude MCP servers. Typing `/mcp` alone in a Claude conversation on the desktop opens the same menu instead of sending it, with the keyboard in it (`chat/Composer.tsx`, `chat/Mcp.tsx`, `opening` on `Picker` in `ui/Menu.tsx`); on the phone and to Codex the words still go as they are.
 - Pick a Claude in Chrome browser connection and give connections persistent local names.
 - Codex Chrome connection picker and persistent local names are present in the uncommitted tree.
@@ -497,7 +497,7 @@ Phone Kanban correction (2026-10-12, working tree): Alex again requested removin
 
 Alex requested a smaller Send now control and account limits only in Settings. The working tree uses a send-arrow icon (spinner during delivery) with the existing accessible action label, a 24px desktop control and 44px phone target. Desktop and phone board footers, phone high-usage alerts, model-details quota sections and conversation-info account limits are removed. Settings > Assistants > Account and limits opens the shared account details for builtin providers, libraries and Claude host accounts. Conversation context and actionable provider failures remain on the conversation.
 
-Evidence: `chat/Composer.tsx`, `chat/AssistantStatus.tsx`, `chat/Chat.tsx`, `chat/PhoneBoard.tsx`, `chat/PhoneInfo.tsx`, `chat/ModelDetails.tsx`, `chat/PhoneSettings.tsx`, `ui/SettingsDialog.tsx`, and `styles.css`. UX revisions: [queued send](ux/send-queued-now.md#revision---2026-10-09), [Settings-only limits](ux/assistant-status.md#revision---2026-10-09-limits-in-settings). This supersedes earlier footer-placement descriptions for the working tree; no installed/device release is claimed.
+Evidence: `chat/Composer.tsx`, `chat/AssistantStatus.tsx`, `chat/Chat.tsx`, `chat/PhoneBoard.tsx`, `chat/PhoneInfo.tsx`, `chat/PhoneSettings.tsx`, `ui/SettingsDialog.tsx`, and `styles.css`. UX revisions: [queued send](ux/send-queued-now.md#revision---2026-10-09), [Settings-only limits](ux/assistant-status.md#revision---2026-10-09-limits-in-settings). This supersedes earlier footer-placement descriptions for the working tree; no installed/device release is claimed.
 
 ## Letting a process go - 2026-10-13
 

@@ -67,7 +67,7 @@ import type {
   WorkItem,
   TaskRef,
 } from '../../shared/api'
-import { SESSION_STATUSES, numberAsked, providerOf, sessionMode, taskNumber } from '../../shared/api'
+import { ESTIMATED_CACHE_MS, SESSION_STATUSES, numberAsked, providerOf, sessionMode, taskNumber } from '../../shared/api'
 import { VPN_IP_CANCELLED_ERROR, VPN_IP_UNAVAILABLE_ERROR, retryableVpnIpError, vpnIpPausedError } from '../../shared/vpn-ip'
 import { VpnSessionMonitor } from './vpn-monitor'
 import { HOOK_BLOCKED } from './claude-read'
@@ -87,7 +87,7 @@ import type { Conversation } from './disk'
 import { cardId } from './heard'
 import type { Driver, Heard, Signal } from './heard'
 import type { McpChange } from './mcp'
-import { llmProvider } from './provider'
+import { heldDriver, llmProvider } from './provider'
 import { nativeSessionGoal, stoppedCodexGoal } from './codex-protocol'
 import { ProviderMeasurements } from './provider-usage'
 import type { LlmProvider, ProviderRow } from './provider'
@@ -282,6 +282,7 @@ export interface SessionsDeps {
   /** The commands and skills a project's tool says it has, each time one starts there. */
   readonly commands?: (root: string, names: readonly string[]) => void
   /** How many conversations may work at once; nought, or none given, is no limit. */
+  readonly autoCompactIdle?: () => boolean
   readonly limit?: () => number
   /** The assistants turned on in Settings; a list is read only from these. All when absent. */
   readonly enabled?: () => readonly SessionProvider[]
@@ -402,6 +403,9 @@ interface Live {
   grants: Set<string>
   /** The message the turn in hand was started with, for the turn that does not finish. */
   last: string | undefined
+  idleCompact?: { timer: NodeJS.Timeout; deadline?: number; readonly expires: number }
+  summarising?: boolean
+  contextMeasuredAt?: number
   quiet: NodeJS.Timeout | undefined
   /** Remote Control is on, and where the conversation is on claude.ai. The process is kept while it is. */
   remote: string | undefined
@@ -456,6 +460,8 @@ function goalSent(text: string): string | undefined {
 
 /** How long an idle session keeps its process. */
 const QUIET = 10 * 60_000
+const IDLE_WARNING = 50 * 60_000
+const SKIP_WINDOW = 2 * 60_000
 const KEPT_LIST_FOR = 30_000
 const BACKGROUND_LIST_BATCH = 8
 
@@ -799,7 +805,7 @@ export class Sessions {
   canCompact(id: string): boolean {
     const family = providerOf(id)
     if (!this.compacts(family)) return false
-    return family === 'claude' || family === 'codex' || this.#live.get(id)?.driver?.compact !== undefined
+    return this.#provider(family).compactCommand !== undefined || this.#live.get(id)?.driver?.compact !== undefined
   }
 
   /** Compacts a Manager conversation while it is idle: the driver's own `compact`, or for the built-in assistants a `/compact` turn whose end is not Manager's answer. */
@@ -811,11 +817,11 @@ export class Sessions {
     const backend = this.#provider(family)
     if (backend.compacts !== true) throw new Error(`${backend.name} can't compact conversations.`)
     const live = this.#live.get(id)
-    if (live?.driver?.compact !== undefined) { await live.driver.compact(); return }
-    if (family !== 'claude' && family !== 'codex') throw new Error(`${backend.name} can't compact conversations.`)
+    if (backend.compactCommand === undefined && live?.driver?.compact !== undefined) { await live.driver.compact(); return }
+    if (!backend.compactCommand) throw new Error(`${backend.name} can't compact conversations.`)
     const root = live?.root ?? this.#rows.get(id)?.root
     if (root === undefined) throw new Error('Manager session is not open.')
-    const message: SessionMessage = { session: id, root, provider: family, mode: live?.mode ?? 'auto', text: '/compact' }
+    const message: SessionMessage = { session: id, root, provider: family, mode: live?.mode ?? 'auto', text: backend.compactCommand }
     let settle: { readonly resolve: () => void; readonly reject: (error: Error) => void } | undefined
     const ended = new Promise<void>((resolve, reject) => { settle = { resolve, reject } })
     this.#managerMessages.add(message)
@@ -1582,6 +1588,8 @@ export class Sessions {
         ...((parent) => (parent === undefined ? {} : { parent: parent.to }))(noteLinks(note).find((one) => one.kind === 'from')),
         ...(note?.parentFollowed === true ? { parentFollowed: true as const } : {}),
         ...(note?.created === undefined ? {} : { created: note.created }),
+        ...(live?.driver && !live.driver.compact ? { idleCompactUnavailable: true as const } : {}),
+        ...(live?.idleCompact?.deadline === undefined ? {} : { idleCompactAt: live.idleCompact.deadline }),
         ...(used === undefined && cost === undefined && window === undefined
           ? {}
           : {
@@ -1600,6 +1608,7 @@ export class Sessions {
 
   #changed(): void {
     for (const live of this.#live.values()) {
+      if (live.idleCompact && !this.#eligible(live)) this.#cancelCompact(live)
       const workItems = live.items.workItems
       if (!sameWork(this.#deps.notes.all()[live.id]?.workItems ?? [], workItems)) this.#note(live.id, { workItems })
     }
@@ -3133,6 +3142,9 @@ export class Sessions {
             at: this.#now(),
           }
     live.items.set(mine.id, mine)
+    this.#cancelCompact(live)
+    delete live.contextMeasuredAt
+    live.summarising = message.text.trim().split(/\s/, 1)[0] === '/compact'
     live.last = mine.id
 
     // A session runs on a plan or not at all. Asked of the tool again here,
@@ -3462,8 +3474,8 @@ export class Sessions {
         this.#changed()
       },
     )
-    assignedDriver = driver
-    live.driver = driver
+    assignedDriver = heldDriver(backend, driver)
+    live.driver = assignedDriver
     if (live.remote !== undefined) void this.#remoteOn(live).catch(() => this.#remoteOff(live))
   }
 
@@ -4219,6 +4231,7 @@ export class Sessions {
   async #letGo(id: string): Promise<void> {
     const live = this.#live.get(id)
     if (live === undefined) return
+    this.#cancelCompact(live)
     clearTimeout(live.quiet)
     clearTimeout(live.back)
     clearTimeout(live.stopping)
@@ -4353,6 +4366,7 @@ export class Sessions {
     clearInterval(this.#goalWatch)
     for (const live of this.#live.values()) {
       clearTimeout(live.quiet)
+      this.#cancelCompact(live)
       clearTimeout(live.back)
       clearTimeout(live.stopping)
       for (const running of live.commands.values()) running.stop()
@@ -4374,6 +4388,11 @@ export class Sessions {
     if (this.#live.get(live.id) !== live) return
     if (this.#deps.notes.all()[live.id]?.managerPrompt !== undefined) heard = { ...heard, items: heard.items.map(managerHistoryItem) }
     const workBefore = live.items.workItems
+    if (heard.items.some((item) => item.kind === 'note' && item.note === 'summarised')) live.summarising = true
+    if (live.idleCompact && heard.items.some((item) => item.kind === 'mine' || item.kind === 'theirs' || (item.kind === 'note' && item.note === 'summarised'))) {
+      this.#cancelCompact(live)
+      this.#changed()
+    }
     const now = this.#now()
     // The stream does not say when; an answer is dated by when it first arrived here.
     const items = heard.items.filter((item) => {
@@ -4541,7 +4560,10 @@ export class Sessions {
           live.window = signal.window
           if (!isRemote(live.root) && live.model !== undefined) this.#measurements.setWindow(providerOf(live.id), live.model, signal.window)
         }
-        if (signal.used !== undefined) live.used = signal.used
+        if (signal.used !== undefined) {
+          live.used = signal.used
+          if (live.state === 'working') live.contextMeasuredAt = this.#now()
+        }
         if (signal.cost !== undefined) live.running = signal.cost
         if (signal.currency !== undefined) live.currency = signal.currency
         if (signal.costKind !== undefined) live.costKind = signal.costKind
@@ -4864,6 +4886,11 @@ export class Sessions {
       void this.send({ session: live.id, root: live.root, mode: live.mode, text: '/goal clear', ...(live.chosen === undefined ? {} : { model: live.chosen }) }, true).catch(() => undefined)
     }
 
+    if (signal.how === 'done' && !live.summarising && live.contextMeasuredAt !== undefined && this.#eligible(live)) {
+      this.#scheduleCompact(live, live.contextMeasuredAt)
+    }
+    delete live.contextMeasuredAt
+    delete live.summarising
     this.#rest(live)
     if (signal.how === 'done' && (live.checklistPending || handoffLost)) this.#advance(live.id)
   }
@@ -4899,6 +4926,84 @@ export class Sessions {
     this.#changed()
   }
 
+  #eligible(live: Live): boolean {
+    if (!this.#deps.autoCompactIdle?.() || this.#disposed || this.#live.get(live.id) !== live) return false
+    const provider = providerOf(live.id)
+    const note = this.#deps.notes.all()[live.id]
+    return live.driver?.compact !== undefined && (this.#deps.enabled?.().includes(provider) ?? true) && !this.isManager(live.id) && !live.question
+      && !checklistStopped(note?.status) && !note?.hidden && !this.#closingSessions.has(live.id)
+      && live.state === 'idle' && (live.used ?? 0) > 100_000
+      && !live.checkingIp && !live.vpnPaused && !live.heldOperation && !live.asks.size && !live.queued.length
+      && !live.tasks.some(running) && !live.commands.size && !live.goal && !live.stopping
+  }
+
+  #cancelCompact(live: Live): void {
+    clearTimeout(live.idleCompact?.timer)
+    delete live.idleCompact
+  }
+
+  skipCompact(id: string, deadline: number): void {
+    const live = this.#live.get(id)
+    if (!live || live.idleCompact?.deadline !== deadline || !Number.isFinite(deadline)) return
+    this.#cancelCompact(live)
+    this.#changed()
+  }
+
+  #scheduleCompact(live: Live, measuredAt: number): void {
+    this.#cancelCompact(live)
+    const since = this.#now()
+    const expires = measuredAt + ESTIMATED_CACHE_MS
+    if (since + IDLE_WARNING + SKIP_WINDOW >= expires) return
+    const timer = setTimeout(() => {
+      const pending = live.idleCompact
+      if (pending?.timer !== timer) return
+      const now = this.#now()
+      // A sleeping computer must still give the person the full warning.
+      if (!this.#eligible(live) || now < since + IDLE_WARNING || now + SKIP_WINDOW >= expires) {
+        this.#cancelCompact(live)
+        return
+      }
+      pending.deadline = now + SKIP_WINDOW
+      pending.timer = setTimeout(() => void this.#compactIdle(live, pending), SKIP_WINDOW)
+      this.#changed()
+    }, IDLE_WARNING)
+    live.idleCompact = { timer, expires }
+  }
+
+  async #compactIdle(live: Live, pending: NonNullable<Live['idleCompact']>): Promise<void> {
+    const ready = (): boolean => live.idleCompact === pending && this.#eligible(live)
+      && this.#now() >= (pending.deadline ?? Infinity) && this.#now() < pending.expires && this.#may()
+    try {
+      if (!ready()) return
+      try {
+        await this.#deps.beforeSend?.()
+      } catch {
+        // A refused network check skips maintenance without scheduling a retry.
+        return
+      }
+      const driver = live.driver
+      if (!ready() || !driver?.compact) return
+      // Maintenance must never enter the user queue, reopen a task or consume a draft.
+      this.#cancelCompact(live)
+      live.summarising = true
+      this.#signal(live, { kind: 'begun' })
+      try {
+        const result = driver.compact()
+        if (result === 'turn') return
+        await result
+        if (live.driver === driver && live.summarising) this.#ended(live, { kind: 'ended', how: 'done' })
+      } catch (error) {
+        if (live.driver !== driver || !live.summarising) return
+        this.#ended(live, { kind: 'ended', how: 'failed', text: error instanceof Error ? error.message : String(error) })
+      }
+    } finally {
+      if (live.idleCompact === pending) {
+        this.#cancelCompact(live)
+        this.#changed()
+      }
+    }
+  }
+
   /** An idle process is let go of after a while, unless Remote Control or something in the background is keeping it. */
   #rest(live: Live): void {
     clearTimeout(live.quiet)
@@ -4915,7 +5020,7 @@ export class Sessions {
         this.#changed()
         if (live.question && !live.stays) live.quiet = setTimeout(() => void this.remove([live.id]), QUESTION_KEPT - QUIET)
       },
-      this.#for(live).idleMs,
+      live.idleCompact ? Math.max(ESTIMATED_CACHE_MS, this.#for(live).idleMs) : this.#for(live).idleMs,
     )
   }
 

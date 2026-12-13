@@ -5201,7 +5201,7 @@ html.phone .queued-one .icon-button.queue-inject {
   color: var(--text);
 }
 
-/* A narrow conversation keeps each control whole: the checklist gives way with an ellipsis, then Model details and the assistant's name, fixed once the conversation started, go, and past that the row scrolls rather than cutting a control. */
+/* A narrow conversation keeps each control whole: the checklist gives way with an ellipsis, then the assistant's name, fixed once the conversation started, goes, and past that the row scrolls rather than cutting a control. */
 html:not(.phone) .composer-bar {
   container-type: inline-size;
   overflow-x: auto;
@@ -5244,7 +5244,6 @@ html:not(.phone) .composer-bar > .composer-hint {
 }
 
 @container (max-width: 760px) {
-  .composer-bar .model-details-button,
   .composer-bar > .assistant-picker:disabled {
     display: none;
   }
@@ -12400,154 +12399,6 @@ html.phone .preview-bar .icon-button {
   margin-right: 6px;
 }
 
-/* Provider reference details reuse the phone's grouped rows on both screens. */
-.model-details-button {
-  padding: 3px 6px;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 12px;
-  color: var(--text-dim);
-  cursor: pointer;
-}
-
-.model-details-button:hover {
-  color: var(--text);
-}
-
-.model-details-button:focus-visible,
-.model-details .act:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.dialog.model-details-dialog {
-  width: min(520px, 92vw);
-  padding: 20px 22px;
-}
-
-.model-details-title {
-  position: sticky;
-  top: -20px;
-  z-index: 2;
-  margin: -20px -22px 0;
-  padding: 20px 22px 12px;
-  background: var(--bg-raised);
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.model-details-title > div {
-  flex: 1;
-  min-width: 0;
-}
-
-.model-details-title h2 {
-  margin: 0 0 4px;
-  overflow-wrap: anywhere;
-}
-
-.model-details-title span,
-.model-details .model-details-note {
-  font-size: 12px;
-  color: var(--text-faint);
-}
-
-.model-details .phone-head {
-  margin: 20px 0 8px;
-  font-size: 12px;
-  color: var(--text-dim);
-}
-
-.model-details .phone-group {
-  margin: 0;
-}
-
-.model-details .phone-cell {
-  padding: 10px 12px;
-  min-height: 0;
-  font-size: 13px;
-}
-
-.model-details .phone-cell-value {
-  max-width: 65%;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  text-align: end;
-  font-size: inherit;
-}
-
-.model-details .model-details-description {
-  margin: 16px 0;
-  font-size: 13px;
-}
-
-.model-details .model-details-note {
-  margin: 8px 0 0;
-  overflow-wrap: anywhere;
-}
-
-.model-details .act {
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  color: var(--text-dim);
-  cursor: pointer;
-  text-decoration: underline;
-}
-
-html.phone .model-details {
-  padding: 16px;
-}
-
-html.phone .model-details-title {
-  top: -16px;
-  margin: -16px -16px 0;
-  padding: 16px;
-  background: var(--sheet);
-}
-
-html.phone .model-details-title h2 {
-  font-size: 17px;
-  font-weight: 600;
-  line-height: 1.3;
-}
-
-html.phone .model-details-title button {
-  min-height: 44px;
-  padding: 0 8px;
-  color: var(--accent);
-  background: none;
-  border: 0;
-  font-size: 17px;
-}
-
-html.phone .model-details-sheet {
-  padding-inline: 0;
-}
-
-html.phone .model-details-inline {
-  border-block: 0.5px solid var(--separator);
-}
-
-html.phone .model-details-inline .model-details-title {
-  position: static;
-  margin: 0;
-  padding: 0;
-  background: none;
-}
-
-.model-details-toggle:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-
-.model-details .phone-cell-label {
-  white-space: normal;
-}
-
 .provider-quotas .phone-cell-label {
   white-space: normal;
 }
@@ -12563,11 +12414,6 @@ html.phone .model-details-inline .model-details-title {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-}
-
-html.phone .model-details .phone-cell {
-  min-height: 44px;
-  font-size: 15px;
 }
 
 .status-details:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius); }
@@ -17779,3 +17625,12 @@ html.phone .phone-cell-value .employee-assignment { display: flex; justify-conte
 .task-checklist-panel { overflow-y: auto; }
 .task-checklist-panel > * { flex-shrink: 0; }
 .task-checklist-panel .task-checklist-body { flex: none; overflow: visible; }
+
+.talk-status:has(.cache-status) {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.talk-status .cache-status.warm { color: var(--accent); }
+.talk-status .cache-status.soon { color: var(--warning-text); }
+.talk-status .cache-status .act { text-decoration: underline; }
