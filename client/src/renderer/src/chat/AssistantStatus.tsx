@@ -87,17 +87,31 @@ function Summary({ group, now }: { readonly group: Group; readonly now: number }
   })}</>
 }
 
-// The desktop bar holds every enabled assistant, so each is its icon and two small bars (usually 5h over week); numbers show only near a limit, the rest is in the title and details.
-function chipOf({ group, now }: { readonly group: Group; readonly now: number }): { readonly body: React.JSX.Element | null; readonly title: string; readonly quiet: boolean; readonly alert: boolean } {
+// The desktop bar holds every enabled assistant, so each is its icon inside rings, as Apple's battery widget and activity rings: outer the first window (usually 5h), inner the second (usually week). The last window, the week people count by, is also an exact number, or the balance left where only credits are reported; the rest is in the title and details.
+function chipOf({ group, now }: { readonly group: Group; readonly now: number }): { readonly parts: readonly (number | undefined)[]; readonly count: { readonly text: string; readonly tone: string } | undefined; readonly title: string; readonly quiet: boolean; readonly alert: boolean } {
   const state = stateLine(group)
   const quotas = group.usage?.quotas ?? []
   const lines = quotas.map((quota) => `${quota.name}: ${quotaValue(quota)}${quota.resetsAt === undefined ? '' : `, resets in ${until(quota.resetsAt, now)}`}`)
   const title = [state, ...(state === undefined || state === 'Last measured' ? lines : [])].filter((line) => line !== undefined).join('\n')
-  if (state !== undefined && state !== 'Last measured') return { title, body: null, quiet: true, alert: state !== 'Limits unavailable' && state !== 'Checking...' }
-  const shown = quotas.slice(0, 2)
-  if (shown.length === 0) return { title, body: null, quiet: true, alert: false }
-  const top = Math.max(...shown.map((quota) => quotaPart(quota) ?? 0))
-  return { title, quiet: state !== undefined, alert: false, body: <><span className="assistant-bars">{shown.map((quota) => { const part = quotaPart(quota); return part === undefined ? <span className="assistant-bar-dot" key={quota.id} /> : <Meter part={part} key={quota.id} /> })}</span>{top >= 0.7 ? <span className="assistant-quota">{`${String(Math.round(top * 100))}%`}</span> : null}</> }
+  if (state !== undefined && state !== 'Last measured') return { title, parts: [], count: undefined, quiet: true, alert: state !== 'Limits unavailable' && state !== 'Checking...' }
+  const parts = quotas.slice(0, 2).map(quotaPart)
+  const last = quotas.slice(0, 2).at(-1)
+  const lastPart = last === undefined ? undefined : quotaPart(last)
+  const count = lastPart !== undefined ? { text: `${String(Math.round(lastPart * 100))}%`, tone: ringTone(lastPart) } : last?.remaining === undefined ? undefined : { text: `${last.remaining.toLocaleString()} left`, tone: last.remaining <= 0 ? 'high' : 'low' }
+  return { title, parts, count, quiet: state !== undefined || parts.length === 0, alert: false }
+}
+
+const ringTone = (part: number): string => part >= 0.9 ? 'high' : part >= 0.7 ? 'mid' : 'low'
+
+function Rings({ parts, children }: { readonly parts: readonly (number | undefined)[]; readonly children: React.ReactNode }): React.JSX.Element {
+  return <span className="assistant-rings">
+    <svg className="assistant-ring-art" viewBox="0 0 24 24" aria-hidden="true">{parts.map((part, index) => {
+      const radius = index === 0 ? 10.75 : 8
+      const length = 2 * Math.PI * radius
+      return <g key={index}><circle className="assistant-ring-track" cx="12" cy="12" r={radius} />{part === undefined ? null : <circle className={`assistant-ring ${ringTone(part)}`} cx="12" cy="12" r={radius} strokeDasharray={`${String(Math.min(1, part) * length)} ${String(length)}`} />}</g>
+    })}</svg>
+    {children}
+  </span>
 }
 
 function Details({ chat, snapshots, providers, phone, now, onClose }: { readonly chat: AssistantStatusChat; readonly snapshots: readonly Snapshot[]; readonly providers: readonly SessionProvider[]; readonly phone: boolean; readonly now: number; readonly onClose: () => void }): React.JSX.Element {
@@ -179,7 +193,7 @@ function AssistantStatusView({ chat, phone = false, onManagerSettings }: { reado
         const label = `${info.name}${group.name === '' ? '' : ` · ${group.name}`}${chip.title === '' ? '' : `\n${chip.title}`}`
         // Icons are the identity here; a word is added only where two chips would look the same.
         const tag = groups.length > 1 ? group.name : icons.filter((icon) => icon === info.icon).length > 1 ? info.shortName : ''
-        return <button type="button" className={`assistant-chip${chip.quiet && !chip.alert ? ' assistant-faded' : ''}`} key={`${provider}:${group.name}`} title={label} aria-label={label} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}><span className={`assistant-icon${chip.alert ? ' alert' : ''}`}><Icon name={info.icon} size={14} /></span>{tag === '' ? null : <span className="assistant-name">{tag}</span>}{chip.body}</button>
+        return <button type="button" className={`assistant-chip${chip.quiet && !chip.alert ? ' assistant-faded' : ''}`} key={`${provider}:${group.name}`} title={label} aria-label={label} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}><span className={`assistant-icon${chip.alert ? ' alert' : ''}`}><Rings parts={chip.parts}><Icon name={info.icon} size={chip.parts.length > 1 ? 9 : 12} /></Rings></span>{tag === '' ? null : <span className="assistant-name">{tag}</span>}{chip.count === undefined ? null : <span className={`assistant-quota ${chip.count.tone}`}>{chip.count.text}</span>}</button>
       })
     })}</div>{onManagerSettings === undefined ? null : <ManagerStatus settings={chat.settings} onSettings={onManagerSettings} onOpen={chat.goTo} />}<TimeToday onOpen={chat.change === undefined ? undefined : () => chat.change?.({ chatPlace: 'activity' })} /><button type="button" className="assistant-open" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>Assistants<span className="assistant-count">{providers.length}</span><Icon name="chevron" size={10} /></button></div>}
     {open ? <Details chat={chat} providers={providers} snapshots={snapshots} phone={phone} now={now} onClose={close} /> : null}
