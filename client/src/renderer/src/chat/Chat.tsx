@@ -18,6 +18,7 @@ import { MOD, ShortcutsDialog } from '../ui/Shortcuts'
 import { Board, keptTask, NewTask, TopBar } from './Board'
 import { movedOrder, ordered } from '../../../shared/order'
 import { CutOffDialog } from './CutOff'
+import { GoalSafeguard } from './GoalSafeguard'
 import { DeleteChats } from './DeleteChats'
 import { AppNav, PlacePage, useWidth } from './PlacePages'
 import { NAMES_FOLD, keptPlace, namesShown, placeName, togglesNames } from './places'
@@ -976,8 +977,8 @@ export function Chat(): React.JSX.Element {
                 onStopShell={chat.stopShell}
                 onTypeShell={chat.typeShell}
                 onBackground={chat.toBackground}
-                onContinue={proceed}
-                onRetry={chat.retry}
+                onContinue={chat.session?.goalPause === undefined ? proceed : undefined}
+                onRetry={chat.session?.goalPause === undefined ? chat.retry : undefined}
                 vpnStartAll={chat.session?.vpnHeld === true && chat.vpnHeld > 1 ? { count: chat.vpnHeld, go: chat.startVpnHeld } : undefined}
                 checkingIp={chat.checkingIp}
                 retrying={chat.retrying}
@@ -1009,6 +1010,7 @@ export function Chat(): React.JSX.Element {
               }}
             />
           )}
+          {chat.session === undefined || making ? null : <GoalSafeguard key={`${chat.session.id}:${String(chat.session.goalSignInUntil ?? '')}`} task={chat.session} />}
           <Composer chat={chat} onContinue={followUp} onChecklist={ON_PHONE ? undefined : () => showChecklist(!checklistShown)} checklistShown={checklistShown} />
           {ON_PHONE ? null : <TalkStatus chat={chat} {...(SOLO === undefined ? { onClear: () => setClearing(true) } : {})} />}
           </div>

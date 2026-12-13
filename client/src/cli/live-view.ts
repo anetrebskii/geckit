@@ -9,7 +9,7 @@ export const SIGNIN_TTL = TAB_HANDOFF_TTL
 export interface LiveServer { readonly id: string; readonly name: string }
 interface Link { readonly name: string; readonly expires: number; used: boolean }
 export type TabHandoffTarget = Pick<Link, 'name'> & { readonly tab: number; readonly conversation: string }
-type TabHandoffLink = ReturnType<typeof signInLink>
+export type TabHandoffLink = ReturnType<typeof signInLink> & { readonly paused?: boolean }
 
 let server: () => LiveServer | undefined = () => undefined
 let handoff: ((target: TabHandoffTarget) => Promise<TabHandoffLink>) | undefined

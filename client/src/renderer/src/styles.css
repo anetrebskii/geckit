@@ -4076,6 +4076,14 @@ html:not(.phone):not(.remote-workspace-page) .history-loading {
   animation: rise var(--settle) var(--ease) both;
 }
 
+.goal-safeguard {
+  flex: none;
+  margin: 0 12px 6px;
+  max-height: 32vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
 .card.answered {
   display: flex;
   gap: 8px;

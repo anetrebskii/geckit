@@ -125,6 +125,9 @@ export function application(runtime: CoreRuntime) {
     const found = await sessions.search(roots, asked)
     return [...sessions.queuedHolding(roots, asked).filter((hit) => !found.some((one) => one.id === hit.id)), ...found].filter((one) => assistantsIn(getSettings()).includes(providerOf(one.id)))
   }
+  const typed = (message: SessionMessage, source: 'desktop' | 'phone', device?: TimeDevice): Promise<SessionMessage> => followUp({
+    ...message, timeSource: { source, via: 'geckit', by: 'you', device: source === 'desktop' ? timeDesktop(process.platform) : device, chars: message.text.length },
+  }, exportDeps())
   const exportDeps = () => ({ directory: join(dataDirectory(), 'conversation-exports'), settings: getSettings, snapshot: (id: string) => sessions.snapshot(id), send: (message: SessionMessage) => sessions.send(message), upload: (root: string, path: string) => hostUpload(routes, root, path), cli: cliPath() })
   const transfer = (request: ConversationContinuation, copy = false) => {
     const deps = exportDeps()
@@ -348,13 +351,14 @@ export function application(runtime: CoreRuntime) {
     'chat:steer': (...args: Parameters<Sessions['steer']>) => sessions.steer(...args),
     'chat:retry': (...args: Parameters<Sessions['retry']>) => sessions.retry(...args),
     'chat:retryVpn': () => sessions.retryVpn(),
-    'chat:send': async (message: SessionMessage, source: 'desktop' | 'phone' = 'desktop', device?: TimeDevice) => sessions.send(await followUp({
-      ...message, timeSource: { source, via: 'geckit', by: 'you', device: source === 'desktop' ? timeDesktop(process.platform) : device, chars: message.text.length },
-    }, exportDeps())),
+    'chat:send': async (message: SessionMessage, source: 'desktop' | 'phone' = 'desktop', device?: TimeDevice) => sessions.send(await typed(message, source, device)),
     'chat:answer': (...args: Parameters<Sessions['answer']>) => sessions.answer(...args),
     'chat:answerRequest': (...args: Parameters<Sessions['answerRequest']>) => sessions.answerRequest(...args),
     'chat:startAll': (...args: Parameters<Sessions['startAll']>) => sessions.startAll(...args),
     'chat:answerTeamRequest': (...args: Parameters<Sessions['answerTeamRequest']>) => sessions.answerTeamRequest(...args),
+    'chat:resumeGoalSafeguard': async (id: string, message?: SessionMessage, source: 'desktop' | 'phone' = 'desktop', device?: TimeDevice) =>
+      sessions.resumeGoalSafeguard(id, message === undefined ? undefined : await typed(message, source, device)),
+    'chat:goalSignInLink': (id: string) => sessions.goalSignInLink(id),
     'chat:stop': (...args: Parameters<Sessions['stop']>) => sessions.stop(...args),
     'chat:unqueue': (...args: Parameters<Sessions['unqueue']>) => sessions.unqueue(...args),
     'chat:injectQueued': (id: string, queued: string) => sessions.injectQueued(id, queued),

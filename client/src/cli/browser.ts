@@ -1,3 +1,4 @@
+import type { TabHandoffLink } from './live-view'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { execFileSync, spawn } from 'node:child_process'
@@ -430,7 +431,7 @@ export async function askTest(name: string, request: TestBrowserRequest, folder:
 }
 
 /** Leaves a request the GeckIt service answers, outside any sandbox: making an account profile, or a sign-in link. */
-async function askService(kind: 'account' | 'signin' | 'device', request: object, folder: string = browserFolder()): Promise<Reply & { readonly link?: string; readonly expires?: number }> {
+async function askService(kind: 'account' | 'signin' | 'device', request: object, folder: string = browserFolder()): Promise<Reply & Partial<TabHandoffLink>> {
   if (!existsSync(wrapperPath())) return { ok: false, error: 'Chrome through GeckIt is off. Turn it on in GeckIt Settings > Web Browser.' }
   const file = join(folder, `${randomUUID()}.${kind}`)
   try {
@@ -441,7 +442,7 @@ async function askService(kind: 'account' | 'signin' | 'device', request: object
   for (let waited = 0; waited < 20_000; waited += 100) {
     await new Promise((done) => setTimeout(done, 100))
     try {
-      const told = JSON.parse(readFileSync(`${file}.told`, 'utf8')) as Reply & { readonly link?: string; readonly expires?: number }
+      const told = JSON.parse(readFileSync(`${file}.told`, 'utf8')) as Reply & Partial<TabHandoffLink>
       rmSync(`${file}.told`, { force: true })
       return told
     } catch { continue }
@@ -482,7 +483,7 @@ async function signInCommand(rest: readonly string[]): Promise<{ readonly ok: bo
     const told = await askService('signin', { name, tab, conversation })
     if (!told.ok || told.link === undefined) return { ok: false, said: told.error ?? 'No link was made.' }
     return { ok: true, said: `${told.link}
-Give this link only to the person in a private conversation. It opens the existing tab once within 15 minutes. Ask them to press Done. GeckIt resumes this conversation when Done returns the tab. End the turn without a timer or polling.` }
+Give this link only to the person in a private conversation. It opens the existing tab once within 15 minutes. Ask them to press Done. ${told.paused === true ? 'GeckIt paused this goal. The person can resume it after returning the tab.' : 'GeckIt resumes this conversation when Done returns the tab.'} End the turn without a timer or polling.` }
   }
   if (rest.length !== 1) return { ok: false, said: 'Use geckit browser signin <profile> [--tab <id>].' }
   if (!testBrowsersState().profiles.some((one) => one.name === name)) return { ok: false, said: `There is no ${TEST_PREFIX}${name}. Make it first with geckit browser profiles create ${name}.` }

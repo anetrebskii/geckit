@@ -337,6 +337,8 @@ return {
     /** Answers a change to the team asked for with `geckit employees`. */
     answerTeamRequest: (request: string, choice: TeamChoice): Promise<void> => rendererTransport.invoke('chat:answerTeamRequest', request, choice),
     stop: (id: string): void => rendererTransport.send('chat:stop', id),
+    resumeGoalSafeguard: (id: string, message?: SessionMessage): Promise<void> => rendererTransport.invoke('chat:resumeGoalSafeguard', id, message),
+    goalSignInLink: (id: string): Promise<string | undefined> => rendererTransport.invoke('chat:goalSignInLink', id),
     /** Takes a message out of the queue before it goes, and gives it back. */
     unqueue: (id: string, queued: string): Promise<SessionMessage | undefined> => rendererTransport.invoke('chat:unqueue', id, queued),
     injectQueued: (id: string, queued: string): Promise<void> => rendererTransport.invoke('chat:injectQueued', id, queued),

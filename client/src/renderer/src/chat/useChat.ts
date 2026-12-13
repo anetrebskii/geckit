@@ -904,8 +904,8 @@ export function useChat(): Chat {
         pendingSendsRef.current.set(key, submission)
         setPendingSends((all) => new Map(all).set(key, submission))
       }
-      void window.geckit.chat
-        .send({
+      const paused = into.kind === 'session' && sessionsRef.current.find((one) => one.id === into.id)?.goalPause !== undefined
+      const message: SessionMessage = {
           ...(submission === undefined ? {} : { submission }),
           ...(into.kind === 'session' ? { session: into.id } : {}),
           root: where,
@@ -916,7 +916,9 @@ export function useChat(): Chat {
           ...(carried.length === 0 ? {} : { images: carried }),
           ...(now.model === '' ? {} : { model: now.model }),
           ...(again === undefined ? {} : { again }),
-        })
+        }
+      // A message typed into a paused goal is the person's deliberate Resume; automatic sends stay held.
+      void (paused ? window.geckit.chat.resumeGoalSafeguard(into.id, message).then(() => into.id) : window.geckit.chat.send(message))
         .then(
           (id) => {
             if (shownRef.current.kind === 'session' && shownRef.current.id === id) {

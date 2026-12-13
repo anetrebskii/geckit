@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 
-import { assistantsIn, providerOf, SESSION_MODES } from '../../../shared/api'
+import { assistantsIn, GOAL_WORK_MINUTES, providerOf, SESSION_MODES } from '../../../shared/api'
 import type { Folders as FolderList, HiddenFolder, ProjectProfile, SessionMode, SessionProvider, Theme } from '../../../shared/api'
 import { projectColor } from '../../../shared/project-color'
 import { independentProviderInfo, llmProviderInfo } from '../../../shared/providers'
@@ -72,7 +72,7 @@ export function PhoneSettings({ chat }: { readonly chat: Chat }): React.JSX.Elem
 }
 
 function Root({ chat, go }: Pick<Parameters<typeof PhoneSettings>[0], 'chat'> & { readonly go: (where: Where) => void }): React.JSX.Element {
-  const [picking, setPicking] = useState<'theme' | 'mode' | 'limit' | 'language' | 'ear' | undefined>()
+  const [picking, setPicking] = useState<'theme' | 'mode' | 'limit' | 'goal-time' | 'language' | 'ear' | undefined>()
   const [heardBy, setHeardBy] = useState<Ear>(ear)
   const [switching, setSwitching] = useState(false)
   const [paired, setPaired] = useState(() => macs()?.list())
@@ -182,6 +182,12 @@ function Root({ chat, go }: Pick<Parameters<typeof PhoneSettings>[0], 'chat'> & 
         What a task started from the phone or the host runs in, until changed in it. Past the limit, a message waits in its conversation, and the highest card in In progress goes first when one working stops.
       </div>
 
+      <div className="phone-head">Goals</div>
+      <div className="phone-group">
+        <Cell label="Active time per goal task" value={settings.goalWorkMinutes === 0 ? 'No limit' : `${String(settings.goalWorkMinutes ?? 30)} minutes`} onPress={() => setPicking('goal-time')} />
+      </div>
+      <div className="phone-note">Each task has its own allowance. Time waiting for you does not count.</div>
+
       <div className="phone-head">Messages</div>
       <div className="phone-group">
         <Cell label="Phrases" value={String(settings.phrases.filter((one) => one.trim() !== '').length)} onPress={() => go({ page: 'phrases' })} />
@@ -229,6 +235,15 @@ function Root({ chat, go }: Pick<Parameters<typeof PhoneSettings>[0], 'chat'> & 
           chosen={String(settings.workingAtOnce)}
           choices={[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((count) => ({ value: String(count), label: count === 0 ? 'No limit' : String(count) }))}
           onPick={(value) => chat.change({ workingAtOnce: Number(value) })}
+          onClose={() => setPicking(undefined)}
+        />
+      ) : picking === 'goal-time' ? (
+        <Menu
+          anchor={new DOMRect()}
+          title="Active time per goal task"
+          chosen={String(settings.goalWorkMinutes ?? 30)}
+          choices={GOAL_WORK_MINUTES.map((minutes) => ({ value: String(minutes), label: minutes === 0 ? 'No limit' : `${String(minutes)} minutes` }))}
+          onPick={(value) => chat.change({ goalWorkMinutes: Number(value) })}
           onClose={() => setPicking(undefined)}
         />
       ) : picking === 'language' ? (

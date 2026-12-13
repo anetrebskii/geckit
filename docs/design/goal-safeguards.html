@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GeckIt - Goal safeguards</title>
+<!-- The app's own stylesheet and class names; only the prototype frame is written below. The UX is docs/ux/goal-safeguards.md, the design specs/043-goal-safeguards/design.md. -->
+<link rel="stylesheet" href="../../client/src/renderer/src/styles.css">
+<style>
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg-sunken); color: var(--text); font-size: 13px; }
+  .proto { max-width: 1100px; margin: 0 auto; padding: 24px 24px 80px; display: flex; flex-direction: column; gap: 20px; }
+  .proto-top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .proto-top h1 { margin: 0; font-size: 17px; }
+  .proto-top p { margin: 0; color: var(--text-faint); }
+  .proto-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .proto-controls .label { color: var(--text-faint); margin-right: 4px; }
+  .proto-controls button { padding: 4px 10px; color: var(--text); background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--radius); }
+  .proto-controls button[aria-pressed='true'] { color: var(--accent-text); background: var(--accent); border-color: var(--accent); }
+  .proto .hint { margin: 0; color: var(--text-faint); font-size: 12px; }
+  .win { display: flex; height: 600px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; box-shadow: var(--shadow); }
+  .win .side { flex: none; width: 260px; border-right: 1px solid var(--border); overflow: auto; padding: 8px; }
+  .win .side .row { display: flex; gap: 8px; padding: 6px 8px; border-radius: 6px; }
+  .win .side .row.on { background: var(--bg-active); }
+  .win .side .lines { display: flex; flex-direction: column; min-width: 0; }
+  .win .side .title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .win .side .stands { display: flex; gap: 6px; color: var(--text-faint); font-size: 12px; }
+  .win .side .stands.paused span:last-child { color: var(--warning-text); }
+  .win .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .win .transcript { padding: 16px 24px 8px; display: flex; flex-direction: column; gap: 12px; }
+  .win .mine { align-self: flex-end; max-width: 80%; }
+  .win .note-line { color: var(--text-faint); font-size: 12px; }
+  .win textarea { width: 100%; box-sizing: border-box; resize: none; font: inherit; color: var(--text); background: transparent; border: none; outline: none; padding: 9px 12px; }
+  .win .composer-bar { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  .win .composer-bar .spacer { flex: 1; }
+  .settings-card { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+  .settings-card select { font: inherit; }
+  .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); padding: 8px 14px; color: var(--tooltip-text); background: var(--tooltip-bg); border-radius: 8px; }
+  html:not(.phone) .photo-pick { display: none; }
+  html.phone .proto { max-width: 390px; padding: 12px; }
+  html.phone .win { height: 844px; }
+  html.phone .win .side { display: none; }
+  html.phone .win .transcript { padding: 12px; }
+</style>
+</head>
+<body>
+<div class="proto">
+  <div class="proto-top">
+    <h1>Goal safeguards</h1>
+    <p>One task's conversation. Pick a state, then use the notice and the composer as a person would.</p>
+  </div>
+
+  <div class="proto-controls" role="group" aria-label="State">
+    <span class="label">State</span>
+    <button type="button" data-scene="working">Working</button>
+    <button type="button" data-scene="warning">Goal may be stuck</button>
+    <button type="button" data-scene="checks">Paused: five checks</button>
+    <button type="button" data-scene="time">Paused: time limit</button>
+    <button type="button" data-scene="signin">Paused: sign-in</button>
+    <button type="button" data-scene="expired">Sign-in link expired</button>
+    <button type="button" data-scene="returned">Browser tab returned</button>
+    <button type="button" data-scene="stopping">Paused, turn still stopping</button>
+  </div>
+  <div class="proto-controls">
+    <span class="label">View</span>
+    <button type="button" id="theme">Dark</button>
+    <button type="button" id="width">Phone 390</button>
+    <button type="button" id="finish" hidden>Turn stops now</button>
+  </div>
+  <p class="hint" id="explain"></p>
+
+  <div class="win">
+    <div class="side" role="listbox" aria-label="Tasks">
+      <div class="row"><span class="lines"><span class="title">Fix the export dialog</span><span class="stands"><span>geckit</span><span>Done</span></span></span></div>
+      <div class="row on" role="option" aria-selected="true"><span class="lines"><span class="title">OpenAI vendor: get risk accepted</span><span class="stands" id="row-stands"><span>comp-ai</span><span id="row-state">Working</span></span></span></div>
+      <div class="row"><span class="lines"><span class="title">Weekly SEO mentions</span><span class="stands"><span>metrgo</span><span>Working</span></span></span></div>
+    </div>
+    <div class="main">
+      <div class="transcript" id="transcript"></div>
+
+      <section class="card goal-safeguard" id="notice" aria-live="polite" hidden>
+        <div class="card-title" id="notice-title"></div>
+        <div id="notice-reason"></div>
+        <div id="notice-help" hidden>Resume the goal, or send a message to change direction. Automatic and queued work waits until then.</div>
+        <div id="notice-expired" hidden>The sign-in link expired. Resume to request a new link.</div>
+        <div class="card-actions" id="notice-actions">
+          <button type="button" class="quiet" id="open-signin">Open sign-in</button>
+          <button type="button" class="quiet" id="resume">Resume goal</button>
+        </div>
+      </section>
+
+      <div class="composer">
+        <p class="composer-trouble" role="alert" id="trouble" hidden></p>
+        <div class="queued" id="queued" hidden>
+          <div class="queued-head" id="queued-head"></div>
+          <div class="queued-list" id="queued-list"></div>
+        </div>
+        <div class="composer-inner">
+          <button type="button" class="photo-pick" aria-label="Add a photo"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><rect x="2" y="4" width="14" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="9.5" r="2.6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+          <textarea id="draft" rows="2" aria-label="Message"></textarea>
+          <div class="composer-bar">
+            <span class="composer-hint" id="composer-hint">Claude keeps working until this holds</span>
+            <div class="spacer"></div>
+            <button type="button" class="send" id="send" aria-label="Send"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 12V2M2.5 6.5 7 2l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="settings-card">
+    <label for="minutes"><strong>Active time per goal task</strong></label>
+    <select id="minutes"><option value="0">No limit</option><option value="15">15 minutes</option><option value="30" selected>30 minutes</option><option value="60">60 minutes</option><option value="120">120 minutes</option></select>
+    <span class="hint">Settings › General on desktop, Settings › Goals on phone. Each task has its own allowance. Time waiting for you or for a restart does not count.</span>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id)
+const CHECK = 'The page still asks for a Comp AI sign-in.'
+const SCENES = {
+  working: { explain: 'An ordinary goal task. The composer queues while the turn runs.' },
+  warning: { warning: `Three checks could not verify this result. ${CHECK}`, explain: 'A warning only: nothing stops, nothing is held. A notice is sent once.' },
+  checks: { pause: `Five checks could not verify this result. ${CHECK}`, explain: 'Paused. Retry, Continue, the queue, schedules, Manager and CLI sends all wait. Resume goal, or type a message.' },
+  time: { pause: 'This task reached its 30-minute active goal limit.', explain: 'Paused at the active-time limit set below. Resume starts a fresh allowance.' },
+  signin: { pause: 'Sign in on browser tab 12 in geckit:work. Press Done when finished.', signIn: 'live', explain: 'Paused at a browser sign-in handoff. The link lives in memory only.' },
+  expired: { pause: 'Sign in on browser tab 12 in geckit:work. Press Done when finished.', signIn: 'expired', explain: 'The short-lived link expired. Resume has the assistant ask for a new one.' },
+  returned: { pause: 'Browser tab returned. Resume the goal to continue.', queued: ['GeckIt: Browser tab returned: tab 12 in geckit:work.'], explain: 'The tab came back. Its message waits in the queue; Resume sends it in place of "continue". A typed message goes first and the returned message stays queued.' },
+  stopping: { pause: `Five checks could not verify this result. ${CHECK}`, stopping: true, explain: 'The pause interrupted the turn, which has not ended yet. Resume is disabled; a typed message is refused and stays in the field. Press "Turn stops now".' },
+}
+
+let s
+function scene(name) {
+  const one = SCENES[name]
+  s = {
+    name,
+    working: name === 'working' || name === 'warning' || one.stopping === true,
+    warning: one.warning, pause: one.pause, signIn: one.signIn,
+    queued: [...(one.queued ?? (name === 'working' ? [] : ['Also update the vendor notes']))],
+    said: [
+      { kind: 'mine', text: 'Mitigate the OpenAI vendor findings and get the risk accepted.' },
+      { kind: 'note', text: 'Goal set: the vendor shows Risk accepted in Comp AI' },
+      { kind: 'theirs', text: 'Comp AI shows the sign-in page again. I will check the vendor once more.' },
+    ],
+    trouble: '',
+  }
+  document.querySelectorAll('[data-scene]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.scene === name)))
+  $('explain').textContent = one.explain
+  draw()
+}
+
+function draw() {
+  const paused = s.pause !== undefined
+  const stopping = paused && s.working
+  $('transcript').replaceChildren(...s.said.map((one) => {
+    const node = document.createElement('div')
+    node.className = one.kind === 'note' ? 'note-line' : one.kind
+    node.textContent = one.text
+    return node
+  }))
+  $('row-state').textContent = paused ? 'Goal paused' : s.warning !== undefined ? 'Goal may be stuck' : s.working ? 'Working' : 'Ready'
+  $('row-stands').classList.toggle('paused', paused || s.warning !== undefined)
+
+  const reason = s.pause ?? s.warning
+  $('notice').hidden = reason === undefined
+  $('notice-title').textContent = paused ? 'Goal paused' : 'Goal may be stuck'
+  $('notice-reason').textContent = reason ?? ''
+  $('notice-help').hidden = !paused || s.signIn === 'expired'
+  $('notice-expired').hidden = s.signIn !== 'expired'
+  $('notice-actions').hidden = !paused
+  $('open-signin').hidden = s.signIn !== 'live'
+  $('resume').disabled = stopping
+
+  $('trouble').hidden = s.trouble === ''
+  $('trouble').textContent = s.trouble
+  $('queued').hidden = s.queued.length === 0
+  $('queued-head').textContent = `${s.queued.length === 1 ? '1 queued' : `${s.queued.length} queued`}${paused ? ', waiting until the goal is resumed' : ', each sent once Claude answers the one before'}`
+  $('queued-list').replaceChildren(...s.queued.map((text) => {
+    const row = document.createElement('div')
+    row.className = 'queued-one'
+    const words = document.createElement('span')
+    words.className = 'queued-text'
+    words.textContent = text
+    row.append(words)
+    return row
+  }))
+  const phone = document.documentElement.classList.contains('phone')
+  const busy = s.working && !paused
+  $('draft').placeholder = phone ? busy ? 'Queue a message, or ! and a command' : 'Message, or ! and a command'
+    : busy ? 'Send more: it waits until Claude finishes. ! runs a command now' : 'Ask Claude. @ picks a file, ! runs a command'
+  $('composer-hint').hidden = paused
+  $('finish').hidden = !stopping
+}
+
+function resume(text) {
+  const returned = text === undefined && s.name === 'returned' ? s.queued.shift() : undefined
+  s.said.push({ kind: 'mine', text: text ?? returned ?? 'continue' })
+  s.pause = undefined
+  s.warning = undefined
+  s.signIn = undefined
+  s.working = true
+  s.trouble = ''
+}
+
+$('resume').onclick = () => { resume(); draw(); $('draft').focus() }
+$('open-signin').onclick = () => toast('Opens the sign-in link in the browser tab.')
+$('finish').onclick = () => { s.working = false; draw() }
+$('send').onclick = send
+$('draft').onkeydown = (event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send() } }
+
+function send() {
+  const text = $('draft').value.trim()
+  if (text === '') return
+  if (s.pause !== undefined && s.working) {
+    s.trouble = 'The paused turn is still stopping. Nothing was sent. Try again in a moment.'
+    draw()
+    return
+  }
+  $('draft').value = ''
+  if (s.pause !== undefined) resume(text)
+  else if (s.working) s.queued.push(text)
+  else { s.said.push({ kind: 'mine', text }); s.working = true }
+  s.trouble = ''
+  draw()
+}
+
+function toast(text) {
+  const node = document.createElement('div')
+  node.className = 'toast'
+  node.textContent = text
+  document.body.append(node)
+  setTimeout(() => node.remove(), 1800)
+}
+
+$('theme').onclick = () => {
+  const dark = document.documentElement.dataset.theme !== 'dark'
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+  $('theme').textContent = dark ? 'Light' : 'Dark'
+}
+$('width').onclick = () => {
+  const phone = document.documentElement.classList.toggle('phone')
+  $('width').textContent = phone ? 'Desktop' : 'Phone 390'
+  draw()
+}
+document.querySelectorAll('[data-scene]').forEach((button) => { button.onclick = () => scene(button.dataset.scene) })
+scene('checks')
+</script>
+</body>
+</html>

@@ -524,6 +524,8 @@ export function installGeckit(first: Link | undefined, boot: Boot, mac: string):
       rename: (id, title) => send('chat.rename', id, title),
       setChecklist: (id, checklist, typing) => send('chat.setChecklist', id, checklist, typing),
       skipCompact: nothing,
+      resumeGoalSafeguard: (id, message) => call('chat.resumeGoalSafeguard', id, message),
+      goalSignInLink: (id) => call('chat.goalSignInLink', id),
       mark: (id, status) => send('chat.mark', id, status),
       hide: (id) => send('chat.hide', id),
       keep: (id, stays) => send('chat.keep', id, stays),

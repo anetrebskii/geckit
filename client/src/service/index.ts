@@ -112,9 +112,11 @@ async function main(): Promise<void> {
       } catch (error) { log.error('Could not resume after a completed link', error) }
     }
     setLiveServer(() => access.server())
-    setTabHandoff((target) => {
+    setTabHandoff(async (target) => {
       const origin = targetRuntime.sessions.requestOrigin(target.conversation)
-      return handoffs.issue(target, () => linkCompleted(origin, `GeckIt: Browser tab returned: tab ${target.tab} in geckit:${target.name}. Check the current page and continue the task that requested the handoff.`))
+      const link = await handoffs.issue(target, () => linkCompleted(origin, `GeckIt: Browser tab returned: tab ${target.tab} in geckit:${target.name}. Check the current page and continue the task that requested the handoff.`))
+      const paused = targetRuntime.sessions.goalBrowserSignIn(origin, target.name, target.tab, link)
+      return { ...link, paused }
     })
     computers = remoteComputers(directory, security)
     const paired = computers

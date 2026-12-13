@@ -583,8 +583,8 @@ export const Transcript = memo(function Transcript({
   readonly onTypeShell: (item: string, text: string) => void
   readonly onBackground: (item: string) => void
   /** Sends "continue", offered under a Stop that is the last thing said. */
-  readonly onContinue: () => void
-  readonly onRetry: () => void
+  readonly onContinue: (() => void) | undefined
+  readonly onRetry: (() => void) | undefined
   /** Start all, beside Try again, when the VPN IP check paused this conversation and others. */
   readonly vpnStartAll?: { readonly count: number; readonly go: () => void } | undefined
   readonly checkingIp?: boolean
@@ -1053,7 +1053,7 @@ export const Transcript = memo(function Transcript({
           )
         })}
 
-        {!readOnly && !manager && retryable ? (
+        {!readOnly && !manager && onRetry !== undefined && retryable ? (
           <div className="turn retry-actions">
             <button type="button" className="quiet retry" disabled={retrying} onClick={onRetry}>Try again</button>
             {vpnStartAll === undefined ? null : <button type="button" className="quiet retry" disabled={retrying} onClick={vpnStartAll.go}>Start all {vpnStartAll.count} paused</button>}
@@ -1064,7 +1064,7 @@ export const Transcript = memo(function Transcript({
           <div className="turn"><div className="did" role="status">Checking public IP...</div></div>
         ) : null}
 
-        {!readOnly && !manager && stopped ? (
+        {!readOnly && !manager && onContinue !== undefined && stopped ? (
           <div className="turn">
             <button type="button" className="quiet" onClick={onContinue}>
               Continue

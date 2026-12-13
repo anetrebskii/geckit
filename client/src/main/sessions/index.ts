@@ -1,3 +1,5 @@
+import { observedGoalChecks } from './goal-safeguard'
+import type { GoalSafeguard } from './goal-safeguard'
 import type { TimeMessageInput } from '../../shared/time'
 import type { ManagerRequestSource } from '../../shared/manager'
 import { assertProviderAvailable, prepareProvider, providerPreparing } from '../provider-changes'
@@ -121,6 +123,7 @@ import {
  */
 
 export interface SessionNote extends KeptLinks {
+  readonly goalSafeguard?: GoalSafeguard | undefined
   readonly employeeId?: Employee['id']
   /** The person's tags on it, by id, in the order added. */
   readonly tags?: readonly string[]
@@ -283,6 +286,7 @@ export interface SessionsDeps {
   readonly commands?: (root: string, names: readonly string[]) => void
   /** How many conversations may work at once; nought, or none given, is no limit. */
   readonly autoCompactIdle?: () => boolean
+  readonly goalWorkMinutes?: () => number
   readonly limit?: () => number
   /** The assistants turned on in Settings; a list is read only from these. All when absent. */
   readonly enabled?: () => readonly SessionProvider[]
@@ -427,6 +431,9 @@ interface Live {
   stopping: NodeJS.Timeout | undefined
   /** Set with /goal, as the tool's file last said or as it was just sent. */
   goal: SessionGoal | undefined
+  goalClock?: { at: number; readonly timer: NodeJS.Timeout }
+  goalPauseRequest?: Promise<void>
+  goalSignIn?: { readonly link: string; readonly expires: number }
   /** How its goal ended while a turn ran, and what it was, applied once the turn stops. */
   goalStatus: { readonly ended: 'met' | 'blocked'; readonly condition: string } | undefined
   checklistPending: boolean
@@ -937,7 +944,14 @@ export class Sessions {
       const checklist = this.#deps.notes.all()[id]?.checklist
         ?? (condition !== '' && !this.isManager(id) && this.#live.get(id)?.question !== true ? goalChecklist(condition) : undefined)
       const ticked = checklist === undefined ? undefined : checklistMet(checklist, condition)
-      this.#note(id, { goalMet: condition, ...(ticked === undefined ? {} : { checklist: ticked }) })
+      const goalSafeguard = this.#deps.notes.all()[id]?.goalSafeguard
+      this.#note(id, {
+        goalMet: condition,
+        ...(ticked === undefined ? {} : { checklist: ticked }),
+        ...(goalSafeguard === undefined || goalSafeguard.pause !== undefined ? {} : {
+          goalSafeguard: ticked === undefined || checklistDone(ticked) ? undefined : { elapsed: goalSafeguard.elapsed },
+        }),
+      })
       const waiting = ticked === undefined ? undefined : currentItem(ticked)
       if (waiting?.state === 'approval') this.#askApproval(id, waiting.title)
       if (ticked !== undefined && checklistDone(ticked)) this.#goalsMet(id)
@@ -977,7 +991,7 @@ export class Sessions {
   #advance(id: string, again = false): void {
     const note = this.#deps.notes.all()[id]
     const checklist = note?.checklist
-    if (checklist === undefined || checklistStopped(note?.status) || note?.prepared !== undefined || this.#settling.has(id) || this.#settingChecklistGoal.has(id)) return
+    if (note?.goalSafeguard?.pause !== undefined || checklist === undefined || checklistStopped(note?.status) || note?.prepared !== undefined || this.#settling.has(id) || this.#settingChecklistGoal.has(id)) return
     const live = this.#live.get(id)
     if (live !== undefined && (live.state === 'working' || live.state === 'asks' || live.queued.length > 0)) {
       live.checklistPending = true
@@ -1050,7 +1064,15 @@ export class Sessions {
     const before = note?.checklist
     const condition = note?.prepared === undefined ? undefined : nextCondition(kept)
     const goal = condition === undefined ? undefined : { condition, checks: 0 }
-    this.#note(id, { checklist: kept.items.length === 0 ? undefined : kept, ...(note?.prepared === undefined ? {} : { goal }) })
+    const previous = before === undefined ? undefined : currentItem(before)
+    const current = currentItem(kept)
+    const safeguard = note?.goalSafeguard
+    const changedItem = before !== undefined && (current?.id !== previous?.id || nextCondition(kept) !== nextCondition(before))
+    this.#note(id, {
+      checklist: kept.items.length === 0 ? undefined : kept,
+      ...(note?.prepared === undefined ? {} : { goal }),
+      ...(safeguard === undefined || safeguard.pause !== undefined || !changedItem ? {} : { goalSafeguard: { elapsed: safeguard.elapsed } }),
+    })
     if (kept.items.length > 0 && checklistDone(kept) && (before === undefined || !checklistDone(before))) this.#goalsMet(id)
     if (before !== undefined && currentItem(before)?.state === 'approval' && (kept.items.length === 0 || currentItem(kept)?.state !== 'approval')) this.#deps.notify({ session: id, title: '', subtitle: '', body: '', asks: false })
     this.#changed()
@@ -1502,13 +1524,17 @@ export class Sessions {
       const queued = live?.queued ?? note?.queued ?? []
       const asking = this.#asking(id)
       const teamAsking = [...this.#teamRequests.values()].some((pending) => pending.session === id)
+      const safeguards = checklistStopped(note?.status) ? undefined : note?.goalSafeguard
+      const goalPause = safeguards?.pause === undefined ? undefined : safeguards.browserSignIn && live?.goalSignIn === undefined
+        ? `${safeguards.pause} Resume to request a new sign-in link.`
+        : safeguards.pause
       const goal = live?.goal ?? note?.goal
       const moved = note?.moves?.at(-1)
       const tasks = mergeTasks([row?.tasks, live?.tasks], this.#deps.now?.() ?? Date.now()).filter((task) => !taskTerminal(task) || (this.#clearedTasks.get(id)?.get(task.id) ?? -Infinity) < (task.observedAt ?? task.ended ?? task.started))
       const helpers = tasks.filter((task) => task.kind !== 'local_bash' && task.kind !== 'monitor')
       const childState = helpers.some((task) => task.status === 'asks') ? 'asks' : helpers.some(running) ? 'working' : undefined
       const foreground = live?.state ?? 'idle'
-      const state = foreground === 'idle' && childState !== undefined ? childState : foreground
+      const state = foreground === 'idle' && childState !== undefined && goalPause === undefined ? childState : foreground
       const activeHelpers = helpers.filter(running).length
       const childStands = foreground !== 'idle' ? undefined : childState === 'asks' ? 'Helper waiting for input or permission' : childState === 'working' ? `${String(activeHelpers)} ${activeHelpers === 1 ? 'helper' : 'helpers'} working` : helpers.some((task) => task.status === 'unknown') ? 'Helper activity unconfirmed' : undefined
       sessions.push({
@@ -1533,7 +1559,9 @@ export class Sessions {
         ...(project === undefined ? {} : { project }),
         title: note?.title ?? live?.title ?? row?.title ?? '',
         stands:
-          (asking !== undefined
+          (safeguards?.pause !== undefined ? 'Goal paused'
+            : safeguards?.warning !== undefined ? 'Goal may be stuck'
+            : asking !== undefined
             ? `Wants to start ${conversations(asking)}`
             : teamAsking
             ? 'Wants to change the team'
@@ -1561,6 +1589,9 @@ export class Sessions {
         ...(live?.remote === undefined ? {} : { remote: live.remote }),
         ...(tasks.length === 0 ? {} : { tasks }),
         ...(goal === undefined ? {} : { goal }),
+        ...(goalPause === undefined ? {} : { goalPause }),
+        ...(safeguards?.warning === undefined ? {} : { goalWarning: safeguards.warning }),
+        ...(live?.goalSignIn === undefined ? {} : { goalSignInUntil: live.goalSignIn.expires }),
         ...(note?.goalMet === undefined ? {} : { goalMet: note.goalMet }),
         ...(note?.checklist === undefined ? {} : { checklist: note.checklist }),
         ...(note?.personItem === undefined ? {} : { personItem: note.personItem }),
@@ -1608,6 +1639,7 @@ export class Sessions {
 
   #changed(): void {
     for (const live of this.#live.values()) {
+      this.#syncGoalClock(live)
       if (live.idleCompact && !this.#eligible(live)) this.#cancelCompact(live)
       const workItems = live.items.workItems
       if (!sameWork(this.#deps.notes.all()[live.id]?.workItems ?? [], workItems)) this.#note(live.id, { workItems })
@@ -1693,6 +1725,7 @@ export class Sessions {
       !live.clearing &&
       live.injecting === undefined &&
       this.#deps.notes.all()[live.id]?.cut === undefined &&
+      this.#deps.notes.all()[live.id]?.goalSafeguard?.pause === undefined &&
       !this.#startsAfter(live.id)
     )
   }
@@ -1924,6 +1957,11 @@ export class Sessions {
       ...(live.reasoning === undefined ? {} : { reasoning: live.reasoning }),
     }
     this.#queue(live, [...live.queued, { id: `queued:${randomUUID()}`, message, linkCompletion: true, at: this.#now() }])
+    if (note?.goalSafeguard?.pause !== undefined && live.goalSignIn !== undefined && text.startsWith('GeckIt: Browser tab returned:')) {
+      delete live.goalSignIn
+      const { browserSignIn: _signIn, ...safeguard } = note.goalSafeguard
+      this.#note(id, { goalSafeguard: { ...safeguard, pause: 'Browser tab returned. Resume the goal to continue.' } })
+    }
     this.again()
   }
 
@@ -2128,7 +2166,7 @@ export class Sessions {
 
   /** A conversation given a slot: the first of its queued messages goes. */
   carryOn(id: string): void {
-    if (this.#closingSessions.has(id)) return
+    if (this.#closingSessions.has(id) || this.#deps.notes.all()[id]?.goalSafeguard?.pause !== undefined) return
     if (this.#suspendedManagers.has(id)) return
     const live = this.#live.get(id) ?? this.#adopt(id)
     const next = live?.queued[0]
@@ -2690,7 +2728,7 @@ export class Sessions {
 
   #vpnHeldNote(id: string, note: SessionNote | undefined): boolean {
     const operation = note?.heldOperation
-    return note !== undefined && note.hidden !== true && note.status !== 'done' && note.status !== 'archived' && !this.isManager(id) && retryableVpnIpError(note.guardError) && (operation?.kind === 'continue' || (operation?.kind === 'message' && operation.delegateFrom === undefined))
+    return note !== undefined && note.goalSafeguard?.pause === undefined && note.hidden !== true && note.status !== 'done' && note.status !== 'archived' && !this.isManager(id) && retryableVpnIpError(note.guardError) && (operation?.kind === 'continue' || (operation?.kind === 'message' && operation.delegateFrom === undefined))
   }
 
   /** Start all, from the VPN notice: the IP is checked once, then each held conversation waits for a slot like any queued message. */
@@ -2731,6 +2769,10 @@ export class Sessions {
   }
 
   async #retry(id: string, managerReconciliation?: string, delivery?: DeliveryAttempt): Promise<string | undefined> {
+    if (this.#deps.notes.all()[id]?.goalSafeguard?.pause !== undefined) {
+      this.#finishDelivery(delivery, id, 'blocked', { reason: 'Resume the paused goal first.' })
+      return undefined
+    }
     const live = this.#live.get(id) ?? this.#adopt(id)
     if (live === undefined || live.retrying || live.checkingIp) {
       this.#finishDelivery(delivery, id, 'blocked', { reason: live === undefined ? 'This conversation is not here any more.' : 'Another retry or public IP check is in progress.' })
@@ -2842,6 +2884,11 @@ export class Sessions {
         at: message.timeSource?.at ?? new Date(this.#now()).toISOString(),
       }
       message = { ...message, timeSource }
+    }
+    if ([message.session, guardSource, delegateFrom].some((id) => id !== undefined && this.#deps.notes.all()[id]?.goalSafeguard?.pause !== undefined)) {
+      if (delivery === undefined) throw new Error('Resume the paused goal first.')
+      this.#finishDelivery(delivery, delivery.receipt.id, 'blocked', { reason: 'Resume the paused goal first.' })
+      return delivery.receipt.id
     }
     if ([message.session, guardSource, delegateFrom].some((id) => id !== undefined && this.#closingSessions.has(id))) throw new Error('This conversation is being closed. Nothing was sent.')
     if (message.session === undefined && guardSource === undefined && (message.linked ?? []).some((one) => LINK_KINDS[one.kind].waits)) {
@@ -3114,7 +3161,10 @@ export class Sessions {
     const goal = message.goal?.trim() || (backend.nativeGoals ? undefined : goalSent(message.text))
     if (goal !== undefined) {
       live.goal = goal === '' ? undefined : { condition: goal, checks: 0 }
+      const guard = this.#deps.notes.all()[live.id]?.goalSafeguard
+      if (guard !== undefined) this.#note(live.id, { goalSafeguard: goal === '' && this.#deps.notes.all()[live.id]?.checklist === undefined ? undefined : { ...guard, seen: 0 } })
       if (!backend.nativeGoals) this.#note(live.id, { ...checklistChange, goal: live.goal })
+      if (live.goal !== undefined) this.#observeGoal(live, live.goal)
     }
 
     // The message is in the transcript before anything can go wrong with it.
@@ -3166,6 +3216,12 @@ export class Sessions {
     try {
       await this.#hold(live, attempt)
       if (this.#deps.beforeSend !== undefined) await this.#check(live, attempt)
+      const safeguard = this.#deps.notes.all()[live.id]?.goalSafeguard
+      if (backend.nativeGoals && safeguard?.resumeNative) {
+        await backend.resumeGoal?.(live.id)
+        const { resumeNative: _resume, ...active } = safeguard
+        if (this.#deps.notes.all()[live.id]?.goalSafeguard === safeguard) this.#note(live.id, { goalSafeguard: active })
+      }
       if (backend.nativeGoals && live.vpnGoalPaused) {
         await backend.resumeGoal?.(live.id)
         live.vpnGoalPaused = false
@@ -3206,6 +3262,7 @@ export class Sessions {
       }
     }
     if (this.#live.get(live.id) !== live || this.#closingSessions.has(live.id)) throw new Error('The conversation was released before dispatch. Nothing was sent.')
+    if (this.#deps.notes.all()[live.id]?.goalSafeguard?.pause !== undefined) throw new Error('Resume the paused goal first.')
     this.#note(live.id, {
       mode: live.mode,
       ...(this.#deps.notes.all()[live.id]?.managerPrompt === undefined ? {} : { managerBegun: true as const }),
@@ -3718,8 +3775,12 @@ export class Sessions {
     if (live.stopping !== undefined) return
     live.stopping = setTimeout(() => {
       if (live.state !== 'working' && live.state !== 'asks') return
-      live.driver?.end()
+      const driver = live.driver
       live.driver = undefined
+      if (driver !== undefined) {
+        const closing = driver.end().catch(() => undefined).finally(() => { if (live.closing === closing) live.closing = undefined })
+        live.closing = closing
+      }
       this.#ended(live, { kind: 'ended', how: 'stopped' })
     }, STOP_HEARD)
     this.#changed()
@@ -3964,7 +4025,8 @@ export class Sessions {
         this.#blocked(live, { kind: 'message', message: { session: live.id, root: live.root, mode: live.mode, text: 'continue', ...(live.chosen === undefined ? {} : { model: live.chosen }) }, go: true }, error.message)
         continue
       }
-      this.#uncut(run.id)
+      if (note?.goalSafeguard?.pause !== undefined && live.state === 'working') this.stop(run.id)
+      else this.#uncut(run.id)
       this.#changed()
     }
   }
@@ -3972,7 +4034,7 @@ export class Sessions {
   cutOff(): CutOff[] {
     return Object.entries(this.#deps.notes.all())
       .flatMap(([id, note]) =>
-        this.isManager(id) || note.cut === undefined || note.hidden === true || this.#live.has(id) || (note.queued?.length ?? 0) > 0
+        this.isManager(id) || note.goalSafeguard?.pause !== undefined || note.cut === undefined || note.hidden === true || this.#live.has(id) || (note.queued?.length ?? 0) > 0
           ? []
           : [{ id, root: note.cut.root, title: note.title ?? '', at: note.cut.at }],
       )
@@ -3981,7 +4043,7 @@ export class Sessions {
 
   /** Sends "continue" to one that was cut off, in the mode and with the model it had. */
   async proceed(id: string): Promise<void> {
-
+    if (this.#deps.notes.all()[id]?.goalSafeguard?.pause !== undefined) return
     const note = this.#deps.notes.all()[id]
     const cut = note?.cut
     if (note === undefined || cut === undefined) return
@@ -4232,6 +4294,9 @@ export class Sessions {
     const live = this.#live.get(id)
     if (live === undefined) return
     this.#cancelCompact(live)
+    this.#checkpointGoal(live)
+    clearInterval(live.goalClock?.timer)
+    delete live.goalClock
     clearTimeout(live.quiet)
     clearTimeout(live.back)
     clearTimeout(live.stopping)
@@ -4366,6 +4431,8 @@ export class Sessions {
     clearInterval(this.#goalWatch)
     for (const live of this.#live.values()) {
       clearTimeout(live.quiet)
+      this.#checkpointGoal(live)
+      clearInterval(live.goalClock?.timer)
       this.#cancelCompact(live)
       clearTimeout(live.back)
       clearTimeout(live.stopping)
@@ -4486,6 +4553,7 @@ export class Sessions {
   }
 
   #signal(live: Live, signal: Signal): void {
+    if ((signal.kind === 'doing' || signal.kind === 'held' || signal.kind === 'asks' || signal.kind === 'resolved') && this.#deps.notes.all()[live.id]?.goalSafeguard?.pause !== undefined) return
     if (live.vpnPaused && (signal.kind === 'started' || signal.kind === 'doing' || signal.kind === 'said' || signal.kind === 'begun' || signal.kind === 'held' || signal.kind === 'asks' || signal.kind === 'resolved' || signal.kind === 'task')) return
     switch (signal.kind) {
       case 'started':
@@ -4595,6 +4663,11 @@ export class Sessions {
         return
       }
       case 'begun':
+        if (this.#goalSafeguard(live).pause !== undefined) {
+          live.state = 'working'
+          this.stop(live.id)
+          return
+        }
         if (live.state === 'working' || live.state === 'asks') return
         clearTimeout(live.quiet)
         live.state = 'working'
@@ -4606,6 +4679,7 @@ export class Sessions {
       case 'held':
         if (live.goal === undefined || signal.hook !== live.goal.condition) return
         live.goal = { condition: live.goal.condition, checks: live.goal.checks + 1, reason: signal.reason }
+        this.#observeGoal(live, live.goal)
         this.#changed()
         return
       case 'goal': {
@@ -4616,6 +4690,7 @@ export class Sessions {
         const goal = nativeSessionGoal(signal.goal ?? (stopped ? previous : undefined), signal.status)
         if (stopped && previous?.state === 'stopped' && goal?.condition === previous.condition) return
         live.goal = goal
+        if (!terminal && goal !== undefined) this.#observeGoal(live, goal)
         this.#note(live.id, { goal })
         if (terminal) {
           const condition = signal.goal?.condition ?? previous?.condition ?? ''
@@ -4759,6 +4834,11 @@ export class Sessions {
   }
 
   #ended(live: Live, signal: Extract<Signal, { kind: 'ended' }>): void {
+    this.#checkpointGoal(live)
+    if (signal.how === 'signedOut' && this.#tracksGoal(live)) {
+      const provider = this.#for(live)
+      this.#holdGoal(live, provider.loginCommand ? `Sign in to ${provider.name} with ${provider.loginCommand}, then resume the goal.` : `Sign in to ${provider.name}, then resume the goal.`, false)
+    }
     const handoffLost = this.#handoffLost(live)
     clearTimeout(live.stopping)
     live.stopping = undefined
@@ -4772,6 +4852,20 @@ export class Sessions {
       live.driver = undefined
       if (driver !== undefined) live.closing = driver.end().catch(() => undefined).finally(() => { live.closing = undefined })
       this.#changed()
+      return
+    }
+    if (this.#deps.notes.all()[live.id]?.goalSafeguard?.pause !== undefined) {
+      this.#expireAsks(live)
+      live.state = 'idle'
+      live.stands = 'Goal paused'
+      live.parked = true
+      live.tasks = ended(live.tasks)
+      live.remote = undefined
+      const driver = live.driver
+      live.driver = undefined
+      if (driver !== undefined) live.closing = driver.end().catch(() => undefined).finally(() => { live.closing = undefined })
+      this.#changed()
+      this.#glance()
       return
     }
     const now = this.#now()
@@ -4916,12 +5010,174 @@ export class Sessions {
     // A goal sent while the file was being read is newer than anything it says.
     if (read === undefined || this.#live.get(live.id) !== live || live.goal !== had || live.messages !== messages) return
     live.goal = read.goal
+    if (read.goal !== undefined) this.#observeGoal(live, read.goal)
     this.#note(live.id, { goal: read.goal, ...(read.goal !== undefined && read.goal.condition !== had?.condition ? { goalMet: undefined } : {}) })
     if (had !== undefined && read.goal === undefined && read.ended !== undefined) {
       const item: SessionItem = { ...read.ended, id: `goal:${String(this.#now())}` }
       live.items.set(item.id, item)
       this.#tellItems({ id: live.id, items: [item] })
       if (live.state !== 'working' && live.state !== 'asks' && live.queued.length === 0) this.#goalEnded(live.id, read.met === true ? 'met' : 'blocked', had.condition)
+    }
+    this.#changed()
+  }
+
+  #tracksGoal(live: Live): boolean {
+    const note = this.#deps.notes.all()[live.id]
+    return !live.question && !this.isManager(live.id) && !note?.hidden && !checklistStopped(note?.status)
+      && Boolean(live.goal?.condition || note?.personItem)
+  }
+
+  #goalSafeguard(live: Live): GoalSafeguard {
+    return this.#deps.notes.all()[live.id]?.goalSafeguard ?? { elapsed: 0 }
+  }
+
+  #observeGoal(live: Live, goal: SessionGoal): void {
+    const before = this.#goalSafeguard(live)
+    if (before.pause !== undefined || goal.state !== undefined || !this.#tracksGoal(live)) return
+    const checklist = this.#deps.notes.all()[live.id]?.checklist
+    if (checklist !== undefined && nextCondition(checklist) !== goal.condition) return
+    const item = JSON.stringify([checklist && currentItem(checklist)?.id, goal.condition])
+    let next = observedGoalChecks(before, item, goal.checks)
+    if (next === before) return
+    const reason = goal.reason ? ` ${firstLine(goal.reason, 240)}` : ''
+    if ((next.failures ?? 0) >= 5 && live.asks.size === 0 && this.#asking(live.id) === undefined) {
+      this.#note(live.id, { goalSafeguard: next })
+      this.#holdGoal(live, `Five checks could not verify this result.${reason}`)
+      return
+    }
+    if ((next.failures ?? 0) >= 3 && next.warning === undefined) {
+      const warning = `Three checks could not verify this result.${reason}`
+      next = { ...next, warning }
+      this.#tell(live, 'Goal may be stuck', warning, true)
+    }
+    this.#note(live.id, { goalSafeguard: next })
+  }
+
+  #checkpointGoal(live: Live): void {
+    const clock = live.goalClock
+    if (clock === undefined) return
+    const now = this.#now()
+    // Cap scheduler gaps so suspension or a clock jump cannot charge idle hours.
+    const spent = Math.max(0, Math.min(now - clock.at, 10_000))
+    clock.at = now
+    const current = this.#goalSafeguard(live)
+    if (spent > 0) this.#note(live.id, { goalSafeguard: { ...current, elapsed: current.elapsed + spent } })
+  }
+
+  #syncGoalClock(live: Live): void {
+    const active = !this.#disposed && this.#deps.goalWorkMinutes !== undefined && live.state === 'working'
+      && live.driver !== undefined && !live.asks.size && !live.checkingIp && !live.vpnPaused
+      && !live.stopping && this.#asking(live.id) === undefined && this.#tracksGoal(live) && live.goal?.state === undefined
+      && this.#goalSafeguard(live).pause === undefined
+    if (active && live.goalClock === undefined) {
+      const timer = setInterval(() => {
+        if (this.#live.get(live.id) !== live) {
+          clearInterval(timer)
+          return
+        }
+        this.#checkpointGoal(live)
+        const minutes = this.#deps.goalWorkMinutes?.() ?? 0
+        if (Number.isFinite(minutes) && minutes > 0 && this.#goalSafeguard(live).elapsed >= minutes * 60_000) {
+          this.#holdGoal(live, `This task reached its ${String(minutes)}-minute active goal limit.`)
+        }
+      }, 5_000)
+      timer.unref()
+      live.goalClock = { at: this.#now(), timer }
+    } else if (!active && live.goalClock !== undefined) {
+      this.#checkpointGoal(live)
+      clearInterval(live.goalClock.timer)
+      delete live.goalClock
+    }
+  }
+
+  #holdGoal(live: Live, pause: string, interrupt = true): void {
+    if (this.#goalSafeguard(live).pause !== undefined) return
+    this.#checkpointGoal(live)
+    const { warning: _warning, ...safeguard } = this.#goalSafeguard(live)
+    const provider = this.#for(live)
+    const pauseNative = interrupt && live.goal !== undefined && provider.pauseGoal !== undefined
+    this.#note(live.id, { goalSafeguard: {
+      ...safeguard,
+      pause,
+      ...(pauseNative ? { resumeNative: true as const } : {}),
+      ...(live.goalSignIn !== undefined ? { browserSignIn: true as const } : {}),
+    } })
+    live.parked = true
+    if (pauseNative && provider.pauseGoal !== undefined) live.goalPauseRequest = provider.pauseGoal(live.id).catch(() => undefined)
+    if (interrupt && live.state === 'working') {
+      const driver = live.driver
+      if (driver?.control !== undefined) {
+        for (const task of live.tasks.filter(running)) {
+          void driver.control({ subtype: 'stop_task', task_id: task.id }).catch(() => undefined)
+        }
+      }
+      this.stop(live.id)
+    }
+    this.#tell(live, 'Goal paused', pause, true)
+    this.#changed()
+  }
+
+  /** A validated browser handoff is a request to the person, even if the assistant keeps running. */
+  goalBrowserSignIn(id: string, profile: string, tab: number, signIn: NonNullable<Live['goalSignIn']>): boolean {
+    const live = this.#live.get(id)
+    if (live === undefined || !this.#tracksGoal(live) || live.state !== 'working' || live.asks.size > 0 || this.#goalSafeguard(live).pause !== undefined) return false
+    live.goalSignIn = signIn
+    this.#holdGoal(live, `Sign in on browser tab ${String(tab)} in ${profile}. Press Done when finished.`)
+    return true
+  }
+
+  goalSignInLink(id: string): string | undefined {
+    const signIn = this.#live.get(id)?.goalSignIn
+    if (signIn !== undefined && signIn.expires > this.#now()) return signIn.link
+  }
+
+  /** A message the person sends from the composer is a deliberate Resume and goes in place of "continue". */
+  async resumeGoalSafeguard(id: string, said?: SessionMessage): Promise<void> {
+    const message = said === undefined ? undefined : { ...said, session: id }
+    const note = this.#deps.notes.all()[id]
+    const stopped = note?.goalSafeguard
+    if (stopped?.pause === undefined || checklistStopped(note?.status) || note?.hidden || this.#closingSessions.has(id)) {
+      if (message !== undefined) await this.send(message)
+      return
+    }
+    if (!this.#live.has(id) && !this.#rows.has(id) && note?.cut !== undefined) await this.list([note.cut.root])
+    const live = this.#live.get(id) ?? this.#adopt(id)
+    if (live === undefined || live.state === 'working' || live.state === 'asks') {
+      if (message !== undefined) throw new Error('The paused turn is still stopping. Nothing was sent. Try again in a moment.')
+      return
+    }
+    await live.goalPauseRequest
+    await live.closing
+    if (this.#live.get(id) !== live || this.#goalSafeguard(live) !== stopped || this.#closingSessions.has(id)) return
+    const { pause: _pause, warning: _warning, browserSignIn: _signIn, ...previous } = stopped
+    this.#note(id, { goalSafeguard: { ...previous, elapsed: 0, failures: 0 } })
+    delete live.goalSignIn
+    live.parked = false
+    const returned = live.queued.find((entry) => entry.linkCompletion)
+    const latest = this.#deps.notes.all()[id]
+    const next = latest?.checklist === undefined ? undefined : nextCondition(latest.checklist)
+    if (next !== undefined && next !== live.goal?.condition) {
+      try {
+        await this.#sendGoal(id, next)
+        if (message !== undefined) await this.send(message)
+      } catch (error) {
+        if (this.#goalSafeguard(live).pause === undefined) this.#note(id, { goalSafeguard: stopped })
+        this.#changed()
+        throw error
+      }
+    } else {
+      const resumed = message === undefined ? returned : undefined
+      const delivery = this.#beginDelivery(id, 'send')
+      try {
+        await this.send(message ?? resumed?.message ?? {
+          session: id, root: live.root, mode: live.mode, text: 'continue', ...(live.chosen === undefined ? {} : { model: live.chosen }), ...(live.reasoning === undefined ? {} : { reasoning: live.reasoning }),
+        }, true, undefined, resumed?.id, undefined, undefined, delivery)
+      } catch (error) {
+        if (this.#goalSafeguard(live).pause === undefined) this.#note(id, { goalSafeguard: stopped })
+        this.#finishDelivery(delivery, id, 'failed', { reason: error instanceof Error ? error.message : String(error) })
+        throw error
+      }
+      if (resumed !== undefined && delivery.receipt.status === 'accepted') this.#queue(live, live.queued.filter((entry) => entry !== resumed))
     }
     this.#changed()
   }

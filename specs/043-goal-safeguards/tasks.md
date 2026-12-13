@@ -1,0 +1,5 @@
+- [x] T001 [US1] Track check failures and persist warnings and holds in the Sessions service.
+- [x] T002 [US2] Preserve native approvals and connect provider sign-in and browser-tab handoffs.
+- [x] T003 [US3] Track active time, persist checkpoints and add the shared setting.
+- [x] T004 [US1] [US2] [US3] Show notices and provide Resume across clients. Enforce saved holds on dispatch.
+- [x] T005 [US1] [US2] [US3] Verify transitions, persistence and affected clients.

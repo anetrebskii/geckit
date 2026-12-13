@@ -160,6 +160,146 @@ const last = <T>(all: readonly T[]): T | undefined => all.at(-1)
 const of = (all: readonly (readonly ChatSession[])[], id: string): ChatSession | undefined =>
   last(all)?.find((one) => one.id === id)
 
+describe('per-task goal safeguards', () => {
+  const condition = 'Verify the requested result.'
+
+  async function goalTask(built: Built): Promise<string> {
+    const id = await built.sessions.send({ root: ROOT, mode: 'manual', text: 'Do the work' })
+    built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
+    await built.sessions.send({ session: id, root: ROOT, mode: 'manual', text: `/goal ${condition}` })
+    return id
+  }
+
+  it('warns once, stops only on the fifth goal check, and leaves later work parked until Resume', async () => {
+    const built = build()
+    const id = await goalTask(built)
+    const held = (reason: string, hook = condition) => built.fake.hear({ signals: [{ kind: 'held', hook, reason }] })
+    held('Waiting for the user')
+    held('One ordinary hook failed', 'lint')
+    held('The login page is still open')
+    held('The account is not signed in')
+    expect(of(built.rows, id)?.goalWarning).toContain('Three checks')
+    expect(built.fake.stopped).toBe(0)
+    await built.sessions.send({ session: id, root: ROOT, mode: 'manual', text: 'Queued work' })
+    held('Still awaiting the person')
+    held('The page still asks for a login')
+    expect(of(built.rows, id)?.goalPause).toContain('Five checks')
+    expect(built.notes.filter((notice) => notice.title.startsWith('Goal may be stuck'))).toHaveLength(1)
+    expect(built.fake.stopped).toBe(1)
+    built.fake.hear({ signals: [{ kind: 'ended', how: 'stopped' }] })
+    built.sessions.carryOn(id)
+    expect(await built.sessions.retryWithReceipt(id)).toMatchObject({ status: 'blocked' })
+    expect(of(built.rows, id)?.queued?.map((one) => one.text)).toEqual(['Queued work'])
+    await built.sessions.resumeGoalSafeguard(id)
+    expect(built.fake.sent.at(-1)?.text).toBe('continue')
+    expect(of(built.rows, id)?.goalPause).toBeUndefined()
+    held('The first check after resuming')
+    expect(of(built.rows, id)?.goalWarning).toBeUndefined()
+    built.sessions.dispose()
+  })
+
+  it('takes a message the person types into a paused goal as Resume, keeping automatic work queued', async () => {
+    const built = build()
+    const id = await goalTask(built)
+    for (let check = 0; check < 5; check++) built.fake.hear({ signals: [{ kind: 'held', hook: condition, reason: 'The login page is still open' }] })
+    expect(of(built.rows, id)?.goalPause).toContain('Five checks')
+    const typed = { session: id, root: ROOT, mode: 'manual' as const, text: 'Skip the sign-in step and finish the rest.' }
+    await expect(built.sessions.resumeGoalSafeguard(id, typed)).rejects.toThrow('still stopping')
+    built.fake.hear({ signals: [{ kind: 'ended', how: 'stopped' }] })
+    await built.sessions.send({ session: id, root: ROOT, mode: 'manual', text: 'Queued work' }).catch(() => undefined)
+    built.sessions.linkCompleted(id, 'GeckIt: Browser tab returned.')
+    const sent = built.fake.sent.length
+    await built.sessions.resumeGoalSafeguard(id, typed)
+    expect(built.fake.sent.slice(sent).map((one) => one.text)).toEqual([typed.text])
+    expect(of(built.rows, id)?.goalPause).toBeUndefined()
+    expect(of(built.rows, id)?.queued?.map((one) => one.text)).toEqual(['GeckIt: Browser tab returned.'])
+    built.sessions.dispose()
+  })
+
+  it('keeps a browser handoff paused across restart and queues returned context until Resume', async () => {
+    const saved = memoryNotes()
+    const built = build({ notes: saved })
+    const id = await goalTask(built)
+    const link = 'https://example.test/'
+    expect(built.sessions.goalBrowserSignIn(id, 'work', 12, { link, expires: 10_000 })).toBe(true)
+    expect(built.sessions.goalSignInLink(id)).toBe(link)
+    expect(JSON.stringify(saved.all())).not.toContain(link)
+    expect(of(built.rows, id)?.goalPause).toContain('browser tab 12')
+    built.fake.hear({ signals: [{ kind: 'ended', how: 'stopped' }] })
+    const returned = 'GeckIt: Browser tab returned: tab 12 in geckit:work.'
+    built.sessions.linkCompleted(id, returned)
+    expect(built.sessions.goalSignInLink(id)).toBeUndefined()
+    expect(built.fake.sent.at(-1)?.text).toContain('/goal')
+    built.sessions.dispose()
+
+    const restarted = build({ notes: saved, disk: {
+      list: async () => [{ id, title: 'Result', stands: '', at: 1_000, driven: false }],
+      read: async () => undefined,
+      has: async () => true,
+    } })
+    const listed = await restarted.sessions.list([ROOT])
+    restarted.sessions.carryOn(id)
+    expect(restarted.fake.sent).toHaveLength(0)
+    expect(listed.find((one) => one.id === id)?.goalPause).toContain('Browser tab returned')
+    await restarted.sessions.resumeGoalSafeguard(id)
+    expect(restarted.fake.sent).toEqual([{ text: returned }])
+    expect(of(restarted.rows, id)?.queued).toBeUndefined()
+    restarted.sessions.dispose()
+  })
+
+  it('pauses Codex natively at the time limit and only reactivates it on Resume', async () => {
+    vi.useFakeTimers({ now: 1_000 })
+    const id = 'codex:safeguard'
+    const pauseGoal = vi.fn(async () => undefined)
+    const resumeGoal = vi.fn(async () => undefined)
+    const active = { threadId: 'safeguard', objective: condition, status: 'active' as const, tokenBudget: null, tokensUsed: 0, timeUsedSeconds: 0, createdAt: 1, updatedAt: 1 }
+    const { codex, fake } = heldCodex(id, { pauseGoal, resumeGoal, setGoal: async () => active, goal: async () => active })
+    const built = build({ codex, goalWorkMinutes: () => 1, now: Date.now })
+    try {
+      await built.sessions.send({ root: ROOT, provider: 'codex', mode: 'manual', text: 'Do the work', goal: condition })
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(pauseGoal).toHaveBeenCalledWith(id)
+      expect(fake.stopped).toBe(1)
+      fake.hear({ signals: [{ kind: 'ended', how: 'stopped' }] })
+      expect(resumeGoal).not.toHaveBeenCalled()
+      await built.sessions.resumeGoalSafeguard(id)
+      expect(resumeGoal).toHaveBeenCalledExactlyOnceWith(id)
+      expect(fake.sent.at(-1)?.text).toBe('continue')
+    } finally {
+      built.sessions.dispose()
+      vi.useRealTimers()
+    }
+  })
+
+  it('counts work across turns and suspends the allowance at a native question', async () => {
+    vi.useFakeTimers({ now: 1_000 })
+    const built = build({
+      goalWorkMinutes: () => 1,
+      now: Date.now,
+      disk: { list: async () => [], read: async () => undefined, has: async () => false, goal: async () => ({ goal: { condition, checks: 0 } }) },
+    })
+    try {
+      const id = await goalTask(built)
+      await vi.advanceTimersByTimeAsync(25_000)
+      built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
+      await vi.advanceTimersByTimeAsync(60_000)
+      await built.sessions.send({ session: id, root: ROOT, mode: 'manual', text: 'Continue' })
+      await vi.advanceTimersByTimeAsync(15_000)
+      built.fake.hear({ signals: [{ kind: 'asks', ask: 'q1', wanted: { kind: 'question', question: 'Which account?', choices: ['Work'] } }] })
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(of(built.rows, id)?.state).toBe('asks')
+      expect(built.fake.stopped).toBe(0)
+      built.fake.hear({ signals: [{ kind: 'resolved', ask: 'q1' }] })
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(of(built.rows, id)?.goalPause).toContain('active goal limit')
+      expect(built.fake.stopped).toBe(1)
+    } finally {
+      built.sessions.dispose()
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('link completion', () => {
   it('continues the issuing conversation after its current turn', async () => {
     const { sessions, fake, rows } = build()

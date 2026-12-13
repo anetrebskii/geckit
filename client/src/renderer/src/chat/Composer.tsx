@@ -504,7 +504,9 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
         <div className="queued">
           <div className="queued-head">
             {queued.length === 1 ? '1 queued' : `${String(queued.length)} queued`}
-            {chat.session?.waits === true
+            {chat.session?.goalPause !== undefined
+              ? ', waiting until the goal is resumed'
+              : chat.session?.waits === true
               ? `, waiting for a slot: ${String(chat.lineup.working)} of ${String(chat.lineup.limit)} conversations working, the limit in Settings. The first goes when one of them stops`
               : `, each sent once ${assistant} answers the one before`}
           </div>

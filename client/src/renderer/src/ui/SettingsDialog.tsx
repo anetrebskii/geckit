@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 
-import { ANYWHERE, BROWSER_STORE_URL, UPDATE_CHANNELS, appName, assistantsIn, channelLabel, profileOf } from '../../../shared/api'
+import { ANYWHERE, BROWSER_STORE_URL, GOAL_WORK_MINUTES, UPDATE_CHANNELS, appName, assistantsIn, channelLabel, profileOf } from '../../../shared/api'
 import { independentProviderInfo, instructionsFor, llmProviderInfo } from '../../../shared/providers'
 import type { Anywhere, NoticeWhen, OpenRule, BrowserBridgeState, PhoneView, ProjectProfile, SessionProvider, Settings, Theme, UpdateChannel } from '../../../shared/api'
 import { HostsSection } from '../chat/Hosts'
@@ -546,6 +546,18 @@ function General({ settings, change, onWelcome }: Part & { readonly onWelcome: (
           All assistants use a one-hour cache estimate. When the assistant supports compaction, chats over 100,000 tokens get a two-minute countdown after 50 minutes idle. Open the chat to skip.
           Done and archived tasks are excluded. Summaries use your plan and may omit details, even when the window is closed.
         </span>
+      </div>
+
+      <div className="field">
+        <label>Active time per goal task</label>
+        <Picker
+          label={settings.goalWorkMinutes === 0 ? 'No limit' : `${String(settings.goalWorkMinutes ?? 30)} minutes`}
+          choices={GOAL_WORK_MINUTES.map((minutes) => ({ value: String(minutes), label: minutes === 0 ? 'No limit' : `${String(minutes)} minutes` }))}
+          chosen={String(settings.goalWorkMinutes ?? 30)}
+          onPick={(minutes) => change({ goalWorkMinutes: Number(minutes) })}
+          className="select"
+        />
+        <span style={NOTE}>Each task has its own allowance. Time waiting for you does not count.</span>
       </div>
 
       <div className="field">

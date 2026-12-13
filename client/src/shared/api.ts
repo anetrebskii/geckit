@@ -452,6 +452,9 @@ export interface ChatSession {
   readonly model?: string
   /** The model chosen for it here, as the tool is handed it: `sonnet`. Nothing is Default. */
   readonly chosen?: string
+  readonly goalWarning?: string
+  readonly goalPause?: string
+  readonly goalSignInUntil?: number
   readonly idleCompactAt?: number
   readonly idleCompactUnavailable?: true
   readonly spend?: SessionSpend
@@ -541,6 +544,8 @@ export const SESSION_STATUSES: readonly { readonly status: SessionStatus; readon
 export function goalMet(session: Pick<ChatSession, 'goal' | 'goalMet'>): boolean {
   return session.goalMet !== undefined && (session.goal === undefined || session.goal.condition === session.goalMet)
 }
+
+export const GOAL_WORK_MINUTES = [0, 15, 30, 60, 120] as const
 
 /** A goal set with `/goal` or attached to a new task. */
 export interface SessionGoal {
@@ -1366,6 +1371,7 @@ export interface Settings {
   readonly soundFor: NoticeWhen
   /** How many conversations may work at once before a new one waits in the queue. Nought is no limit. */
   readonly workingAtOnce: number
+  readonly goalWorkMinutes: number
   readonly autoCompactIdle: boolean
   /** The conversations in In progress, top first. One coming into the column is put on top, and after that only dragging or Move to top and Move to bottom move it. */
   readonly progressOrder: readonly string[]
@@ -1556,6 +1562,7 @@ export const DEFAULT_SETTINGS: Settings = {
   anywhereOff: [],
   flashFor: 'asks',
   soundFor: 'never',
+  goalWorkMinutes: 30,
   autoCompactIdle: false,
   workingAtOnce: 6,
   progressOrder: [],
