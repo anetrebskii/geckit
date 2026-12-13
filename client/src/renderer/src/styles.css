@@ -12471,6 +12471,14 @@ html.phone .preview-bar .icon-button {
 .assistant-quota { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
 .assistant-state, .assistant-count, .assistant-measured { color: var(--text-faint); }
 .assistant-open { border-left: 1px solid var(--border); border-radius: 0; }
+.assistant-chip { gap: 5px; padding-inline: 6px; }
+.assistant-faded .assistant-icon { opacity: 0.45; }
+.assistant-icon { position: relative; display: inline-flex; }
+.assistant-icon.alert::after { content: ''; position: absolute; top: -2px; right: -3px; width: 6px; height: 6px; border-radius: 50%; background: var(--warning-text); box-shadow: 0 0 0 1.5px var(--bg); }
+.assistant-bars { display: inline-flex; flex-direction: column; gap: 2px; }
+.assistant-bars .meter { width: 18px; height: 3px; }
+.assistant-bar-dot { width: 3px; height: 3px; border-radius: 50%; background: var(--text-faint); }
+.assistant-chip .assistant-name { color: var(--text-dim); font-size: 11px; }
 .assistant-today:not(:disabled) { cursor: pointer; }
 .assistant-today:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (max-width: 500px) {

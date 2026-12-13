@@ -87,17 +87,17 @@ function Summary({ group, now }: { readonly group: Group; readonly now: number }
   })}</>
 }
 
-// The desktop bar holds every enabled assistant, so each chip shows only its most used window; the rest is in the title and details.
-function compactOf({ group, now }: { readonly group: Group; readonly now: number }): { readonly body: React.JSX.Element | null; readonly title: string } {
+// The desktop bar holds every enabled assistant, so each is its icon and two small bars (usually 5h over week); numbers show only near a limit, the rest is in the title and details.
+function chipOf({ group, now }: { readonly group: Group; readonly now: number }): { readonly body: React.JSX.Element | null; readonly title: string; readonly quiet: boolean; readonly alert: boolean } {
   const state = stateLine(group)
   const quotas = group.usage?.quotas ?? []
   const lines = quotas.map((quota) => `${quota.name}: ${quotaValue(quota)}${quota.resetsAt === undefined ? '' : `, resets in ${until(quota.resetsAt, now)}`}`)
   const title = [state, ...(state === undefined || state === 'Last measured' ? lines : [])].filter((line) => line !== undefined).join('\n')
-  if (state !== undefined && state !== 'Last measured') return { title, body: state === 'Limits unavailable' || state === 'Checking...' ? null : <span className="assistant-state">{state}</span> }
-  const top = quotas.reduce<(typeof quotas)[number] | undefined>((best, quota) => (quotaPart(quota) ?? -1) > (best === undefined ? -1 : quotaPart(best) ?? -1) ? quota : best, undefined)
-  if (top === undefined) return { title, body: null }
-  const part = quotaPart(top)
-  return { title, body: <span className={`assistant-quota${state === undefined ? '' : ' assistant-state'}`}>{part === undefined ? quotaValue(top) : `${String(Math.round(part * 100))}%`}</span> }
+  if (state !== undefined && state !== 'Last measured') return { title, body: null, quiet: true, alert: state !== 'Limits unavailable' && state !== 'Checking...' }
+  const shown = quotas.slice(0, 2)
+  if (shown.length === 0) return { title, body: null, quiet: true, alert: false }
+  const top = Math.max(...shown.map((quota) => quotaPart(quota) ?? 0))
+  return { title, quiet: state !== undefined, alert: false, body: <><span className="assistant-bars">{shown.map((quota) => { const part = quotaPart(quota); return part === undefined ? <span className="assistant-bar-dot" key={quota.id} /> : <Meter part={part} key={quota.id} /> })}</span>{top >= 0.7 ? <span className="assistant-quota">{`${String(Math.round(top * 100))}%`}</span> : null}</> }
 }
 
 function Details({ chat, snapshots, providers, phone, now, onClose }: { readonly chat: AssistantStatusChat; readonly snapshots: readonly Snapshot[]; readonly providers: readonly SessionProvider[]; readonly phone: boolean; readonly now: number; readonly onClose: () => void }): React.JSX.Element {
@@ -169,13 +169,17 @@ function AssistantStatusView({ chat, phone = false, onManagerSettings }: { reado
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(timer) }, [])
   const current = providers.includes(chat.provider) ? chat.provider : providers[0] ?? 'claude'
   const currentInfo = llmProviderInfo(current, undefined, chat.settings.providerPlugins)
+  const icons = providers.map((provider) => llmProviderInfo(provider, undefined, chat.settings.providerPlugins).icon)
   return <>
     {phone ? <button type="button" className="assistant-phone-row" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}><span>Assistants <span className="assistant-count">{providers.length}</span></span><span className="assistant-phone-summary"><span className="assistant-phone-name">{currentInfo.shortName}</span><span>·</span><Summary group={groupsOf(current, snapshots.find((one) => one.provider === current), chat)[0]!} now={now} /></span><Icon name="chevron" size={14} /></button> : <div className="status-bar assistant-status"><div className="assistant-summaries" aria-label="Enabled assistant status">{providers.flatMap((provider) => {
       const info = llmProviderInfo(provider, undefined, chat.settings.providerPlugins)
       const groups = groupsOf(provider, snapshots.find((one) => one.provider === provider), chat)
       return groups.map((group) => {
-        const compact = compactOf({ group, now })
-        return <button type="button" className="assistant-chip" key={`${provider}:${group.name}`} title={`${info.name}${group.name === '' ? '' : ` · ${group.name}`}${compact.title === '' ? '' : `\n${compact.title}`}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}><Icon name={info.icon} size={12} /><span className="assistant-name">{info.shortName}{groups.length > 1 ? ` · ${group.name}` : ''}</span>{compact.body}</button>
+        const chip = chipOf({ group, now })
+        const label = `${info.name}${group.name === '' ? '' : ` · ${group.name}`}${chip.title === '' ? '' : `\n${chip.title}`}`
+        // Icons are the identity here; a word is added only where two chips would look the same.
+        const tag = groups.length > 1 ? group.name : icons.filter((icon) => icon === info.icon).length > 1 ? info.shortName : ''
+        return <button type="button" className={`assistant-chip${chip.quiet && !chip.alert ? ' assistant-faded' : ''}`} key={`${provider}:${group.name}`} title={label} aria-label={label} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}><span className={`assistant-icon${chip.alert ? ' alert' : ''}`}><Icon name={info.icon} size={14} /></span>{tag === '' ? null : <span className="assistant-name">{tag}</span>}{chip.body}</button>
       })
     })}</div>{onManagerSettings === undefined ? null : <ManagerStatus settings={chat.settings} onSettings={onManagerSettings} onOpen={chat.goTo} />}<TimeToday onOpen={chat.change === undefined ? undefined : () => chat.change?.({ chatPlace: 'activity' })} /><button type="button" className="assistant-open" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>Assistants<span className="assistant-count">{providers.length}</span><Icon name="chevron" size={10} /></button></div>}
     {open ? <Details chat={chat} providers={providers} snapshots={snapshots} phone={phone} now={now} onClose={close} /> : null}
