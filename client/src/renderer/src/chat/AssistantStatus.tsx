@@ -174,8 +174,9 @@ function Details({ chat, snapshots, providers, phone, now, onClose }: { readonly
 }
 
 function AssistantStatusView({ chat, phone = false, onManagerSettings }: { readonly chat: AssistantStatusChat; readonly phone?: boolean; readonly onManagerSettings?: (() => void) | undefined }): React.JSX.Element {
-  const chatProviders = chat.settings.chatProviders
-  const providers = useMemo(() => assistantsIn({ chatProviders }), [chatProviders])
+  // Every settings broadcast arrives as a fresh array; keyed by content so an unrelated setting does not reset the accounts to Checking.
+  const providersKey = chat.settings.chatProviders.join(',')
+  const providers = useMemo(() => assistantsIn({ chatProviders: providersKey === '' ? [] : providersKey.split(',') as SessionProvider[] }), [providersKey])
   const snapshots = useAccounts(providers, phone)
   const [open, setOpen] = useState(false)
   const [now, setNow] = useState(Date.now)
@@ -200,4 +201,4 @@ function AssistantStatusView({ chat, phone = false, onManagerSettings }: { reado
   </>
 }
 
-export const AssistantStatus = memo(AssistantStatusView, (previous, next) => previous.phone === next.phone && previous.onManagerSettings === next.onManagerSettings && previous.chat.provider === next.chat.provider && previous.chat.settings.chatProviders === next.chat.settings.chatProviders && previous.chat.settings.providerPlugins === next.chat.settings.providerPlugins && previous.chat.settings.managerAvatar === next.chat.settings.managerAvatar && previous.chat.hosts === next.chat.hosts && previous.chat.plans === next.chat.plans && previous.chat.plan === next.chat.plan && previous.chat.plansAt === next.chat.plansAt)
+export const AssistantStatus = memo(AssistantStatusView, (previous, next) => previous.phone === next.phone && previous.onManagerSettings === next.onManagerSettings && previous.chat.provider === next.chat.provider && previous.chat.settings.chatProviders.join(',') === next.chat.settings.chatProviders.join(',') && previous.chat.settings.providerPlugins === next.chat.settings.providerPlugins && previous.chat.settings.managerAvatar === next.chat.settings.managerAvatar && previous.chat.hosts === next.chat.hosts && previous.chat.plans === next.chat.plans && previous.chat.plan === next.chat.plan && previous.chat.plansAt === next.chat.plansAt)
