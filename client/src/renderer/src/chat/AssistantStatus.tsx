@@ -87,6 +87,19 @@ function Summary({ group, now }: { readonly group: Group; readonly now: number }
   })}</>
 }
 
+// The desktop bar holds every enabled assistant, so each chip shows only its most used window; the rest is in the title and details.
+function compactOf({ group, now }: { readonly group: Group; readonly now: number }): { readonly body: React.JSX.Element | null; readonly title: string } {
+  const state = stateLine(group)
+  const quotas = group.usage?.quotas ?? []
+  const lines = quotas.map((quota) => `${quota.name}: ${quotaValue(quota)}${quota.resetsAt === undefined ? '' : `, resets in ${until(quota.resetsAt, now)}`}`)
+  const title = [state, ...(state === undefined || state === 'Last measured' ? lines : [])].filter((line) => line !== undefined).join('\n')
+  if (state !== undefined && state !== 'Last measured') return { title, body: state === 'Limits unavailable' || state === 'Checking...' ? null : <span className="assistant-state">{state}</span> }
+  const top = quotas.reduce<(typeof quotas)[number] | undefined>((best, quota) => (quotaPart(quota) ?? -1) > (best === undefined ? -1 : quotaPart(best) ?? -1) ? quota : best, undefined)
+  if (top === undefined) return { title, body: null }
+  const part = quotaPart(top)
+  return { title, body: <span className={`assistant-quota${state === undefined ? '' : ' assistant-state'}`}>{part === undefined ? quotaValue(top) : `${String(Math.round(part * 100))}%`}</span> }
+}
+
 function Details({ chat, snapshots, providers, phone, now, onClose }: { readonly chat: AssistantStatusChat; readonly snapshots: readonly Snapshot[]; readonly providers: readonly SessionProvider[]; readonly phone: boolean; readonly now: number; readonly onClose: () => void }): React.JSX.Element {
   const title = useId()
   const body = useRef<HTMLDivElement>(null)
@@ -160,8 +173,11 @@ function AssistantStatusView({ chat, phone = false, onManagerSettings }: { reado
     {phone ? <button type="button" className="assistant-phone-row" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}><span>Assistants <span className="assistant-count">{providers.length}</span></span><span className="assistant-phone-summary"><span className="assistant-phone-name">{currentInfo.shortName}</span><span>·</span><Summary group={groupsOf(current, snapshots.find((one) => one.provider === current), chat)[0]!} now={now} /></span><Icon name="chevron" size={14} /></button> : <div className="status-bar assistant-status"><div className="assistant-summaries" aria-label="Enabled assistant status">{providers.flatMap((provider) => {
       const info = llmProviderInfo(provider, undefined, chat.settings.providerPlugins)
       const groups = groupsOf(provider, snapshots.find((one) => one.provider === provider), chat)
-      return groups.map((group) => <button type="button" className="assistant-chip" key={`${provider}:${group.name}`} title={`${info.name}${group.name === '' ? '' : ` · ${group.name}`}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}><Icon name={info.icon} size={12} /><span className="assistant-name">{info.shortName}{groups.length > 1 ? ` · ${group.name}` : ''}</span><Summary group={group} now={now} /></button>)
-    })}</div>{onManagerSettings === undefined ? null : <ManagerStatus settings={chat.settings} onSettings={onManagerSettings} onOpen={chat.goTo} />}<TimeToday onOpen={chat.change === undefined ? undefined : () => chat.change?.({ chatPlace: 'activity' })} /><button type="button" className="assistant-open" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>Assistants<Icon name="chevron" size={10} /></button></div>}
+      return groups.map((group) => {
+        const compact = compactOf({ group, now })
+        return <button type="button" className="assistant-chip" key={`${provider}:${group.name}`} title={`${info.name}${group.name === '' ? '' : ` · ${group.name}`}${compact.title === '' ? '' : `\n${compact.title}`}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}><Icon name={info.icon} size={12} /><span className="assistant-name">{info.shortName}{groups.length > 1 ? ` · ${group.name}` : ''}</span>{compact.body}</button>
+      })
+    })}</div>{onManagerSettings === undefined ? null : <ManagerStatus settings={chat.settings} onSettings={onManagerSettings} onOpen={chat.goTo} />}<TimeToday onOpen={chat.change === undefined ? undefined : () => chat.change?.({ chatPlace: 'activity' })} /><button type="button" className="assistant-open" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>Assistants<span className="assistant-count">{providers.length}</span><Icon name="chevron" size={10} /></button></div>}
     {open ? <Details chat={chat} providers={providers} snapshots={snapshots} phone={phone} now={now} onClose={close} /> : null}
   </>
 }
