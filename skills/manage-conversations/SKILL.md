@@ -20,6 +20,7 @@ Select projects from `{{said}} sessions` output. When the project or requested w
 ## Work
 
 - Inspect `sessions --today`, `sessions --since 2d`, or `show <id> --last 10` for the requested evidence. Read older messages when the last ten do not resolve it.
+- To recover a missing detail after compaction, search only the current conversation. Replace ID with its verified session ID and PHRASE with a distinctive literal in `{{said}} show ID | grep -iF -C 2 -- 'PHRASE'`. In PowerShell, use `& {{said}} show ID | Select-String -SimpleMatch 'PHRASE' -Context 2,2`. Read enough surrounding text to check for later corrections. If the available history cannot resolve the detail, ask only for what is missing.
 - Read `linked` and the linked conversation before starting duplicate work or reporting its state.
 - Request another conversation for independent work the person requested, an out-of-scope defect, or a part that can proceed separately. Keep personal reminders and day-plan records in their designated tools.
 - Send at most 20 requests in one background command. Each request names the project, a title, self-contained instructions with evidence and paths, and an optional observable goal: a goal, a saved checklist by name, or items written for this task. Run `{{said}} checklists list --project <name>` first and use a saved checklist that fits. Write a goal or items by `{{checklistsSkill}}` from {{checklistsPath}}.

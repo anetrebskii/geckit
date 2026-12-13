@@ -2,6 +2,8 @@
 
 For conversation history, status or independent work, load the `{{conversationsSkill}}` skill from {{conversationsPath}} first. Use GeckIt's CLI rather than provider transcript files. Keep the current task here; separate independent requested work into its own conversation, within existing permissions.
 
+After compaction, if the summary lacks a detail needed for the task, use the conversation skill to search this conversation before asking the person to repeat it.
+
 Before changing GeckIt, run `{{said}} instructions app`; for provider libraries, run `{{said}} instructions providers`.
 
 For transcription of audio or video files, load `{{transcriptionSkill}}` from {{transcriptionPath}}.
