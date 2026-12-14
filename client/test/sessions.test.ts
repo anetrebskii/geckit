@@ -5051,7 +5051,7 @@ describe('idle compaction', () => {
     const id = await before.sessions.send({ root: ROOT, mode: 'manual', text: 'Review' })
     const last = Date.now()
     before.fake.hear({ signals: [{ kind: 'spend', used: 150_000 }, { kind: 'ended', how: 'done' }] })
-    expect(saved.all()[id]?.lastMessage).toEqual({ at: last, root: ROOT, used: 150_000 })
+    expect(saved.all()[id]?.lastMessage).toEqual({ at: last, root: ROOT, used: 150_000, compact: true })
     expect(of(before.rows, id)?.lastMessageAt).toBe(last)
     await vi.advanceTimersByTimeAsync(5 * minute)
     before.sessions.dispose()
@@ -5085,8 +5085,14 @@ describe('idle compaction', () => {
     const { sessions, rows, fake, id } = await idle()
     await vi.advanceTimersByTimeAsync(50 * minute)
     sessions.skipCompact(id, Date.now() + 2 * minute)
+    const sentAt = Date.now()
     await sessions.send({ session: id, root: ROOT, mode: 'manual', text: 'Continue' })
+    await vi.advanceTimersByTimeAsync(1_000)
     fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
+    expect(of(rows, id)?.lastMessageAt).toBe(sentAt)
+    await vi.advanceTimersByTimeAsync(1_000)
+    fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
+    expect(of(rows, id)?.lastMessageAt).toBe(sentAt)
     await vi.advanceTimersByTimeAsync(50 * minute)
     expect(of(rows, id)?.idleCompactAt).toBeUndefined()
     sessions.dispose()
@@ -5140,7 +5146,7 @@ it('compacts Codex on the shared idle deadline', async () => {
   }
 })
 
-it.each([true, false])('never sends a prompt for a plugin with native method present = %s', async (native) => {
+it.each([[true, false], [true, true], [false, true]])('uses only a native plugin method (supported = %s, restarted = %s)', async (native, restart) => {
   vi.useFakeTimers()
   const terminal = fakeClaude()
   const { compactCommand: _command, ...base } = llmProvider({ claude: terminal.claude }, 'claude')
@@ -5150,10 +5156,17 @@ it.each([true, false])('never sends a prompt for a plugin with native method pre
     create: async () => 'plugin:other:idle',
     hold: (...args) => ({ ...base.hold(...args), ...(native ? { compact } : {}) }),
   }
-  const { sessions } = build({ plugins: [plugin], autoCompactIdle: () => true, now: () => Date.now() })
+  const notes = memoryNotes()
+  const start = () => build({ notes, plugins: [plugin], autoCompactIdle: () => true, now: () => Date.now() }).sessions
+  let sessions = start()
   try {
     await sessions.send({ provider: plugin.family, root: ROOT, mode: 'manual', text: 'Review' })
     terminal.fake.hear({ signals: [{ kind: 'spend', used: 120_000 }, { kind: 'ended', how: 'done' }] })
+    if (restart) {
+      sessions.dispose()
+      sessions = start()
+      sessions.restoreIdleCompact()
+    }
     await vi.advanceTimersByTimeAsync(52 * 60_000)
     expect(compact).toHaveBeenCalledTimes(native ? 1 : 0)
     expect(terminal.fake.sent.map((message) => message.text)).toEqual(['Review'])

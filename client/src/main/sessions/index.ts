@@ -183,7 +183,7 @@ readonly vpnGoalPaused?: true | undefined
   /** The person's item the assistant was sent to work on; when its turn ends, the item waits for Approve. */
   readonly personItem?: string | undefined
   /** The assistant's last request in it and the context it held then: the provider's cache is counted from it, across restarts too. */
-  readonly lastMessage?: { readonly at: number; readonly root: string; readonly used?: number }
+  readonly lastMessage?: { readonly at: number; readonly root: string; readonly used?: number; readonly compact?: true }
   /** A turn is running, where and since when; still here on a start, it was cut off by GeckIt closing. */
   readonly cut?: { readonly root: string; readonly at: number }
   /** Messages waiting for the turn before them, kept so a restart does not lose them. */
@@ -4888,6 +4888,7 @@ export class Sessions {
       return
     }
     const now = this.#now()
+    const completedTurn = signal.how === 'done' && (live.state === 'working' || live.state === 'asks') && !live.summarising
     const items: SessionItem[] = []
     // A card nobody answered is not waiting on anybody any more.
     const gone = [...live.asks.keys()].map(cardId)
@@ -4992,7 +4993,15 @@ export class Sessions {
     // Its own queued messages wait for the look at the queue like any other's, so a card higher up goes first; an ending nobody asked for leaves them for the window to put back in the field.
     // Before the rows go out, so they carry it.
     if (live.contextMeasuredAt !== undefined) {
-      this.#note(live.id, { lastMessage: { at: live.contextMeasuredAt, root: live.root, ...(live.used === undefined ? {} : { used: live.used }) } })
+      this.#note(live.id, { lastMessage: {
+        at: live.contextMeasuredAt, root: live.root,
+        ...(live.used === undefined ? {} : { used: live.used }),
+        ...(live.driver?.compact === undefined ? {} : { compact: true }),
+      } })
+    } else if (completedTurn) {
+      // Providers can finish a turn without reporting its context size.
+      const message = live.last === undefined ? undefined : live.items.get(live.last)
+      this.#note(live.id, { lastMessage: { at: message?.kind === 'mine' ? message.at ?? now : now, root: live.root } })
     }
     live.parked = signal.how !== 'done' && signal.how !== 'stopped'
     this.#changed()
@@ -5210,7 +5219,10 @@ export class Sessions {
     const provider = providerOf(live.id)
     const note = this.#deps.notes.all()[live.id]
     // A conversation picked up after a restart has no process yet; it is started for the compaction.
-    const compacts = live.driver === undefined ? this.canCompact(live.id) : live.driver.compact !== undefined
+    const backend = provider === 'claude' ? this.#providers.stream : provider === 'codex' ? this.#providers.codex : this.#providers.plugins.get(provider)
+    const compacts = live.driver === undefined
+      ? backend !== undefined && (backend.compactCommand === '/compact' || note?.lastMessage?.compact === true)
+      : live.driver.compact !== undefined
     return compacts && (this.#deps.enabled?.().includes(provider) ?? true) && !this.isManager(live.id) && !live.question
       && !checklistStopped(note?.status) && !note?.hidden && !this.#closingSessions.has(live.id)
       && live.state === 'idle' && (live.used ?? 0) > 100_000

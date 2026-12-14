@@ -40,15 +40,16 @@ it('renders credit balances as remaining amounts, including zero, without a usag
 })
 
 it('uses one cache estimate for every provider even without a token count', () => {
-  const session = { id: 'plugin:claude-tmux:example', at: 1000, state: 'working' } as const
+  const session = { id: 'plugin:claude-tmux:example', lastMessageAt: 1000, at: 3_600_000 } as const
   const after = (minutes: number, id = String(session.id)): string =>
-    renderToStaticMarkup(<CacheStatus session={{ ...session, id }} now={session.at + minutes * 60_000} />)
+    renderToStaticMarkup(<CacheStatus session={{ ...session, id }} now={session.lastMessageAt + minutes * 60_000} />)
   expect(after(12)).toContain('Cache ~48m left')
   expect(after(50, 'builtin')).toContain('Cache ~10m left')
   expect(after(60)).toContain('Cache likely expired')
   expect(after(12, 'codex:example')).toContain('Cache ~48m left')
   expect(after(12, 'plugin:other:example')).toContain('Cache ~48m left')
-  const unsupported = renderToStaticMarkup(<CacheStatus session={{ ...session, idleCompactUnavailable: true }} now={session.at} />)
+  expect(renderToStaticMarkup(<CacheStatus session={{ id: session.id }} now={session.at} />)).toBe('')
+  const unsupported = renderToStaticMarkup(<CacheStatus session={{ ...session, idleCompactUnavailable: true }} now={session.lastMessageAt} />)
   expect(unsupported).toContain('Cache ~60m left')
   expect(unsupported).toContain('does not provide automatic compaction')
   const warning = renderToStaticMarkup(<CacheStatus session={{ ...session, idleCompactAt: Date.now() + 120_000 }} now={Date.now()} />)

@@ -17,15 +17,15 @@ const Countdown = memo(function Countdown({ id, deadline }: { readonly id: strin
   )
 })
 
-type CacheSession = Pick<ChatSession, 'id' | 'idleCompactAt' | 'idleCompactUnavailable' | 'at' | 'lastMessageAt'>
+type CacheSession = Pick<ChatSession, 'id' | 'idleCompactAt' | 'idleCompactUnavailable' | 'lastMessageAt'>
 
 export const CacheStatus = memo(function CacheStatus({ session, now }: {
   readonly session: CacheSession
   readonly now: number
 }): React.JSX.Element | null {
   if (session.idleCompactAt !== undefined) return <Countdown key={session.id} id={session.id} deadline={session.idleCompactAt} />
-  const from = session.lastMessageAt ?? session.at
-  if (from <= 0 || !Number.isFinite(from)) return null
+  const from = session.lastMessageAt
+  if (from === undefined || from <= 0 || !Number.isFinite(from)) return null
   const minutes = Math.ceil(Math.max(0, ESTIMATED_CACHE_MS - Math.max(0, now - from)) / 60_000)
   const tone = minutes === 0 ? '' : minutes <= 10 ? 'soon' : 'warm'
   const estimate = 'The AI can reuse cached chat history to lower the cost of your next request. This timer assumes the cache lasts one hour after the last message to the AI. Once it runs out, your next request may miss the cache and cost more.'
