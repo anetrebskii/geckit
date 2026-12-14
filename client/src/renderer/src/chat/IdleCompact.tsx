@@ -17,17 +17,18 @@ const Countdown = memo(function Countdown({ id, deadline }: { readonly id: strin
   )
 })
 
-type CacheSession = Pick<ChatSession, 'id' | 'idleCompactAt' | 'idleCompactUnavailable' | 'at'>
+type CacheSession = Pick<ChatSession, 'id' | 'idleCompactAt' | 'idleCompactUnavailable' | 'at' | 'lastMessageAt'>
 
 export const CacheStatus = memo(function CacheStatus({ session, now }: {
   readonly session: CacheSession
   readonly now: number
 }): React.JSX.Element | null {
   if (session.idleCompactAt !== undefined) return <Countdown key={session.id} id={session.id} deadline={session.idleCompactAt} />
-  if (session.at <= 0 || !Number.isFinite(session.at)) return null
-  const minutes = Math.ceil(Math.max(0, ESTIMATED_CACHE_MS - Math.max(0, now - session.at)) / 60_000)
+  const from = session.lastMessageAt ?? session.at
+  if (from <= 0 || !Number.isFinite(from)) return null
+  const minutes = Math.ceil(Math.max(0, ESTIMATED_CACHE_MS - Math.max(0, now - from)) / 60_000)
   const tone = minutes === 0 ? '' : minutes <= 10 ? 'soon' : 'warm'
-  const estimate = 'The AI can reuse cached chat history to lower the cost of your next request. This timer assumes the cache lasts one hour after your last activity. Once it runs out, your next request may miss the cache and cost more.'
+  const estimate = 'The AI can reuse cached chat history to lower the cost of your next request. This timer assumes the cache lasts one hour after the last message to the AI. Once it runs out, your next request may miss the cache and cost more.'
   const title = session.idleCompactUnavailable ? `${estimate} This assistant does not provide automatic compaction.` : estimate
   return (
     <span className={`stat cache-status ${tone}`} title={title}>

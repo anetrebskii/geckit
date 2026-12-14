@@ -321,6 +321,7 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
         notice: (title, body) => events.emit('chat:notice', { session: '', title, subtitle: '', body, asks: false }),
       }, (look) => { resumeSchedule = look; return () => { resumeSchedule = undefined } })
       await started.resumeQueues()
+      started.restoreIdleCompact()
       runs.changed()
       const running = Object.entries(routes.runs.all()).map(([id, run]) => ({ id, root: run.root }))
       const hosts = [...new Set(running.map((run) => hostOf(run.root)).filter((id) => id !== undefined))]

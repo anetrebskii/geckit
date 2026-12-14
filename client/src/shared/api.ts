@@ -456,6 +456,8 @@ export interface ChatSession {
   readonly goalPause?: string
   readonly goalSignInUntil?: number
   readonly idleCompactAt?: number
+  /** When the assistant was last asked anything in it, which its provider's cache is counted from. */
+  readonly lastMessageAt?: number
   readonly idleCompactUnavailable?: true
   readonly spend?: SessionSpend
   /** When it was last in front in this window, in milliseconds. */

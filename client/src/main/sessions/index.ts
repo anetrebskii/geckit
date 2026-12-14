@@ -182,6 +182,8 @@ readonly vpnGoalPaused?: true | undefined
   readonly checklist?: TaskChecklist | undefined
   /** The person's item the assistant was sent to work on; when its turn ends, the item waits for Approve. */
   readonly personItem?: string | undefined
+  /** The assistant's last request in it and the context it held then: the provider's cache is counted from it, across restarts too. */
+  readonly lastMessage?: { readonly at: number; readonly root: string; readonly used?: number }
   /** A turn is running, where and since when; still here on a start, it was cut off by GeckIt closing. */
   readonly cut?: { readonly root: string; readonly at: number }
   /** Messages waiting for the turn before them, kept so a restart does not lose them. */
@@ -1637,6 +1639,7 @@ export class Sessions {
         ...(note?.created === undefined ? {} : { created: note.created }),
         ...(live?.driver && !live.driver.compact ? { idleCompactUnavailable: true as const } : {}),
         ...(live?.idleCompact?.deadline === undefined ? {} : { idleCompactAt: live.idleCompact.deadline }),
+        ...(note?.lastMessage === undefined ? {} : { lastMessageAt: note.lastMessage.at }),
         ...(used === undefined && cost === undefined && window === undefined
           ? {}
           : {
@@ -4987,6 +4990,10 @@ export class Sessions {
       this.#tellItems({ id: live.id, items, ...(gone.length > 0 ? { gone } : {}) })
     }
     // Its own queued messages wait for the look at the queue like any other's, so a card higher up goes first; an ending nobody asked for leaves them for the window to put back in the field.
+    // Before the rows go out, so they carry it.
+    if (live.contextMeasuredAt !== undefined) {
+      this.#note(live.id, { lastMessage: { at: live.contextMeasuredAt, root: live.root, ...(live.used === undefined ? {} : { used: live.used }) } })
+    }
     live.parked = signal.how !== 'done' && signal.how !== 'stopped'
     this.#changed()
     this.#glance()
@@ -5202,11 +5209,34 @@ export class Sessions {
     if (!this.#deps.autoCompactIdle?.() || this.#disposed || this.#live.get(live.id) !== live) return false
     const provider = providerOf(live.id)
     const note = this.#deps.notes.all()[live.id]
-    return live.driver?.compact !== undefined && (this.#deps.enabled?.().includes(provider) ?? true) && !this.isManager(live.id) && !live.question
+    // A conversation picked up after a restart has no process yet; it is started for the compaction.
+    const compacts = live.driver === undefined ? this.canCompact(live.id) : live.driver.compact !== undefined
+    return compacts && (this.#deps.enabled?.().includes(provider) ?? true) && !this.isManager(live.id) && !live.question
       && !checklistStopped(note?.status) && !note?.hidden && !this.#closingSessions.has(live.id)
       && live.state === 'idle' && (live.used ?? 0) > 100_000
       && !live.checkingIp && !live.vpnPaused && !live.heldOperation && !live.asks.size && !live.queued.length
       && !live.tasks.some(running) && !live.commands.size && !live.goal && !live.stopping
+  }
+
+  /** A restart loses the timers, so conversations whose cache is still warm by their last message get theirs again. */
+  restoreIdleCompact(): void {
+    if (!this.#deps.autoCompactIdle?.()) return
+    const now = this.#now()
+    for (const [id, note] of Object.entries(this.#deps.notes.all())) {
+      const last = note.lastMessage
+      if (last === undefined || (last.used ?? 0) <= 100_000 || this.#live.has(id) || note.cut !== undefined || note.deleted === true || note.question === true) continue
+      if (Math.max(now, last.at + IDLE_WARNING) + SKIP_WINDOW >= last.at + ESTIMATED_CACHE_MS) continue
+      const live = this.#fresh(id, last.root, note.title ?? '', sessionMode(note.mode))
+      live.begun = true
+      live.chosen = note.model
+      live.reasoning = note.reasoning
+      live.transport = note.transport ?? 'stream'
+      live.used = last.used
+      live.queued = [...(note.queued ?? [])]
+      if (this.#eligible(live)) this.#scheduleCompact(live, last.at, last.at)
+      else this.#live.delete(id)
+    }
+    this.#changed()
   }
 
   #cancelCompact(live: Live): void {
@@ -5221,11 +5251,11 @@ export class Sessions {
     this.#changed()
   }
 
-  #scheduleCompact(live: Live, measuredAt: number): void {
+  #scheduleCompact(live: Live, measuredAt: number, since = this.#now()): void {
     this.#cancelCompact(live)
-    const since = this.#now()
     const expires = measuredAt + ESTIMATED_CACHE_MS
-    if (since + IDLE_WARNING + SKIP_WINDOW >= expires) return
+    const warning = Math.max(this.#now(), since + IDLE_WARNING)
+    if (warning + SKIP_WINDOW >= expires) return
     const timer = setTimeout(() => {
       const pending = live.idleCompact
       if (pending?.timer !== timer) return
@@ -5238,7 +5268,7 @@ export class Sessions {
       pending.deadline = now + SKIP_WINDOW
       pending.timer = setTimeout(() => void this.#compactIdle(live, pending), SKIP_WINDOW)
       this.#changed()
-    }, IDLE_WARNING)
+    }, warning - this.#now())
     live.idleCompact = { timer, expires }
   }
 
@@ -5248,9 +5278,11 @@ export class Sessions {
     try {
       if (!ready()) return
       try {
-        await this.#deps.beforeSend?.()
+        // Starting the process runs the same network check.
+        if (live.driver === undefined) await this.#hold(live)
+        else await this.#deps.beforeSend?.()
       } catch {
-        // A refused network check skips maintenance without scheduling a retry.
+        // A refused network check or a failed start skips maintenance without scheduling a retry.
         return
       }
       const driver = live.driver
