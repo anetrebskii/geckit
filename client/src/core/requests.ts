@@ -21,8 +21,11 @@ export async function requestTasks(held: Sessions, ask: StartAsked, gone: AbortS
   if (tasks.length === 0) return { ok: false, error: 'Task 1 has no text.' }
   if (tasks.length > 20) return { ok: false, error: 'At most 20 tasks at once.' }
   const projects = getSettings().projects
-  const listed = await held.list(projects)
   const from = app === '' ? held.requestOrigin(ask.from ?? '') : undefined
+  // The list as held answers at once; it is read again from disk, which takes up to a minute, only where it lacks the asking conversation or a linked task.
+  const unseen = (list: readonly ChatSession[]): boolean => (from !== undefined && !list.some((one) => one.id === from)) || tasks.some((task, index) => typeof requestLinks(held, list, task, index) === 'string')
+  let listed = await held.kept(projects)
+  if (unseen(listed)) listed = await held.list(projects)
   if (from !== undefined && !listed.some((one) => one.id === from)) {
     return { ok: false, error: "This conversation's folder is not one of your folders in GeckIt." }
   }

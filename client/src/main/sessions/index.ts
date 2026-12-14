@@ -1413,8 +1413,13 @@ export class Sessions {
   }
 
   async #readForManager(roots: readonly string[]): Promise<ChatSession[]> {
-    for (const root of this.#enabled(this.#providers.stream, roots) ? roots : []) {
-      const found = await this.#readList(this.#providers.stream, [root])
+    // Every provider and project is read at once, then applied in the order below, which decides which row wins.
+    const streamRoots = this.#enabled(this.#providers.stream, roots) ? roots : []
+    const streamReads = streamRoots.map((root) => this.#readList(this.#providers.stream, [root]))
+    const codexRead = this.#enabled(this.#providers.codex, roots) ? this.#readList(this.#providers.codex, roots) : undefined
+    const pluginReads = [...this.#providers.plugins.values()].map((provider) => [provider, this.#readList(provider, roots)] as const)
+    for (const [index, root] of streamRoots.entries()) {
+      const found = await streamReads[index]
       if (found === undefined) continue
       for (const [id, row] of this.#rows) if (providerOf(id) === 'claude' && (row.project ?? row.root) === root) this.#rows.delete(id)
       for (const row of found) {
@@ -1424,7 +1429,7 @@ export class Sessions {
         this.#rows.set(row.id, row)
       }
     }
-    const codexRows = this.#enabled(this.#providers.codex, roots) ? await this.#readList(this.#providers.codex, roots) : undefined
+    const codexRows = await codexRead
     if (codexRows !== undefined) for (const [id, row] of this.#rows) if (providerOf(id) === 'codex' && roots.includes(row.project ?? row.root)) this.#rows.delete(id)
     const importedIds = new Map((codexRows ?? []).flatMap((row) => row.importedFrom === undefined ? [] : [[row.importedFrom, row.id] as const]))
     let imported = false
@@ -1440,8 +1445,8 @@ export class Sessions {
       this.#rows.set(row.id, row)
     }
     if (imported) this.#deps.notes.replace(notes)
-    for (const provider of this.#providers.plugins.values()) {
-      const found = await this.#readList(provider, roots)
+    for (const [provider, read] of pluginReads) {
+      const found = await read
       if (found === undefined) continue
       const rows = found.filter((row) => providerOf(row.id) === provider.family && this.#keptHistory(row.id)).map((row) => {
         const tasks = provider.listBackgroundTasks === undefined ? undefined : this.#rows.get(row.id)?.tasks
