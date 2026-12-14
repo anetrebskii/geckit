@@ -87,7 +87,7 @@ describe('tasks that start after others', () => {
     expect(() => sessions.link(first, 'after', [second])).toThrow('T-2 already waits for T-1.')
   })
 
-  it('sends a planned task\'s message once every task it waits for is Done, and no sooner', async () => {
+  it('sends a planned task\'s message once every task it waits for is Done or Archived, and no sooner', async () => {
     const { sessions, notes, sent } = fixture()
     const one = sessions.schedule({ root: '/project', mode: 'auto', text: 'One' })
     const two = sessions.schedule({ root: '/project', mode: 'auto', text: 'Two' })
@@ -98,7 +98,7 @@ describe('tasks that start after others', () => {
     await settle()
     expect(noteLinks(notes.all()[waiting])).toEqual([{ kind: 'after', to: two }])
     expect(sent).not.toContain('After both')
-    sessions.mark(two, 'done')
+    sessions.mark(two, 'archived')
     await settle()
     expect(noteLinks(notes.all()[waiting])).toEqual([])
     expect(sent).toContain('After both')

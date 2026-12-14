@@ -86,7 +86,7 @@ export function linksSaid(held: Pick<Sessions, 'taskId'>, listed: readonly Pick<
     try { id = held.taskId(one.trim()) } catch (error) { return error instanceof Error ? error.message : String(error) }
     const row = listed.find((kept) => kept.id === id)
     if (row === undefined) return `No task ${one.trim()} on this computer.`
-    if (rule.waits && row.status === 'done') return `${one.trim()} is Done already.`
+    if (rule.waits && (row.status === 'done' || row.status === 'archived')) return `${one.trim()} is ${row.status === 'archived' ? 'Archived' : 'Done'} already.`
     if (!linked.some((kept) => 'id' in kept && kept.id === id)) linked.push({ kind, id })
   }
   if (rule.one && linked.length > 1) return `${kind} takes one task.`

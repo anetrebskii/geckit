@@ -1808,13 +1808,13 @@ export class Sessions {
     return true
   }
 
-  /** Takes off each waiting link whose task reached Done; a task left waiting for none goes through the queue, a planned one with a message sent now. */
+  /** Takes off each waiting link whose task reached Done or Archived; a task left waiting for none goes through the queue, a planned one with a message sent now. */
   #release(): void {
     let freed = false
     for (const [id, note] of Object.entries(this.#deps.notes.all())) {
       if (!this.#startsAfter(id)) continue
       const linked = noteLinks(note)
-      const open = linked.filter((one) => !LINK_KINDS[one.kind].waits || this.#deps.notes.all()[this.#current(one.to)]?.status !== 'done')
+      const open = linked.filter((one) => !LINK_KINDS[one.kind].waits || !checklistStopped(this.#deps.notes.all()[this.#current(one.to)]?.status))
       if (open.length === linked.length) continue
       this.#deps.notes.set(id, withLinked(note, open))
       if (this.#startsAfter(id) || note.hidden === true) continue
@@ -1848,7 +1848,7 @@ export class Sessions {
       const note = notes[one]
       if (one === self) throw new Error('A task cannot be linked to itself.')
       if ((note === undefined && !this.#rows.has(one) && !this.#live.has(one)) || note?.deleted === true) throw new Error(`${name(one)} is no longer available.`)
-      if (rule.waits && note?.status === 'done' && !had.includes(one)) throw new Error(`${name(one)} is Done already.`)
+      if (rule.waits && checklistStopped(note?.status) && !had.includes(one)) throw new Error(`${name(one)} is ${note?.status === 'archived' ? 'Archived' : 'Done'} already.`)
       if (this.#reaches(one, self, kind)) throw new Error(`${name(one)} ${rule.loop} ${name(self)}.`)
     }
     const waited = this.#startsAfter(self)
@@ -2136,7 +2136,7 @@ export class Sessions {
           const started = tasks[one.task - 1]?.started
           if (started === undefined) refusedLinks.set(index, [...(refusedLinks.get(index) ?? []), { kind: one.kind, task: one.task }])
           return started === undefined ? [] : [{ kind: one.kind, to: started }]
-        }).filter((one) => this.#deps.notes.all()[one.to]?.deleted !== true && !(LINK_KINDS[one.kind].waits && this.#deps.notes.all()[one.to]?.status === 'done'))
+        }).filter((one) => this.#deps.notes.all()[one.to]?.deleted !== true && !(LINK_KINDS[one.kind].waits && checklistStopped(this.#deps.notes.all()[one.to]?.status)))
         const waiting = linked.filter((one) => LINK_KINDS[one.kind].waits)
         const checklist = task.checklist ?? (task.goal?.trim() ? goalChecklist(task.goal) : undefined)
         const id = await this.send({ root, mode: pending.mode, text, provider: task.provider ?? providerOf(live.id), ...(checklist === undefined ? {} : { checklist }), ...(waiting.length === 0 ? {} : { linked: waiting }) })
