@@ -335,6 +335,8 @@ export function application(runtime: CoreRuntime) {
     'hosts:resumeLine': (root: string, id: string) => hostResumeLine(routes, root, id),
     'hosts:forwardLink': (root: string, href: string) => forwardLink(root, href),
     'chat:account': (...args: Parameters<Sessions['account']>) => sessions.account(...args),
+    'chat:taskUsage': (provider: Parameters<Sessions['taskUsage']>[0], query: Parameters<Sessions['taskUsage']>[2]) =>
+      sessions.taskUsage(provider, getSettings().projects, query),
     'chat:models': (...args: Parameters<Sessions['models']>) => sessions.models(...args),
     'chat:bring': (...args: Parameters<Sessions['bring']>) => sessions.bring(...args),
     'chat:items': (...args: Parameters<Sessions['items']>) => sessions.items(...args),

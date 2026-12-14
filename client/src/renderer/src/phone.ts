@@ -458,6 +458,7 @@ export function installGeckit(first: Link | undefined, boot: Boot, mac: string):
       checkProviderUpdates: () => Promise.reject(new Error('Check provider updates on the computer.')),
       getProviderPluginFailures: async () => [],
       account: (provider) => call('chat.account', provider),
+      taskUsage: (provider, query) => call('chat.taskUsage', provider, query),
       models: (root, provider) => call('chat.models', root, provider),
       plan: () => call('chat.plan'),
       onPlan: (said) => listen('chat:plan', said),

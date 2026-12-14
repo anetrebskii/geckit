@@ -6,6 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 GeckIt is an Electron desktop app with three things in it: correcting a piece of text, dictating one, and a Claude Code client that runs on the person's own Claude subscription rather than an API key.
 
+For provider icons in desktop and mobile UI, follow the [provider icon rules](docs/provider-plugins.md#provider-icons).
+
 ## Product feature list
 
 `docs/features.md` is the canonical user-approved product feature list; `docs/feature-audit.md` holds supporting evidence and detailed implementation coverage. Read the list when implementing, reviewing or describing a product feature.

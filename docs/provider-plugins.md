@@ -6,7 +6,7 @@ A library is a public GitHub repository that implements GeckIt's provider contra
 
 1. Open **Settings > Assistants**, choose **Add assistant**, paste the repository URL and press **Add**.
 2. Turn the new assistant on in the same list. Independent assistants have independent switches; installing a library does not replace Codex. Its row also carries **Apply update** and **Remove**, and a library that failed to load shows there with **Reinstall**.
-3. Select it in the composer. **Model details** shows reported model identity, version, context capacity, maximum output, reasoning, supported modes, token rates, CLI version and account limits. The phone has the same control in Conversation info.
+3. Select the assistant and model in the composer. Check reported account limits in the status bar.
 
 Several libraries can be attached. Their code runs with GeckIt's local access; add repositories you trust. Automatic updates check on startup and every 24 hours, then stage and validate a candidate. **Check now** checks manually. **Apply update** swaps one ready library while GeckIt stays open. New conversations use it immediately; active turns finish on the previous version, and the next message resumes with the new version. Each running version stays in its own immutable module snapshot so cached helper modules and current conversations do not mix.
 
@@ -93,6 +93,12 @@ Every installed library is exposed as its own assistant identity and enabled ind
 Claude Code (tmux) supports an optional second `list(roots, include)` argument. Apply `include(nativeId)` before reading summaries. When the host supplies it, return the eligible summaries promptly and implement `listBackgroundTasks(rows)` so the host can request background-task status in batches after listing. That method returns native IDs with task arrays. An empty array confirms there are no tasks and an omitted ID keeps the previous observation. Calls without `include` retain the original inline behavior for older hosts.
 
 Legacy manifests with `family: codex` and `replaces: codex` are also normalized to their own `plugin:<slug>` assistant identity. The field no longer replaces builtin Codex. New libraries should use a matching `plugin:<slug>` id and family.
+
+### Provider icons
+
+Use the provider’s recognizable brand mark when one is available. Preserve its silhouette and render it in one color with `currentColor` so it follows the light and dark themes. Fit the mark into the shared 16×16 SVG viewport and record its source beside the asset. Claude Code (tmux) uses the Claude mark inside a terminal frame.
+
+A library can reference a built-in icon by its `icon` key or supply a monochrome SVG path in `iconPath` under its own key. GeckIt uses the built-in mark when a key matches both.
 
 ## Public contract
 
@@ -185,6 +191,12 @@ For a remaining balance, use `remaining` and `unit`, for example `{ id: 'credits
 
 API v1 legacy `plan` (Claude five-hour/seven-day windows) and `limits` (Codex primary/secondary windows) still normalize automatically. Codex legacy reset timestamps are seconds; the generic fields above are milliseconds. Provider/model measurements are isolated, concurrent requests coalesce, and the backend caches for one minute. Visible windows refresh every five minutes and on focus. Failed polling retains the previous successful measurement.
 
+The optional `taskUsage(roots, { from, to, take, skip }, include?)` reports recorded tokens per task within the requested local project roots. Each task ID identifies a conversation. Builtin Codex, builtin Claude, and Claude tmux include subordinate usage when native records identify the parent. `from` and `to` are Unix milliseconds. Include the start and exclude the end.
+
+Apply `include` to task IDs before sorting and paging. Return `{ items, hasMore }` ordered by descending `totalTokens`, with ties ordered by task ID. `take` is between 1 and 100, and `skip` is a nonnegative offset. Items contain `id`, `root`, `inputTokens`, `cachedInputTokens`, `cacheWriteInputTokens`, `outputTokens`, and `totalTokens`. Cached reads and writes are part of `inputTokens`.
+
+Return an empty page when the provider supports usage and no recorded task matches. GeckIt returns `null` if the library omits this method. API version 1 supports both cases.
+
 Context capacity comes from model metadata, measured `windows`, persisted conversation data, or a live `spend.window`. Live conversation capacity takes precedence. Unknown remains omitted, not zero.
 
 Stream through `hear({ items, gone, signals })`; items are upserted by ID and `gone` removes provisional items. The [`Signal` contract](../client/src/main/sessions/heard.ts) covers started/model/reasoning, progress, permission requests/resolution, tasks, goals, usage and completion:
@@ -238,4 +250,4 @@ A library without `compacts`, or with it and no `compact` on its running driver,
 - Change visible UI: mount actual components and app styles in Chrome; click through complete, partial, unavailable/loading and long-list states in both themes at desktop/phone sizes. Follow [performance checklist](performance.md).
 - Keep source, lockfile, built entry and provenance together. GeckIt validates IDs and method signatures at load time; optional metadata is backward compatible under API v1.
 
-Host organization: shared model/usage types in `shared/api.ts`, display normalization in `shared/provider-usage.ts` and `shared/model-details.ts`, scoped measurement cache in `main/sessions/provider-usage.ts`, renderer surfaces in `chat/ModelDetails.tsx` and `chat/ProviderUsage.tsx`.
+Host organization: shared model/usage types in `shared/api.ts`, display normalization in `shared/provider-usage.ts` and `shared/model-details.ts`, scoped measurement cache in `main/sessions/provider-usage.ts`, quota display in `chat/ProviderUsage.tsx`.

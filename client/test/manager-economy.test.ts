@@ -15,6 +15,13 @@ describe('isMilestone', () => {
     expect(carriesOn(worker({ state: 'unread', goal: { condition: 'Video rendered', checks: 1 }, goalMet: 'Video rendered' }))).toBe(false)
   })
 
+  it('wakes Manager when a Claude turn ends with its goal unmet, since /goal holds only inside a turn', () => {
+    const stuck = worker({ state: 'unread', goal: { condition: 'Preview reachable', checks: 9 } })
+    expect(carriesOn(stuck, false)).toBe(false)
+    expect(isMilestone(stuck, before('working'), 0, false)).toBe(true)
+    expect(isMilestone(worker({ state: 'unread', goal: { condition: 'Preview reachable', checks: 9 }, queued: [{ id: 'q', text: '/goal next', images: 0 }] } as Partial<Observed>), before('working'), 0, false)).toBe(false)
+  })
+
   it('wakes Manager once a worker that was carrying on stops', () => {
     expect(isMilestone(worker({ state: 'unread', tasks: [task('t1', 'completed')] }), { ...before('unread', [['t1', 'completed']]), carried: true }, 0)).toBe(true)
     expect(isMilestone(worker({ state: 'unread' }), { ...before('unread'), carried: false }, 0)).toBe(false)

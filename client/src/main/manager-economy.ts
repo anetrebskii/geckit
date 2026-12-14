@@ -24,20 +24,23 @@ export interface Before {
   readonly carried?: boolean
 }
 
-/** A worker whose turn ended but that goes on by itself: a background command still runs, a message waits for it, or its goal is not reached yet. */
-export function carriesOn(worker: Observed): boolean {
-  return (worker.tasks ?? []).some((task) => task.status === 'running') || (worker.queued?.length ?? 0) > 0 || worker.goal !== undefined && !goalMet(worker)
+/**
+ * A worker whose turn ended but that goes on by itself: a background command still runs, a message waits for it, or its goal is not reached yet.
+ * An unmet goal counts only where `goals` says the assistant keeps working toward it after a turn ends (Codex's thread goals); Claude Code's /goal holds only inside a turn, so a turn that ended with it unmet has stopped.
+ */
+export function carriesOn(worker: Observed, goals = true): boolean {
+  return (worker.tasks ?? []).some((task) => task.status === 'running') || (worker.queued?.length ?? 0) > 0 || goals && worker.goal !== undefined && !goalMet(worker)
 }
 
 /** A change Manager must act on. A background command ending while the worker keeps working is not one, nor a turn ending when the worker carries on by itself. */
-export function isMilestone(worker: Observed, before: Before | undefined, pendingForManager: number): boolean {
+export function isMilestone(worker: Observed, before: Before | undefined, pendingForManager: number, goals = true): boolean {
   const tasks = (worker.tasks ?? []).map((task): [string, string] => [task.id, task.status])
   const taskSettled = tasks.some(([id, status]) => status !== 'running' && status !== 'unknown' && before?.tasks.get(id) !== status && (status === 'asks' || before !== undefined && worker.state !== 'working'))
   return worker.state === 'asks' && pendingForManager === 0
     || worker.state === 'failed'
     || worker.status === 'blocked'
     || (worker.goalMet ?? null) !== (before?.goalMet ?? null)
-    || (worker.state === 'unread' && before?.state !== 'unread' || worker.state === 'idle' && before?.state === 'working' || (worker.state === 'unread' || worker.state === 'idle') && before?.carried === true || taskSettled) && !carriesOn(worker)
+    || (worker.state === 'unread' && before?.state !== 'unread' || worker.state === 'idle' && before?.state === 'working' || (worker.state === 'unread' || worker.state === 'idle') && before?.carried === true || taskSettled) && !carriesOn(worker, goals)
 }
 
 export interface Groupable {

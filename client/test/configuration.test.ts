@@ -166,6 +166,9 @@ it('keeps the previous idle compaction preference until the shared setting chang
   const before = configuration(folder)
   writeFileSync(file(folder), JSON.stringify({ ...before, general: { autoCompactClaude: true } }))
   expect(readPreferences(folder)?.autoCompactIdle).toBe(true)
-  setConfiguration(folder, { general: { ...before.general, autoCompactIdle: false } })
-  expect(readPreferences(folder)?.autoCompactIdle).toBe(false)
+  for (const autoCompactIdle of [false, true]) {
+    writePreferences(folder, { autoCompactIdle })
+    writePreferences(folder, { theme: 'dark' })
+    expect(readPreferences(folder)?.autoCompactIdle).toBe(autoCompactIdle)
+  }
 })

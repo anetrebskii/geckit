@@ -2050,6 +2050,36 @@ describe('stopping', () => {
   })
 })
 
+describe('task usage', () => {
+  const query = { from: 0, to: 1_000, take: 10, skip: 0 }
+
+  it('returns null for an older provider without the task usage method', async () => {
+    const { taskUsage: _taskUsage, ...driver } = llmProvider({}, 'claude')
+    const plugin: LlmProvider = { ...driver, id: 'plugin:old', family: 'plugin:old' }
+    const { sessions } = build({ plugins: [plugin] })
+
+    expect(await sessions.taskUsage(plugin.family, [ROOT], query)).toBeNull()
+  })
+
+  it('asks Claude tmux only for its own sessions and validates the page size', async () => {
+    const notes = memoryNotes()
+    const id = 'plugin:claude-tmux:owned'
+    notes.set(id, { here: true })
+    const taskUsage: NonNullable<LlmProvider['taskUsage']> = async (roots, asked, include) => {
+      expect(roots).toEqual([ROOT])
+      expect(asked).toBe(query)
+      expect(include?.(id)).toBe(true)
+      expect(include?.('plugin:claude-tmux:external')).toBe(false)
+      return { items: [], hasMore: false }
+    }
+    const plugin: LlmProvider = { ...llmProvider({}, 'claude'), id: 'plugin:claude-tmux', family: 'plugin:claude-tmux', taskUsage }
+    const { sessions } = build({ plugins: [plugin], notes })
+
+    expect(await sessions.taskUsage(plugin.family, [ROOT], query)).toEqual({ items: [], hasMore: false })
+    await expect(sessions.taskUsage(plugin.family, [ROOT], { ...query, take: 101 })).rejects.toThrow('take between 1 and 100')
+  })
+})
+
 describe('the list', () => {
   it('excludes unrelated Claude history from tmux cards, search and Hidden after reopening', async () => {
     const ids = ['external', 'native-owned', 'incidental', 'created', 'shown', 'hidden']

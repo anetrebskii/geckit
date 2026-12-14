@@ -92,6 +92,8 @@ import type { McpChange } from './mcp'
 import { heldDriver, llmProvider } from './provider'
 import { nativeSessionGoal, stoppedCodexGoal } from './codex-protocol'
 import { ProviderMeasurements } from './provider-usage'
+import { validateTaskUsage } from '../../shared/task-usage'
+import type { TaskUsagePage, TaskUsageQuery } from '../../shared/task-usage'
 import type { LlmProvider, ProviderRow } from './provider'
 import type { SessionListStatus } from '../../shared/session-list'
 import { elicitationAnswer } from '../../shared/elicitation'
@@ -1188,6 +1190,15 @@ export class Sessions {
 
   // --- what the window asks ---------------------------------------------------
 
+  async taskUsage(provider: SessionProvider, roots: readonly string[], query: TaskUsageQuery): Promise<TaskUsagePage | null> {
+    const backend = this.#provider(provider)
+    if (typeof backend.taskUsage !== 'function') return null
+    validateTaskUsage(query)
+    const include = provider === 'claude' ? (id: string) => !this.#keptHistory(`plugin:claude-tmux:${id}`)
+      : provider === 'plugin:claude-tmux' ? (id: string) => this.#keptHistory(id) : undefined
+    return backend.taskUsage(roots.filter((root) => !isRemote(root)), query, include)
+  }
+
   async account(provider: SessionProvider = 'claude'): Promise<ClaudeAccount> {
 
     const backend = this.#provider(provider)
@@ -1343,6 +1354,11 @@ export class Sessions {
     if (repaired !== true || this.#disposed || !(this.#deps.enabled?.().includes('codex') ?? true)) return
     await this.#lists.get(JSON.stringify([...roots].sort()))
     if (!this.#disposed) await this.refresh(roots)
+  }
+
+  /** Whether its assistant keeps working toward an unmet goal after a turn ends (Codex's thread goals), rather than only inside a turn (Claude Code's /goal). */
+  goalsCarryOn(id: string): boolean {
+    try { return this.#provider(providerOf(id)).nativeGoals } catch { return false }
   }
 
   backgroundTasksPending(id: string): boolean {

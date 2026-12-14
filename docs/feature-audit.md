@@ -272,7 +272,7 @@ Sources: [Switcher](../client/src/renderer/src/chat/Switcher.tsx), [search](../c
 
 ### Assistants, models and account information
 
-Sources: providers (`client/src/shared/providers.ts`), provider contract (`client/src/main/sessions/provider.ts`), [Claude](../client/src/main/sessions/claude.ts), [Codex](../client/src/main/sessions/codex.ts), [Status](../client/src/renderer/src/chat/Status.tsx), ModelDetails (`client/src/renderer/src/chat/ModelDetails.tsx`), ProviderUsage (`client/src/renderer/src/chat/ProviderUsage.tsx`).
+Sources: providers (`client/src/shared/providers.ts`), provider contract (`client/src/main/sessions/provider.ts`), [Claude](../client/src/main/sessions/claude.ts), [Codex](../client/src/main/sessions/codex.ts), [Status](../client/src/renderer/src/chat/Status.tsx), ProviderUsage (`client/src/renderer/src/chat/ProviderUsage.tsx`).
 
 Assistant status update (2026-10-08, current working tree): desktop compact summaries cover every enabled assistant independently; the phone Tasks footer opens all accounts in a sheet. Plan, program version/installation, every reported quota and reset time remain in details. Claude SSH usage retains account grouping and disconnected last-measured labels. Evidence: `chat/AssistantStatus.tsx`, `chat/accounts.ts`, `chat/Status.tsx`, `chat/PhoneBoard.tsx`, `test/accounts.test.ts`, [UX](ux/assistant-status.md), [design and visual review](../specs/004-assistant-status/design.md). No released installer or device deployment is claimed.
 

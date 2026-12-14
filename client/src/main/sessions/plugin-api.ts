@@ -1,5 +1,7 @@
 export type { LlmProvider, ProviderBrowser, ProviderFork, ProviderGoal, ProviderLimits, ProviderRow, ProviderTaskRow } from './provider'
 export type { Driver, Heard, Signal } from './heard'
+export type { TaskUsageReader } from './task-usage'
+export type { TaskUsageItem, TaskUsagePage, TaskUsageQuery, TaskUsageTokens } from '../../shared/task-usage'
 export type { ClaudeOptions as ProviderSessionOptions } from './claude'
 export type { Conversation as ProviderConversation } from './disk'
 export type { ClaudeModel as ProviderModel, ClaudeAccount as ProviderAccount, ClaudeProgram as ProviderProgram, ModelPricing, ProviderQuota, ProviderUsage, SessionSpend } from '../../shared/api'

@@ -1,5 +1,6 @@
 import type { TimeMarkInput } from './time'
 import type { ActivityDay } from './time-report'
+import type { TaskUsagePage, TaskUsageQuery } from './task-usage'
 import type { LinkKind } from './task-links'
 import type { ChecklistEdit, TaskChecklist } from './checklists'
 import type { ShortcutRun } from './shortcut-runs'
@@ -258,6 +259,7 @@ return {
     checkProviderUpdates: (): Promise<PluginUpdateResult> => rendererTransport.invoke('chat:checkProviderUpdates'),
     getProviderPluginFailures: (): Promise<readonly ProviderPluginFailure[]> => rendererTransport.invoke('chat:providerPluginFailures'),
     account: (provider?: SessionProvider): Promise<ClaudeAccount> => rendererTransport.invoke('chat:account', provider),
+    taskUsage: (provider: SessionProvider, query: TaskUsageQuery): Promise<TaskUsagePage | null> => rendererTransport.invoke('chat:taskUsage', provider, query),
     /** A project's own root asks a host's own claude, where one is given; without it, this computer's. */
     models: (root?: string, provider?: SessionProvider): Promise<ClaudeModel[] | undefined> => rendererTransport.invoke('chat:models', root, provider),
     /** The plan's windows as last measured. Asking has them measured again; the fresh ones arrive through onPlan. */

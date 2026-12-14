@@ -2,8 +2,11 @@ import { CacheStatus } from '../src/renderer/src/chat/IdleCompact'
 import * as React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, expect, it, vi } from 'vitest'
+import { ProviderIcon } from '../src/renderer/src/chat/ProviderIcon'
 import { QuotaRows, QuotaStats } from '../src/renderer/src/chat/ProviderUsage'
+import { Icon, hasIcon } from '../src/renderer/src/ui/Icon'
 import { quotaPart } from '../src/shared/provider-usage'
+import { llmProviderInfo, registerProviderInfo } from '../src/shared/providers'
 
 vi.hoisted(() => { vi.stubGlobal('window', {}) })
 vi.stubGlobal('React', React)
@@ -52,4 +55,40 @@ it('uses one cache estimate for every provider even without a token count', () =
   expect(warning).toContain('Auto-compact in')
   expect(warning).toContain('Skip')
   expect(warning).not.toContain('Cache ~')
+})
+
+it('uses monochrome provider marks and reuses the Claude mark inside the tmux frame', () => {
+  const marks = ['claude', 'codex', 'antigravity', 'minimax', 'ollama', 'zcode'].map((name) => {
+    expect(hasIcon(name)).toBe(true)
+    const glyph = renderToStaticMarkup(<Icon name={name} size={12} />)
+    expect(glyph).toMatch(/<path d="[^"]+" fill="currentColor" stroke="none"/)
+    return glyph.match(/<path d="([^"]+)"/)?.[1]
+  })
+  expect(new Set(marks).size).toBe(6)
+
+  const tmux = renderToStaticMarkup(<Icon name="tmux" size={12} />)
+  expect(tmux.match(/<path /g)).toHaveLength(2)
+  expect(tmux).toContain(`d="${marks[0]}" fill="currentColor" stroke="none"`)
+})
+
+it('selects the branded icons for the existing MiniMax and Ollama libraries', () => {
+  const defaults = { browser: 'none', loginCommand: '', planName: '' } as const
+  const minimax = { ...defaults, id: 'plugin:minimax-tmux', family: 'plugin:minimax-tmux', name: 'MiniMax Code (tmux)', shortName: 'MCode', icon: 'terminal' } as const
+  const ollama = { ...defaults, id: 'plugin:opencode-llama', family: 'plugin:opencode-llama', name: 'OpenCode + Ollama', shortName: 'Ollama', icon: 'opencode-llama', iconPath: 'M3 2h10v12H3z M6 5h4v6H6z' } as const
+  expect(llmProviderInfo(minimax.family, undefined, [minimax, ollama]).icon).toBe('minimax')
+  const info = llmProviderInfo(ollama.family, undefined, [minimax, ollama])
+  expect(info.icon).toBe('ollama')
+  expect(info.iconPath).toBeUndefined()
+})
+
+it('uses the ZCode mark even when the installed library supplies its old path', () => {
+  const oldPath = 'M3 2h7a5 5 0 0 1 0 10H6v2H3Zm3 3v4h4a2 2 0 0 0 0-4Z M8 12h2l4 2-4 2H8Z'
+  registerProviderInfo([{ id: 'plugin:zcode', family: 'plugin:zcode', name: 'ZCode', shortName: 'ZCode', icon: 'zcode', iconPath: oldPath, browser: 'none', loginCommand: 'zcode login', planName: 'Z.ai Coding Plan' }])
+  try {
+    const glyph = renderToStaticMarkup(<ProviderIcon id="plugin:zcode:example" />)
+    expect(glyph).toContain(renderToStaticMarkup(<Icon name="zcode" size={12} />))
+    expect(glyph).not.toContain(oldPath)
+  } finally {
+    registerProviderInfo([])
+  }
 })

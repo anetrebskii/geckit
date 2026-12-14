@@ -41,6 +41,13 @@ export const instructionsFor = (provider: LlmProviderInfo): 'claude' | 'codex' |
   provider.instructions ?? (provider.family === 'claude' ? 'claude' : provider.runtime === 'codex' ? 'codex' : 'own')
 
 export const independentProviderInfo = (provider: LlmProviderInfo): LlmProviderInfo => {
+  if (provider.id === 'plugin:minimax-tmux' && provider.icon === 'terminal' && provider.iconPath === undefined) {
+    return { ...provider, icon: 'minimax' }
+  }
+  if (provider.id === 'plugin:opencode-llama' && provider.icon === 'opencode-llama') {
+    const { iconPath: _iconPath, ...info } = provider
+    return { ...info, icon: 'ollama' }
+  }
   if (provider.family !== 'claude' && provider.family !== 'codex') return provider
   const { replaces: _replaces, transport: _transport, ...info } = provider
   const id = provider.id === 'claude-tmux' ? 'plugin:claude-tmux' : provider.id

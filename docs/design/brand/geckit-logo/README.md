@@ -1,6 +1,6 @@
 # GeckIt logo kit
 
-**This is the current GeckIt logo, approved on 2026-11-24. Use only the files in this folder.** Every other logo, concept and earlier kit is in `../ideas/` for reference and is not to be used.
+**Use the files in this folder for the GeckIt product logo, approved on 2026-11-24.** Earlier GeckIt logos, concepts and kits in [ideas](../ideas/) are reference material. The [provider icon rules](../../../provider-plugins.md#provider-icons) govern marks that identify assistants in the UI.
 
 The GeckIt logo is the Joint mark beside the wordmark "GeckIt" in XCharter Bold. Joint is two pieces that lock into each other: the conversation and the AI employee connected to it. The geometry is the original `joint` from `../ideas/ceo-logo-finalists/joint/`, aligned on 2026-11-25: both pieces are 72 units high and offset by 12 at the top and the bottom, every gap between them is 10, and the tab sits on the notch's axis. `../build.py` regenerates everything here; it reads the wordmark outlines and fonts from the previous kit with the G mark, `../ideas/geckit-logo-g/`.
 

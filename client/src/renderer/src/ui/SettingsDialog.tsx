@@ -410,6 +410,8 @@ function ChromeBridge({ settings, change }: Part): React.JSX.Element {
 }
 
 function General({ settings, change, onWelcome }: Part & { readonly onWelcome: () => void }): React.JSX.Element {
+  // A hot-reloaded window can still be connected to the Claude-only service.
+  const legacyCompact = 'autoCompactClaude' in settings && typeof settings.autoCompactClaude === 'boolean' ? settings.autoCompactClaude : undefined
   const rules = settings.openWith
   const setRule = (at: number, rule: OpenRule | undefined): void =>
     change({
@@ -539,10 +541,13 @@ function General({ settings, change, onWelcome }: Part & { readonly onWelcome: (
 
       <div className="field">
         <label className="check">
-          <input type="checkbox" checked={settings.autoCompactIdle} onChange={(event) => change({ autoCompactIdle: event.target.checked })} />
+          <input type="checkbox" checked={legacyCompact ?? settings.autoCompactIdle} onChange={(event) => change({
+            [legacyCompact === undefined ? 'autoCompactIdle' : 'autoCompactClaude']: event.target.checked,
+          })} />
           Auto-compact idle chats
         </label>
         <span style={NOTE}>
+          {legacyCompact !== undefined && <strong>Only Claude chats can auto-compact until you restart GeckIt. </strong>}
           All assistants use a one-hour cache estimate. When the assistant supports compaction, chats over 100,000 tokens get a two-minute countdown after 50 minutes idle. Open the chat to skip.
           Done and archived tasks are excluded. Summaries use your plan and may omit details, even when the window is closed.
         </span>

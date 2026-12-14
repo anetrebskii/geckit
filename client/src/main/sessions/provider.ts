@@ -22,6 +22,9 @@ import { claudeModels } from './models'
 import { searchClaude } from './search'
 import { readUsage } from './usage'
 import type { Usage } from './usage'
+import { claudeTaskUsage } from './claude-task-usage'
+import { codexTaskUsage } from './codex-task-usage'
+import type { TaskUsageReader } from './task-usage'
 import type { SessionsDeps } from './index'
 
 type ProviderDeps = Pick<SessionsDeps, 'codex' | 'disk' | 'claude' | 'claudeAccount' | 'claudeModels' | 'claudeProgram' | 'usage' | 'mcp' | 'browsers' | 'search'> & {
@@ -65,6 +68,7 @@ export interface LlmProvider extends LlmProviderInfo {
   program(): Promise<ClaudeProgram | undefined>
   models(root?: string): Promise<ClaudeModel[] | undefined>
   limits(models: readonly string[]): Promise<ProviderLimits>
+  taskUsage?: TaskUsageReader
   list(roots: readonly string[], include?: (id: string) => boolean): Promise<ProviderRow[]>
   listBackgroundTasks?(rows: readonly ProviderRow[]): Promise<readonly ProviderTaskRow[]>
   search(roots: readonly string[], asked: string): Promise<ChatFound[]>
@@ -124,6 +128,7 @@ export function llmProvider(deps: ProviderDeps, family: 'claude' | 'codex'): Llm
       const limits = (await deps.codex?.account())?.limits
       return { windows: new Map<string, number | undefined>(), ...(limits === undefined ? {} : { limits }) }
     },
+    taskUsage: codexTaskUsage(),
     list: (roots) => deps.codex?.list(roots.filter((root) => !isRemote(root)), true) ?? Promise.resolve([]),
     search: (roots, asked) => deps.codex?.search(roots.filter((root) => !isRemote(root)), asked) ?? Promise.resolve([]),
     hidden: async () => [],
@@ -177,6 +182,7 @@ export function llmProvider(deps: ProviderDeps, family: 'claude' | 'codex'): Llm
     program: () => (deps.claudeProgram ?? claudeProgram)(),
     models: (root) => (deps.claudeModels ?? claudeModels)(root),
     limits: (models) => (deps.usage ?? readUsage)(models),
+    taskUsage: claudeTaskUsage(),
     list: async (roots) => {
       const rows: ProviderRow[] = []
       for (const root of roots) {

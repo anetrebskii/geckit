@@ -50,7 +50,30 @@ it('loads an external provider that implements the whole interface', async () =>
   expect(loaded.provider.name).toBe('Kimi Code')
   expect(await loaded.provider.create({ root: '/work', mode: 'auto' })).toBe('plugin:kimi:session-1')
   expect(typeof loaded.provider.hold).toBe('function')
+  expect(loaded.provider.taskUsage).toBeUndefined()
   expect(selectableProviders({ chatProviders: ['claude', 'plugin:kimi'], providerPlugins: [loaded.info] }).map((one) => [one.name, one.icon])).toEqual([['Claude Code', 'claude'], ['Kimi Code', 'terminal']])
+})
+
+it('maps Claude tmux task usage IDs before ownership filtering and on return', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'geckit-tmux-plugin-'))
+  folders.push(folder)
+  await writeFile(join(folder, 'geckit-plugin.json'), JSON.stringify({
+    apiVersion: 1, entry: 'index.mjs', provider: {
+      id: 'claude-tmux', family: 'claude', transport: 'tmux', name: 'Claude Code (tmux)',
+      shortName: 'Claude', icon: 'claude', browser: 'claude', loginCommand: '', planName: 'Claude',
+    },
+  }))
+  await writeFile(join(folder, 'index.mjs'), `export const create = () => ({
+    ...${own}, id: 'claude-tmux', family: 'claude',
+    taskUsage: async (roots, query, include) => ({ hasMore: false, items: ['first', 'second']
+      .filter(include).slice(query.skip, query.skip + query.take).map(id => ({ id, root: roots[0],
+        inputTokens: 2, cachedInputTokens: 1, cacheWriteInputTokens: 0, outputTokens: 1, totalTokens: 3 })) }),
+  })`)
+  const { provider } = await loadPlugin(folder)
+  const id = 'plugin:claude-tmux:second'
+
+  expect(await provider.taskUsage?.(['/work'], { from: 0, to: 1_000, take: 1, skip: 0 }, (item) => item === id))
+    .toMatchObject({ items: [{ id, root: '/work', totalTokens: 3 }], hasMore: false })
 })
 
 it('passes only a scoped logger to new factories and audits concurrent host limits without logging arguments', async () => {
