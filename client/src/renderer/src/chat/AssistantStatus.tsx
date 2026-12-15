@@ -153,15 +153,14 @@ function Details({ chat, snapshots, providers, phone, now, onClose }: { readonly
               {group.name === '' || (groups.length === 1 && !group.remote) ? null : <h4>{group.name}</h4>}
               {plan === undefined ? null : <p className="assistant-plan">{plan}</p>}
               {state === undefined ? null : <p className="assistant-state" role="status">{state}</p>}
-              {!ready || !group.usage?.quotas?.length ? null : <div className="assistant-quota-grid">{group.usage.quotas.map((quota) => {
+              {!ready || !group.usage?.quotas?.length ? null : <ul className="assistant-quota-list">{group.usage.quotas.map((quota) => {
                 const part = quotaPart(quota)
-                const wide = quota.used !== undefined || quota.name.length > 22 || part === undefined
-                return <div key={quota.id} className={`assistant-quota-tile${wide ? ' wide' : ''}`}>
-                  <div className="assistant-quota-heading"><span>{quota.name}</span><strong>{quotaValue(quota)}</strong></div>
+                return <li key={quota.id} className="assistant-quota-row">
+                  <span className="assistant-quota-label"><span>{quota.name}</span>{quota.resetsAt === undefined ? null : <span className="assistant-quota-reset">Resets in {until(quota.resetsAt, now)}</span>}</span>
                   {part === undefined ? null : <Meter part={part} />}
-                  {quota.resetsAt === undefined ? null : <span className="assistant-quota-reset">Resets in {until(quota.resetsAt, now)}</span>}
-                </div>
-              })}</div>}
+                  <strong>{quotaValue(quota)}</strong>
+                </li>
+              })}</ul>}
               {metadata === '' ? null : <p className="assistant-metadata" title={program?.path}>{metadata}</p>}
             </div>
           })}
