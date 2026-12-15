@@ -166,7 +166,7 @@ stateDiagram-v2
 | Tasks | Picked "Checklists" in the New task form | Checklists | The New task form stays as typed; the Checklists page shows. Tasks brings the form back as it was |
 | Any place | Cmd+Shift+N | Questions | The Questions page, ready to ask |
 | Any place | Cmd+N | Tasks | Tasks, with the New task form open |
-| Any place | Cmd+P, Cmd+K | The same place | The search or the folder switcher over the current place; choosing a conversation goes to Tasks and opens it |
+| Any place | Cmd+K, Cmd+P | The same place | The search or the folder switcher over the current place; choosing a conversation goes to Tasks and opens it |
 | Any place | A notification about a conversation pressed | Tasks | The conversation open, as today |
 | Tasks with an open conversation | Chose another place, then Tasks | Tasks | The board, the view, the filters and the open conversation as they were left |
 | Page with an unsaved edit | Chose another place, then the page again | Page with an unsaved edit | The edit as it was left, by itself, with no question |
@@ -394,7 +394,7 @@ Where the build departs from the text above, as found while writing it (2026-11-
 - **Phone, Channels:** each channel's switch is in Settings; setting one up and its allowed people stay on the computer, where its tokens are typed. A channel not set up says "Set up on the computer".
 - **Phone, Search:** opens as a page over Tasks with Back to Tasks.
 - **Section pages:** Checklists, Browsers and Secrets keep their section's own heading only for screen readers, since the page head already names them.
-- **Cmd+P from another place:** shows Tasks and puts the cursor in the board's search.
+- **Cmd+K from another place:** shows Tasks and puts the cursor in the board's search.
 - **Phone, Manager:** shows Manager's chat with its own thread picker; the list of every thread as rows is not built yet.
 
 ## 11. Reconciliation with requirements

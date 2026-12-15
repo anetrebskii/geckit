@@ -3,7 +3,7 @@ import { BOARD_COLUMNS, columnShown, toggledColumns } from '../../../shared/api'
 import { EmployeeSelectMenu } from '../employees/Employees'
 import { Icon } from '../ui/Icon'
 import { Menu } from '../ui/Menu'
-import { MOD } from '../ui/Shortcuts'
+import { FOLDER_FILTER_KEY, MOD } from '../ui/Shortcuts'
 import { chosenName, ProjectMenu } from './Projects'
 import type { Chat } from './useChat'
 
@@ -34,7 +34,7 @@ export function TaskFilters({ chat }: { readonly chat: Chat }): React.JSX.Elemen
     return () => window.removeEventListener('geckit:folders', folders)
   }, [])
   return <>
-    <button ref={button} type="button" className={`icon-button task-filters board-view-options no-drag${anchor === undefined ? '' : ' on'}`} aria-label={`Filters: ${summary}`} title={`Filters: ${summary} (${MOD}+K for folders)`} aria-haspopup="menu" aria-expanded={anchor !== undefined} onClick={(event) => { setPage('filters'); setAnchor(event.currentTarget.getBoundingClientRect()) }}>
+    <button ref={button} type="button" className={`icon-button task-filters board-view-options no-drag${anchor === undefined ? '' : ' on'}`} aria-label={`Filters: ${summary}`} title={`Filters: ${summary} (${MOD}+${FOLDER_FILTER_KEY} for folders)`} aria-haspopup="menu" aria-expanded={anchor !== undefined} onClick={(event) => { setPage('filters'); setAnchor(event.currentTarget.getBoundingClientRect()) }}>
       <Icon name="sliders" />
       {active ? <span className="board-view-dot" aria-hidden="true" /> : null}
     </button>

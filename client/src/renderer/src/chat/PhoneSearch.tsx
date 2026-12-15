@@ -11,7 +11,7 @@ import type { Seek } from './Switcher'
 import { ago } from './time'
 import type { Chat } from './useChat'
 
-/** The Search tab: the Mac's Cmd+P, conversations by name and then by what was said in them. See docs/ux/phone-parity.md. */
+/** The Search tab: the Mac's Cmd+K, conversations by name and then by what was said in them. See docs/ux/phone-parity.md. */
 export function PhoneSearch({ chat, shown, onSeek, onBack }: { readonly chat: Chat; readonly shown: boolean; readonly onSeek: (seek: Seek) => void; readonly onBack: () => void }): React.JSX.Element {
   const [asked, setAsked] = useState('')
   const [typing, setTyping] = useState(false)

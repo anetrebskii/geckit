@@ -16,7 +16,7 @@ The board lists only what Claude Code has kept under the exact folder of a proje
 | Surface | What appears | When seen |
 |---|---|---|
 | Top bar (`Board.tsx`), existing | An icon button, the eye struck through, after Shortcuts and Keyboard shortcuts and before Settings; its tooltip "Hidden conversations: kept by Claude Code on this Mac and not on the board" | Always, in the board and in the list |
-| Project menu (Cmd+K, `Projects.tsx`), existing | An item "Hidden conversations..." under "Add a project..." | Always |
+| Project menu (Cmd+P, `Projects.tsx`), existing | An item "Hidden conversations..." under "Add a project..." | Always |
 | Hidden conversations dialog, new, over the board like "Delete conversations" | Conversations the board does not list, grouped by folder, newest folder first | When the item is chosen |
 | Folder group in the dialog | The folder, the project it belongs to if any, and "Add as project" when it belongs to none | Always |
 | Row in the dialog | Title, the last thing said, when, why it is hidden, and "Show on the board" when its folder belongs to a project | Always |
@@ -110,7 +110,7 @@ Everything done here is undone with what the board already has: "Hide from this 
 
 | State | Why it is not shown |
 |---|---|
-| How many are hidden, in the menu item | Counting means reading every folder each time Cmd+K opens, and the menu is for switching projects quickly |
+| How many are hidden, in the menu item | Counting means reading every folder each time Cmd+P opens, and the menu is for switching projects quickly |
 | Conversations in temporary folders (`/private/tmp`, `/private/var/folders`, `/tmp`) | They are helpers' scratch folders and test runs, the folder is gone within days, and nothing can be resumed there: 59 of the 359 recent ones on this Mac |
 | Conversations whose folder no longer exists | They cannot be resumed and the folder cannot be added |
 | Conversations GeckIt itself ran and that are on the board | They are not hidden |

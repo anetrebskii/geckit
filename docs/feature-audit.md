@@ -263,7 +263,7 @@ Sources: [Composer](../client/src/renderer/src/chat/Composer.tsx), [sessions](..
 Sources: [Switcher](../client/src/renderer/src/chat/Switcher.tsx), [search](../client/src/main/sessions/search.ts), [Questions](../client/src/renderer/src/chat/Questions.tsx), [asked](../client/src/main/asked.ts), [PhoneQuestions](../client/src/renderer/src/chat/PhoneQuestions.tsx).
 
 - Search conversation titles, project/folder names and text said in conversations.
-- Open search with Cmd/Ctrl+P in Chat or the global search shortcut from another application.
+- Open search with Cmd/Ctrl+K in Chat or the global search shortcut from another application.
 - Navigate results by keyboard and open the matching conversation.
 - Ask a general question outside any project, kept off the task board.
 - List general questions separately, including working/waiting/unread state.

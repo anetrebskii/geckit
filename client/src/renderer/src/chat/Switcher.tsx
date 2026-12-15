@@ -5,11 +5,11 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 
 import type { ChatFound, ChatSession, TaskTag } from '../../../shared/api'
-import { SESSION_STATUSES, homeOf, numberAsked, taskNumber } from '../../../shared/api'
+import { ANYWHERE, SESSION_STATUSES, homeOf, numberAsked, taskNumber } from '../../../shared/api'
 import { Icon } from '../ui/Icon'
 import { projectColor } from '../../../shared/project-color'
 import { homePath, projectLabel, rootLabel, tint } from './project'
-import { MOD } from '../ui/Shortcuts'
+import { MOD, TASK_SEARCH_KEY, said } from '../ui/Shortcuts'
 import { cardSays, Dot } from './Tasks'
 import { TagChips } from './Tags'
 import { ago } from './time'
@@ -17,7 +17,7 @@ import type { Chat } from './useChat'
 import { ALL } from './useChat'
 
 /**
- * Cmd+P: any conversation in the project chosen in the sidebar, or in every
+ * Cmd+K: any conversation in the project chosen in the sidebar, or in every
  * project when that is All projects, by what it is called, the project or
  * folder it is about, or anything said in it.
  *
@@ -185,7 +185,7 @@ export function useFound(chat: Chat, asked: string): { readonly found: readonly 
   }, [every, within, asked, hits, front, chat.settings.employeeFilter, chat.settings.tagFilter, tagsOf])
 }
 
-/** The rows themselves, the same under the field in the board as inside the Cmd+P panel. */
+/** The rows themselves, the same under the field in the board as inside the search panel. */
 function Rows({
   chat,
   found,
@@ -463,7 +463,9 @@ export function BoardSearch({ chat, onSeek }: { readonly chat: Chat; readonly on
           className="board-search-field"
           value={asked}
           placeholder={asks(within, true)}
-          title={`Search tasks by name, #tag, folder or what was said (${MOD}+P, or ${MOD}+Alt+P from any app)`}
+          aria-label={asks(within, true)}
+          aria-keyshortcuts={`${MOD === 'Cmd' ? 'Meta' : 'Control'}+${TASK_SEARCH_KEY}`}
+          title={`Search tasks by name, #tag, folder or what was said (${MOD}+${TASK_SEARCH_KEY}, or ${said(ANYWHERE.search)} from any app)`}
           onFocus={() => {
             setNow(Date.now())
             setOpen(true)
@@ -481,7 +483,7 @@ export function BoardSearch({ chat, onSeek }: { readonly chat: Chat; readonly on
             }
           }}
         />
-        {asked === '' ? <span className="keys">{MOD}+P</span> : null}
+        {!open ? <kbd className="board-search-key" aria-hidden="true">{MOD === 'Cmd' ? '⌘' : 'Ctrl+'}{TASK_SEARCH_KEY}</kbd> : null}
         {open ? (
           <div className="board-search-found" ref={rows}>
             <Rows chat={chat} found={found} words={words} here={here} now={now} onAt={setAt} onTake={(row) => take(row)} />

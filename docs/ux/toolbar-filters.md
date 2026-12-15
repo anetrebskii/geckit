@@ -57,7 +57,7 @@ stateDiagram-v2
 | Column picker | Toggle column | Same picker | Column changes immediately; picker stays open |
 | Any menu | Escape or click outside | Tasks | Selections stay; Escape restores toolbar focus |
 | Filters | Clear filters | Tasks | All folders and employees; column layout remains as chosen |
-| Tasks | Cmd/Ctrl+K | Folder picker | Existing folder shortcut preserved |
+| Tasks | Cmd/Ctrl+P | Folder picker | Open the folder picker directly |
 | Local | Choose saved computer | Remote, once connected | Existing switching behavior, remote name stays visible |
 
 ## What stays silent

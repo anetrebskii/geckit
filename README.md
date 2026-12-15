@@ -38,14 +38,14 @@ Working in terminal tabs, it is easy to miss a conversation that is waiting for 
 - Four columns: To do, In progress, Done and Archived. A card is dragged from one to the next, To do is ordered by hand, In progress puts what needs you first, and Done is grouped by the day a card was closed. View options in the top bar shows any of them, one or several.
 - A card shows its project, whether the assistant is working or waiting for you, its goal and links from the conversation.
 - New task starts a conversation in a project, with an optional goal, or plans it in To do without sending. The assistant keeps working until the goal holds, then the card shows Goal reached and stays where it is.
-- All projects on one board, or one project at a time with Cmd+K.
+- All projects on one board, or one project at a time with Cmd+P.
 - Cmd+click or Shift+click picks several cards, and they are moved, hidden or deleted together. Hidden conversations are behind their own button in the top bar.
 - A conversation keeps its process for ten minutes after it answers; the card's menu lets it go sooner, and the next message takes it up again from its file.
 - A quick chat (Cmd+Shift+N) is a question outside any project. It is not put on the board.
 
 ### Search
 
-Find the conversation where something was decided without remembering which project it was in. The field at the top of the board (Cmd+P) finds a conversation by its title, its project or anything said in it.
+Find the conversation where something was decided without remembering which project it was in. The field at the top of the board (Cmd+K) finds a conversation by its title, its project or anything said in it.
 
 <picture>
   <img src="docs/screenshots/search-light.png" alt="The search field at the top of the board with conversations found by what was said in them">

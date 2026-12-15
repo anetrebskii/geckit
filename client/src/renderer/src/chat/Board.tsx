@@ -78,7 +78,7 @@ export function TopBar({
 }: {
   readonly chat: Chat
   readonly onNew: () => void
-  /** A conversation opened on something said in it, marked there as the Cmd+P panel marks it. */
+  /** A conversation opened on something said in it, marked there as the search panel marks it. */
   readonly onSeek: (seek: Seek) => void
 }): React.JSX.Element {
   const [ways, setWays] = useState<DOMRect | undefined>()

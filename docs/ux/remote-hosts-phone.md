@@ -60,7 +60,7 @@ On the phone the computer running GeckIt is called by its name, `Alexs MacBook P
 
 | Surface | What changes | When |
 |---|---|---|
-| Cmd+K groups, existing | A group is shown only when the list it heads has projects in the profile in use; Local too. "Add a folder" stays last in each shown group; a host with no projects in the profile is reached through "Add a host..." or Settings, Hosts | A profile other than All is in use, or a host has no projects |
+| Cmd+P groups, existing | A group is shown only when the list it heads has projects in the profile in use; Local too. "Add a folder" stays last in each shown group; a host with no projects in the profile is reached through "Add a host..." or Settings, Hosts | A profile other than All is in use, or a host has no projects |
 | Settings, Profiles, existing | Projects grouped under Local and each host, each with its label `trailmap · devbox` | At least one host |
 | Settings, Hosts, existing | Each row: its name on one line, how it stands and who it is on the next, each cut at its end; Disconnect or Connect, and Edit. Remove moves into the Edit sheet, on its left, as Apple keeps a destructive action off the list. Edit opens the Add a host sheet filled in, its button reading Save. Changing Address, User, Port or how it signs in checks it again; changing only the Name does not. "Forget the password" when one is remembered | Always |
 | Board and list with a host off, existing | The host's conversations are listed from what was last read, at once. They are read again in the background only while the host is connected; nothing is asked of a host that is not, and so no password is asked for that nobody wanted | A host not connected at start |
@@ -146,7 +146,7 @@ stateDiagram-v2
 |---|---|
 | A host not connected with nothing of it open, on the phone | As on the computer: a hollow dot in Hosts is enough |
 | The computer reading a host in the background | The person cannot act on it |
-| A host whose projects are not in the profile in use, in Cmd+K | Groups follow projects; it is in Settings, Hosts |
+| A host whose projects are not in the profile in use, in Cmd+P | Groups follow projects; it is in Settings, Hosts |
 | A port that did not move when a `localhost` page is opened | The page is simply there |
 | Out of reach for a conversation that was waiting or done | Nothing goes on there it would miss |
 
@@ -181,7 +181,7 @@ The 1 s and 10 s of `remote-hosts.md` hold on the phone too. Nothing new: the ph
 - **The same question answered on the computer first.** The sheet on the phone goes down by itself.
 - **A host removed while its folders are open on the phone.** Back to Where, the host gone from it.
 - **Two folders named the same on two hosts.** Told apart by the label everywhere.
-- **The profile in use has only a host's projects.** Cmd+K shows that host's group and no Local.
+- **The profile in use has only a host's projects.** Cmd+P shows that host's group and no Local.
 
 ## 10. What is deliberately not there
 

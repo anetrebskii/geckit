@@ -20,8 +20,8 @@ Alex works for several companies from one Mac: TwinsAI in the morning, Formula i
 | Settings > Profiles (new) | The profiles as a list with the one in use ticked: "All projects" first, then Alex's own, e.g. TwinsAI, Formula. Under the list, the chosen profile's name and its projects with ticks, and New profile / Delete profile | The section is chosen |
 | Settings > Correct and dictation | Your language, Translate into, the vendor, the three keys and Show keys: what was there, unchanged | The section is chosen |
 | Settings > Phone | The Phone switch and the QR: what was there, unchanged | The section is chosen, Mac only |
-| Project picker (existing, Cmd+K) | The first row says which profile it is: "All in TwinsAI" and "3 folders", in place of "All projects". The rows under it are the profile's projects only | A profile other than All is in use |
-| Board, list, Cmd+P, Ctrl+Tab, search, New task, shortcuts, the menu bar's shortcuts (existing) | The profile's projects and their conversations only | A profile other than All is in use |
+| Project picker (existing, Cmd+P) | The first row says which profile it is: "All in TwinsAI" and "3 folders", in place of "All projects". The rows under it are the profile's projects only | A profile other than All is in use |
+| Board, list, Cmd+K, Ctrl+Tab, search, New task, shortcuts, the menu bar's shortcuts (existing) | The profile's projects and their conversations only | A profile other than All is in use |
 | "Projects listed" in Settings (existing, uncommitted) | Removed: a profile does what the ticks did | Never |
 
 ```mermaid

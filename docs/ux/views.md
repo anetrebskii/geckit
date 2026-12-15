@@ -92,7 +92,7 @@ The choice is kept in settings (`chatView`), as before, so the app opens in the 
 
 - **Narrow window:** the bar is the board's, so it holds at every width the board holds at.
 - **Nothing to collapse and not every project listed:** the sidebar's short row has neither button and is not drawn.
-- **Search:** the bar's search field is the one Cmd+P goes to in both views; the Cmd+P panel over the window is no longer opened from the list.
+- **Search:** Cmd+K focuses the search bar in both views, and the idle field shows the shortcut; the Cmd+K panel over the window is no longer opened from the list.
 - **The phone:** the phone has its own board and no list, so no switch there.
 
 ## 9. What is deliberately not done

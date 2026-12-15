@@ -32,14 +32,14 @@ What is wanted is one board: local conversations and conversations on hosts side
 
 ## 3. What is added
 
-The one decision everything else follows from: **a host is part of a project's address, not a mode of the window.** A project is a folder on a computer; `trailmap` locally and `trailmap` on `devbox` are two projects. Nothing switches to "be on" a host: the board, the list, Cmd+K, Cmd+P, Ctrl+Tab and search hold every host's conversations at once, and a host is narrowed to the way a project already is.
+The one decision everything else follows from: **a host is part of a project's address, not a mode of the window.** A project is a folder on a computer; `trailmap` locally and `trailmap` on `devbox` are two projects. Nothing switches to "be on" a host: the board, the list, Cmd+P, Cmd+K, Ctrl+Tab and search hold every host's conversations at once, and a host is narrowed to the way a project already is.
 
 | Surface | What appears | When seen |
 |---|---|---|
 | Settings, new section "Hosts" (beside General, Profiles, Correct and dictation, Phone) | Local first, then each host: its name, `user@address`, how it stands, the Claude Code there and whose plan it runs on. "Add a host" at the bottom | Always |
 | "Add a host" sheet, new | Address, User, Port, Sign in with (Key or Password), Name; the checks it runs, line by line, under the fields. Details in section 4 | Pressed from Settings or from the project picker |
-| Project picker, Cmd+K, existing | Projects grouped under "Local" and then each host. Every group is built the same way: its header (a dot for a host, its name, `user@address` or how it stands, and how many are open) is itself a scope, pressed to list only that group; then its projects; then, last in the group, "Add a folder..." for Local and "Add a folder on devbox..." for a host. Below the groups, "Add a host..." and "Hidden conversations..." | Only when at least one host is added; before that it is as today |
-| Project label on a card, a list row, a Cmd+P row, a Ctrl+Tab row, existing | For a project on a host: its name, then the host name in the faint text, `trailmap · devbox`. A local project: the name alone, as today | A project on a host |
+| Project picker, Cmd+P, existing | Projects grouped under "Local" and then each host. Every group is built the same way: its header (a dot for a host, its name, `user@address` or how it stands, and how many are open) is itself a scope, pressed to list only that group; then its projects; then, last in the group, "Add a folder..." for Local and "Add a folder on devbox..." for a host. Below the groups, "Add a host..." and "Hidden conversations..." | Only when at least one host is added; before that it is as today |
+| Project label on a card, a list row, a Cmd+K row, a Ctrl+Tab row, existing | For a project on a host: its name, then the host name in the faint text, `trailmap · devbox`. A local project: the name alone, as today | A project on a host |
 | Conversation header, existing | After the project name, a host chip `devbox` with its dot. Its menu: how it stands and since when, "Open a terminal there", "Reconnect" or "Disconnect" | A conversation on a host |
 | Card and list row, existing | While its host is out of reach, a conversation that was working or asking reads "devbox is out of reach. Still working there" as its second line. The others on that host keep their line | The host is Lost or Needs you |
 | Composer, existing | While its host is out of reach: the field stays, what is typed is kept, the send button is replaced by "Reconnecting to devbox". "Chrome" is greyed with the reason | Out of reach; Chrome is always greyed on a host |
@@ -52,7 +52,7 @@ The one decision everything else follows from: **a host is part of a project's a
 ```mermaid
 block-beta
   columns 2
-  h1["Cmd+K, today"] h2["Cmd+K, with hosts"]
+  h1["Cmd+P, today"] h2["Cmd+P, with hosts"]
   a1["All projects"] a2["All projects"]
   b1["geckit, trailmap, pinch"] b2["LOCAL: geckit, trailmap, pinch"]
   c1["Add a folder..."] c2["DEVBOX (dot): All on devbox, trailmap, llm-eval, Add a folder on devbox..."]
@@ -318,6 +318,6 @@ A conversation on a host moves between its columns exactly as a local one. Out o
 
 - Local and remote sessions side by side: section 3, one board.
 - Connecting a host: Settings, Hosts, and the sheet in section 4.
-- Switching: narrowing by "All on devbox" in Cmd+K; moving between conversations on different hosts with Cmd+P and Ctrl+Tab, which hold all of them.
+- Switching: narrowing by "All on devbox" in Cmd+P; moving between conversations on different hosts with Cmd+K and Ctrl+Tab, which hold all of them.
 - Working across several sessions on several hosts: nothing is a mode, so any mix is on the board at once, and questions from all of them arrive the same way.
 - Not covered yet: whether the phone should reach a host while the computer running GeckIt sleeps (it cannot here).

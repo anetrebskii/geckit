@@ -3435,7 +3435,7 @@ button.tag.work {
   opacity: 0;
 }
 
-/* Cmd+P: every conversation, in every project */
+/* Search conversations across projects. */
 
 .switcher {
   top: 12vh;
@@ -7473,7 +7473,7 @@ html.framed .board-head {
   border-color: transparent;
 }
 
-/* The search says it is there rather than waiting behind a key: the Cmd+P field itself, in the head, its rows under it. */
+/* The search says it is there rather than waiting behind a key: the Cmd+K field itself, in the head, its rows under it. */
 .board-search {
   position: relative;
   display: flex;
@@ -7496,7 +7496,21 @@ html.framed .board-head {
   max-width: 520px;
 }
 
-.board-search:not(:hover, :focus-within) .keys {
+.board-search-key {
+  flex: none;
+  padding: 0 4px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+html.phone .board-search-key {
   display: none;
 }
 
@@ -7511,7 +7525,7 @@ html.framed .board-head {
   border-color: var(--accent);
 }
 
-/* By the element, as the Cmd+P field is: a class alone loses to input[type='text']. */
+/* By the element, as the Cmd+K field is: a class alone loses to input[type='text']. */
 .board-search input {
   flex: 1;
   min-width: 0;

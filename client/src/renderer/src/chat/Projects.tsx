@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 
 import { Icon } from '../ui/Icon'
-import { MOD } from '../ui/Shortcuts'
+import { FOLDER_FILTER_KEY, MOD } from '../ui/Shortcuts'
 import { homeOf, profileOf, shownProjects } from '../../../shared/api'
 import { PROJECT_COLORS, projectColor } from '../../../shared/project-color'
 import { besideName, hostOf, stateLine } from '../../../shared/hosts'
@@ -557,7 +557,7 @@ export function Projects({ chat, single, disabled = false }: { readonly chat: Ch
         className={single === undefined ? `project no-drag${chat.chosen.length === 0 ? ' idle' : ''}` : 'project no-drag new-task-folder'}
         disabled={disabled}
         aria-label={single === undefined ? undefined : 'Folder'}
-        title={single === undefined ? `Switch folder (${MOD}+K)` : single.root === undefined || single.root === '' ? 'Choose a folder' : rootLabel(single.root)}
+        title={single === undefined ? `Switch folder (${MOD}+${FOLDER_FILTER_KEY})` : single.root === undefined || single.root === '' ? 'Choose a folder' : rootLabel(single.root)}
         onClick={(event) => setAnchor(event.currentTarget.getBoundingClientRect())}
       >
         <Icon name="folder" />
@@ -565,7 +565,7 @@ export function Projects({ chat, single, disabled = false }: { readonly chat: Ch
           {single === undefined ? chat.root === undefined ? 'Choose a folder' : chosenName(chat) : <span className="lines"><span className="name">{single.root === undefined || single.root === '' ? 'Choose a folder' : projectLabel(single.root)}</span>{single.root === undefined || single.root === '' ? null : <span className="says">{rootLabel(single.root)}</span>}</span>}
         </span>
         {single === undefined ? <span className="spacer" /> : null}
-        {single === undefined ? <span className="keys">{MOD}+K</span> : null}
+        {single === undefined ? <span className="keys">{MOD}+{FOLDER_FILTER_KEY}</span> : null}
         <Icon name="down" size={11} />
       </button>
       <ProjectMenu chat={chat} {...(single === undefined ? {} : { single })} anchor={anchor} onClose={close} />

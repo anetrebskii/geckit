@@ -14,7 +14,7 @@ import { Icon } from '../ui/Icon'
 import { Menu, Picker } from '../ui/Menu'
 import { SettingsDialog } from '../ui/SettingsDialog'
 import type { Section } from '../ui/SettingsDialog'
-import { MOD, ShortcutsDialog } from '../ui/Shortcuts'
+import { FOLDER_FILTER_KEY, MOD, ShortcutsDialog, TASK_SEARCH_KEY } from '../ui/Shortcuts'
 import { Board, keptTask, NewTask, TopBar } from './Board'
 import { movedOrder, ordered } from '../../../shared/order'
 import { CutOffDialog } from './CutOff'
@@ -144,7 +144,7 @@ export function Chat(): React.JSX.Element {
     if (width < NAMES_FOLD) setNavOver((shown) => !shown)
     else change({ navNames: !navNames })
   }, [width, change, navNames])
-  // Cmd+P from another place searches the board once it is no longer covered.
+  // Cmd+K from another place searches the board once it is no longer covered.
   const searchAfter = useRef(false)
   useEffect(() => {
     const parts = frame.current?.querySelectorAll<HTMLElement>(':scope > .board-head, :scope > .board, :scope > .sidebar, :scope > .talk') ?? []
@@ -523,7 +523,7 @@ export function Chat(): React.JSX.Element {
         if (wanted !== undefined) chat.show(wanted)
         return
       }
-      if (meta && event.key === 'p') {
+      if (meta && !event.altKey && !event.shiftKey && event.key.toUpperCase() === TASK_SEARCH_KEY) {
         event.preventDefault()
         // The board has the search as a field of its own; the key goes to it rather than opening a second one over it.
         const inBoard = document.querySelector<HTMLInputElement>('.board-search-field')
@@ -533,6 +533,7 @@ export function Chat(): React.JSX.Element {
           searchAfter.current = true
           go('tasks')
         }
+        return
       }
       if (meta && event.shiftKey && event.key.toLowerCase() === 'n') {
         event.preventDefault()
@@ -545,13 +546,14 @@ export function Chat(): React.JSX.Element {
         if (place !== 'tasks') go('tasks')
         setForm('task')
       }
-      if (meta && event.key === 'k') {
+      if (meta && !event.altKey && !event.shiftKey && event.key.toUpperCase() === FOLDER_FILTER_KEY) {
         event.preventDefault()
         if (place !== 'tasks') go('tasks')
         // The button is the control; pressing it is what opens the menu in its place.
         const folder = document.querySelector<HTMLButtonElement>('.project')
         if (folder === null) window.dispatchEvent(new Event('geckit:folders'))
         else folder.click()
+        return
       }
       if (event.key === 'F2' && chat.session !== undefined) {
         event.preventDefault()
