@@ -1,7 +1,8 @@
+import { modelLabel, useProviderModels } from '../provider-models'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
-import type { ClaudeModel, Settings } from '../../../shared/api'
+import type { Settings } from '../../../shared/api'
 import { DEFAULT_COMPACT_AT } from '../../../shared/manager'
 import type { ManagerConfig, ManagerView } from '../../../shared/manager'
 import { llmProviderInfo } from '../../../shared/providers'
@@ -22,22 +23,14 @@ const PROJECTS = 'Works in all projects, current and future, across every profil
 /** What Manager's setup reads and changes, on the desktop's section and the phone's group alike. */
 function useManagerSetup(settings: Settings) {
   const view = useManager()
-  const [reload, setReload] = useState(0)
-  const [fetched, setFetched] = useState<{ readonly key: string; readonly models: readonly ClaudeModel[] | undefined }>()
   const [saving, setSaving] = useState(false)
   const [confirm, setConfirm] = useState<{ readonly kind: 'restart' }>()
   const [error, setError] = useState('')
   const provider = view?.config.provider ?? 'claude'
   const model = view?.config.chatModel ?? ''
-  const key = `${provider}:${String(reload)}`
-  const loading = fetched?.key !== key
-  const models = loading ? undefined : fetched.models
-  const modelError = !loading && models === undefined
-  useEffect(() => {
-    let here = true
-    void window.geckit.chat.models(undefined, provider).then((found) => { if (here) setFetched({ key, models: found }) }, () => { if (here) setFetched({ key, models: undefined }) })
-    return () => { here = false }
-  }, [provider, key])
+  const { said, catalog: models, ask: retryModels } = useProviderModels(provider)
+  const loading = said === 'unasked' || said === 'asking'
+  const modelError = said === 'unsaid'
   const run = async (action: () => Promise<ManagerView>): Promise<void> => {
     setSaving(true)
     setError('')
@@ -56,13 +49,13 @@ function useManagerSetup(settings: Settings) {
     configure({ provider: chosen.provider, chatModel: '' })
   }
   const pickModel = (value: string): void => { if (value !== model) configure({ chatModel: value }) }
-  const modelName = model === '' ? 'Provider default' : models?.find((one) => one.value === model)?.name ?? model
+  const modelName = modelLabel(models, model, 'Provider default')
   const assistantName = llmProviderInfo(provider, 'stream', settings.providerPlugins).name
   const compactAt = view?.config.compactAt ?? DEFAULT_COMPACT_AT
   const compactChoices: Choice[] = [0, ...new Set([...COMPACT_SIZES, ...(compactAt === 0 ? [] : [compactAt])])].sort((a, b) => a - b).map((tokens) => ({ value: String(tokens), label: compactLabel(tokens) }))
   const pickCompact = (value: string): void => { if (Number(value) !== compactAt) void run(() => window.geckit.manager.configure({ compactAt: Number(value) })) }
   const compactNote = available?.compacts === false ? `${assistantName} can't compact conversations. Manager's conversation keeps growing.` : COMPACT_NOTE
-  return { compactAt, compactChoices, pickCompact, compactNote, view, provider, model, loading, modelError, saving, confirm, setConfirm, error, setError, run, modelUnavailable, available, choices, modelChoices, pickProvider, pickModel, modelName, assistantName, retryModels: () => setReload((count) => count + 1) }
+  return { compactAt, compactChoices, pickCompact, compactNote, view, provider, model, loading, modelError, saving, confirm, setConfirm, error, setError, run, modelUnavailable, available, choices, modelChoices, pickProvider, pickModel, modelName, assistantName, retryModels }
 }
 
 export function ManagerSettings({ settings, embedded = false }: { readonly settings: Settings; readonly embedded?: boolean }): React.JSX.Element {

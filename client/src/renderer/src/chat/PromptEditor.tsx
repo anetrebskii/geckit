@@ -1,9 +1,10 @@
+import { modelLabel, useProviderModels } from '../provider-models'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { assistantsIn, modelName, shownProjects } from '../../../shared/api'
 import { resolvedModel } from '../../../shared/model-details'
 import { isCodexProvider, llmProviderInfo, providerModel, providerReasoning, selectableProviders } from '../../../shared/providers'
-import type { ClaudeModel, ModelsSaid, SessionProvider, Shortcut, ShortcutDraft } from '../../../shared/api'
+import type { SessionProvider, Shortcut, ShortcutDraft } from '../../../shared/api'
 import { isRemote } from '../../../shared/hosts'
 import { cronOf, describeCron, nextRun, WEEKDAYS, whenOf } from '../../../shared/schedule'
 import type { When } from '../../../shared/schedule'
@@ -128,19 +129,8 @@ export function PromptEditor({
   const info = llmProviderInfo(provider, 'stream', chat.settings.providerPlugins)
   const available = enabled.includes(provider) && (info.localOnly !== true || !isRemote(draft.root))
   const assistant = info.name
-  const [askedModels, setAskedModels] = useState<{ readonly provider: SessionProvider; readonly root: string; readonly said: ModelsSaid }>()
-  useEffect(() => {
-    if (manager || !available) return
-    let current = true
-    void window.geckit.chat.models(draft.root || undefined, provider).then((said) => {
-      if (current) setAskedModels({ provider, root: draft.root, said: said ?? 'unsaid' })
-    }).catch(() => {
-      if (current) setAskedModels({ provider, root: draft.root, said: 'unsaid' })
-    })
-    return () => { current = false }
-  }, [draft.root, provider, available, manager])
-  const modelsSaid = available && askedModels?.provider === provider && askedModels.root === draft.root ? askedModels.said : 'unasked'
-  const catalog: readonly ClaudeModel[] | undefined = Array.isArray(modelsSaid) ? modelsSaid : undefined
+  const { said: modelsSaid, catalog: loaded } = useProviderModels(provider, draft.root || undefined, !manager && available)
+  const catalog = available ? loaded : undefined
   // Kept apart from the line itself, so a cron being typed that happens to spell "every day" stays a cron line.
   const [repeats, setRepeats] = useState<Repeats>(() => draft.recurrence !== undefined ? 'custom' : whenOf(draft.cron ?? FIRST_CRON).kind)
   const [custom, setCustom] = useState(false)
@@ -192,7 +182,6 @@ export function PromptEditor({
   ]
   const model = draft.model ?? ''
   const selectedModel = resolvedModel(catalog, model)
-  const modelLabel = model === '' ? 'Default' : selectedModel?.name ?? model
   const reasoning = draft.reasoning ?? ''
   const reasoningChoices = [
     { value: '', label: selectedModel?.defaultReasoning === undefined ? 'Default' : `Default (${selectedModel.defaultReasoning === 'xhigh' ? 'Extra high' : selectedModel.defaultReasoning.charAt(0).toUpperCase() + selectedModel.defaultReasoning.slice(1)})` },
@@ -366,7 +355,7 @@ export function PromptEditor({
           <div className="shortcut-setting">
             <span>Model</span>
             <Picker
-              label={modelLabel}
+              label={modelLabel(catalog, model)}
               choices={models}
               chosen={model}
               className="select"

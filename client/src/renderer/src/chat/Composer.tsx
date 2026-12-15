@@ -1,3 +1,4 @@
+import { modelLabel } from '../provider-models'
 import { typed } from '../time-marks'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -300,12 +301,7 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
         ]),
   ]
 
-  const named = Array.isArray(chat.models)
-    ? (chat.models.find((one) => one.value === chat.model)?.name ?? (chat.model === '' ? 'Default' : chat.model))
-    : chat.model === ''
-      ? 'Default'
-      : chat.model
-
+  const named = modelLabel(chat.models, chat.model)
   const catalog: readonly ClaudeModel[] | undefined = Array.isArray(chat.models) ? chat.models : undefined
   const reasoningModel = resolvedModel(catalog, chat.model || chat.session?.model)
   const showReasoning = isCodexProvider(chat.provider) || reasoningModel?.reasoning?.length

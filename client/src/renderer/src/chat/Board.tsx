@@ -1,3 +1,4 @@
+import { modelLabel, useProviderModels } from '../provider-models'
 import { typed } from '../time-marks'
 import { EmployeeCardAssign, EmployeeFilter, EmployeeSelect } from '../employees/Employees'
 import type { Employee } from '../../../shared/employees'
@@ -5,7 +6,7 @@ import { ProviderIcon } from './ProviderIcon'
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { assistantFor, ANYWHERE, BOARD_COLUMNS, columnOf, columnShown, goalMet, homeOf, letsGo, SESSION_STATUSES, shownProjects, taskNumber } from '../../../shared/api'
-import type { ChatSession, ClaudeModel, ModelsSaid, ReasoningEffort, RecordedFrame, SessionImage, SessionProvider, SessionStatus } from '../../../shared/api'
+import type { ChatSession, ReasoningEffort, RecordedFrame, SessionImage, SessionProvider, SessionStatus } from '../../../shared/api'
 import { landingIndex, movedOrder, ordered } from '../../../shared/order'
 import { resolvedModel } from '../../../shared/model-details'
 import { isCodexProvider, llmProviderInfo, modelPreference, providerModel, providerReasoning, reasoningPreference, selectableProviders } from '../../../shared/providers'
@@ -985,18 +986,8 @@ export function NewTask({
   const provider = assistantFor(chat.settings, question ? '' : root)
   const providerInfo = llmProviderInfo(provider, 'stream', chat.settings.providerPlugins)
   const modelRoot = question ? undefined : root || undefined
-  const [models, setModels] = useState<{ readonly provider: SessionProvider; readonly root: string | undefined; readonly said: ModelsSaid }>()
-  useEffect(() => {
-    let current = true
-    void window.geckit.chat.models(modelRoot, provider).then((said) => {
-      if (current) setModels({ provider, root: modelRoot, said: said ?? 'unsaid' })
-    }).catch(() => {
-      if (current) setModels({ provider, root: modelRoot, said: 'unsaid' })
-    })
-    return () => { current = false }
-  }, [modelRoot, provider])
+  const { said: models, catalog } = useProviderModels(provider, modelRoot)
   const model = providerModel(chat.settings, provider)
-  const catalog: readonly ClaudeModel[] | undefined = models?.provider === provider && models.root === modelRoot && Array.isArray(models.said) ? models.said : undefined
   const selectedModel = resolvedModel(catalog, model)
   const reasoning = providerReasoning(chat.settings, provider) ?? ''
   const showReasoning = isCodexProvider(provider) || Boolean(selectedModel?.reasoning?.length)
@@ -1007,7 +998,7 @@ export function NewTask({
     <>
       <label className={ON_PHONE ? 'phone-task-cell' : 'new-task-label'}>
         Model
-        {ON_PHONE ? <span className="phone-task-selected" aria-hidden="true"><b>{model === '' ? 'Default' : selectedModel?.name ?? model}</b><Icon name="right" size={14} /></span> : null}
+        {ON_PHONE ? <span className="phone-task-selected" aria-hidden="true"><b>{modelLabel(catalog, model)}</b><Icon name="right" size={14} /></span> : null}
         <select
           className="new-task-where task-model-select"
           value={model}
@@ -1019,8 +1010,8 @@ export function NewTask({
           }}
         >
           <option value="">Default</option>
-          {model === '' || catalog?.some((one) => one.value === model) ? null : <option value={model}>{model}</option>}
-          {catalog === undefined ? <option disabled>{models?.provider === provider && models.root === modelRoot && models.said === 'unsaid' ? 'Models unavailable' : `Asking ${providerInfo.name}...`}</option> : catalog.map((one) => <option key={one.value} value={one.value} disabled={one.disabled} title={one.says}>{one.name}</option>)}
+          {model === '' || catalog?.some((one) => one.value === model) ? null : <option value={model}>{modelLabel(catalog, model)}</option>}
+          {catalog === undefined ? <option disabled>{models === 'unsaid' ? 'Models unavailable' : `Asking ${providerInfo.name}...`}</option> : catalog.map((one) => <option key={one.value} value={one.value} disabled={one.disabled} title={one.says}>{one.name}</option>)}
         </select>
       </label>
       {!showReasoning ? null : <label className={ON_PHONE ? 'phone-task-cell' : 'new-task-label'}>

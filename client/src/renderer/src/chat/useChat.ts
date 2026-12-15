@@ -1,3 +1,4 @@
+import { useProviderModels } from '../provider-models'
 import { ON_PHONE } from '../on-phone'
 import type { ChecklistEdit, TaskChecklist } from '../../../shared/checklists'
 import { taskChecklist } from '../../../shared/checklists'
@@ -14,7 +15,6 @@ import type {
   ChatSession,
   Lineup,
   ClaudeAccount,
-  ClaudeModel,
   ClaudeTransport,
   ModelsSaid,
   PlaceUsage,
@@ -197,8 +197,8 @@ export interface Chat {
   setMode: (mode: SessionMode) => void
   setModel: (model: string) => void
   setProvider: (provider: SessionProvider) => void
-  /** Asks which models the Claude Code that runs a project has: the chat's own project where none is given. */
-  askModels: (root?: string) => void
+  /** Asks which models the Claude Code that runs a project has for this chat. */
+  askModels: () => void
   send: (again?: string, said?: string) => void
   /** A general question, in no project, which the board and the list never show. */
   ask: (text: string, images?: readonly SessionImage[]) => Promise<void>
@@ -363,8 +363,6 @@ export function useChat(): Chat {
       return next
     })
   }, [])
-  // Which Claude Code the list is of, this computer's ('') or a host's by id: each has its own models, and a list is never shown for the other.
-  const [models, setModels] = useState<{ readonly on: string; readonly said: ModelsSaid }>({ on: '', said: 'unasked' })
   const [focusSeed, setFocusSeed] = useState(0)
   // The projects the list shows, kept from last time. None of them is every one of the profile's.
   const chosen = useMemo<readonly string[]>(() => {
@@ -704,21 +702,12 @@ export function useChat(): Chat {
   const nextChoice = shown.kind === 'session' ? nextChoices.get(shown.id) : undefined
   const model = nextChoice?.model ?? session?.chosen ?? (provider === 'claude' ? undefined : session?.model) ?? providerModel(settings, provider)
   const wantedReasoning = nextChoice?.reasoning ?? session?.reasoning ?? (session === undefined || isCodexProvider(provider) ? providerReasoning(settings, provider) : undefined)
-  const modelHost = root === undefined ? '' : hostOf(root) ?? ''
-  const catalog: readonly ClaudeModel[] | undefined = Array.isArray(models.said) && models.on === `${provider}:${modelHost}` ? models.said : undefined
+  // Which Claude Code the list is of, this computer's ('') or a host's by id: each has its own models, and a list is never shown for the other.
+  const { said: models, catalog, ask: askProviderModels } = useProviderModels(provider, root, isCodexProvider(provider) && (root === undefined || !isRemote(root)))
   const reasoningModel = resolvedModel(catalog, model || session?.model)
   const pickedReasoning = wantedReasoning && reasoningModel !== undefined && reasoningModel.reasoning?.some((one) => one.value === wantedReasoning) !== true ? '' : wantedReasoning
   const working = session?.state === 'working' || session?.state === 'asks'
 
-  useEffect(() => {
-    if (!isCodexProvider(provider) || (root !== undefined && isRemote(root))) return
-    let current = true
-    const on = `${provider}:`
-    void window.geckit.chat.models(root, provider).then((said) => {
-      if (current) setModels({ on, said: said ?? 'unsaid' })
-    })
-    return () => { current = false }
-  }, [provider, root])
   const draft = drafts[keyOf(shown)] ?? ''
 
   // What Send needs, kept where a callback can read it without being made
@@ -1218,7 +1207,7 @@ export function useChat(): Chat {
     plan,
     plans,
     plansAt,
-    models: models.on === `${provider}:${root === undefined ? '' : hostOf(root) ?? ''}` ? models.said : 'unasked',
+    models,
     mode,
     transport,
     provider,
@@ -1284,16 +1273,8 @@ export function useChat(): Chat {
     setProvider: (next) => {
       if (shownRef.current.kind === 'new' && enabled.includes(next)) change({ chatProvider: next })
     },
-    // Asked at every opening: main keeps the answer, and asks Claude Code again once another version of it answers. On a host it is that host's models, not this computer's.
-    askModels: (root) => {
-      const where = root ?? rootRef.current
-      const on = `${provider}:${where === undefined ? '' : hostOf(where) ?? ''}`
-      setModels((held) => (held.on === on && Array.isArray(held.said) ? held : { on, said: 'asking' }))
-      // An answer for a Claude Code asked about before another was is not this one's, and is let go.
-      void window.geckit.chat
-        .models(where, provider)
-        .then((said) => setModels((held) => (held.on !== on ? held : { on, said: said ?? (Array.isArray(held.said) ? held.said : 'unsaid') })))
-        .catch(() => setModels((held) => held.on !== on ? held : { on, said: Array.isArray(held.said) ? held.said : 'unsaid' }))
+    askModels: () => {
+      askProviderModels()
       void readAccount(provider).then(setAccount, () => undefined)
     },
     send,

@@ -1,6 +1,7 @@
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { ChatSession, SessionItem, SessionItems, Settings } from '../../../shared/api'
+import { useModelLabel } from '../provider-models'
 import { columnOf } from '../../../shared/api'
 import { parentOf } from '../../../shared/task-links'
 import type { ManagerDecision, ManagerThread, ManagerView } from '../../../shared/manager'
@@ -342,7 +343,9 @@ export function ManagerChat({ view: all, settings, connected = true, onSettings,
     setError('')
     void (view.state === 'paused' ? window.geckit.manager.resume() : window.geckit.manager.retry()).catch((caught: Error) => setError(caught.message))
   }
-  const assistantName = llmProviderInfo(thread?.provider ?? managerAssistant(view), undefined, settings.providerPlugins).name
+  const assistant = thread?.provider ?? managerAssistant(view)
+  const model = useModelLabel(assistant, thread?.model ?? view.session?.model ?? '')
+  const assistantName = llmProviderInfo(assistant, undefined, settings.providerPlugins).name
   const [clearAsked, setClearAsked] = useState(0)
   const [askCompact, setAskCompact] = useState(false)
   const cant = drafting ? 'This thread has no Manager session yet.' : cantCompact(view, thread, connected, assistantName)
@@ -355,7 +358,7 @@ export function ManagerChat({ view: all, settings, connected = true, onSettings,
   const spendRows: (readonly [string, string])[] = spend?.used === undefined ? [] : [['Context', spend.window === undefined ? `${tokens(spend.used)} tokens` : `${tokens(spend.used)} / ${tokens(spend.window)}`], ...(spend.cost === undefined ? [] : [[spend.costKind === 'billed' ? 'Billed cost' : 'API equivalent', money(spend.cost, spend.currency)] as const])]
   const naming: readonly Choice[] = drafting || thread === undefined ? [] : [{ value: 'rename', label: 'Rename', disabled: !connected }, ...(thread.named === true ? [{ value: 'original', label: 'Use original name', disabled: !connected }] : [])]
   const phoneActions: readonly Choice[] = [...naming, ...(drafting || view.session === undefined ? [] : [{ value: 'compact', label: 'Compact', says: cant ?? 'Summarise it so far to free up its context', disabled: cant !== undefined }, { value: 'clear', label: 'Clear', says: 'Remove its messages and context', danger: true, disabled: !connected || view.appChat !== true }])]
-  const details: (readonly [string, string])[] = [['Assistant', assistantName], ['Model', thread === undefined ? view.session?.model ?? 'Default' : thread.model === '' ? 'Default' : thread.model], ['Managed workers', String(all.workers.length)], ...Object.entries(thread?.labels ?? {})]
+  const details: (readonly [string, string])[] = [['Assistant', assistantName], ['Model', model], ['Managed workers', String(all.workers.length)], ...Object.entries(thread?.labels ?? {})]
   const notices = [
     !view.config.enabled ? <p key="off">{ON_PHONE && view.session === undefined ? 'Set up Manager on your computer, then chat here.' : 'Manager disabled. History is kept.'}</p> : view.state === 'paused' ? <p key="paused">Manager paused</p> : view.state === 'blocked' ? <p key="blocked">Manager unavailable</p> : null,
     view.error === undefined ? null : <p key="error" className="manager-error" role="status">{view.error}</p>,

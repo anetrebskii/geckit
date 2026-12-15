@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom'
 
 import type { Settings } from '../../../shared/api'
-import { modelName } from '../../../shared/api'
+import { useModelLabel } from '../provider-models'
 import type { ManagerThread, ManagerView } from '../../../shared/manager'
 import { MANAGER_MAIN_THREAD } from '../../../shared/manager'
 import { useBack } from '../phone-back'
@@ -95,6 +95,10 @@ export function ManagerPhone({ settings, onBack, onSettings, onOpen, back = 'Bac
   </>
 }
 
+function ThreadModel({ thread }: { readonly thread: ManagerThread }): string {
+  return useModelLabel(thread.provider, thread.model)
+}
+
 /** Manager's conversations as Questions lists its own: those needing an answer first, then the newest, each with where it is from and its model. */
 function ManagerList({ view, connected, onPick, onRename }: { readonly view: ManagerView; readonly connected: boolean; readonly onPick: (id: string) => void; readonly onRename: (id: string) => void }): React.JSX.Element {
   const [now, setNow] = useState(() => Date.now())
@@ -118,7 +122,7 @@ function ManagerList({ view, connected, onPick, onRename }: { readonly view: Man
         <div className="phone-row-text">
           <div className="phone-row-line"><span className="phone-row-title">{threadName(thread)}</span><span className="phone-row-time">{ago(thread.at, now)}</span></div>
           {said === '' ? null : <div className={thread.state === 'asks' ? 'phone-row-asks' : `phone-row-said${thread.state === 'working' ? ' doing' : ''}`}>{said}</div>}
-          <div className="phone-row-meta"><span className="phone-row-tag">{thread.place === undefined ? 'GeckIt' : threadFrom(thread)}</span><span className="phone-row-tag">{thread.model === '' ? 'Default model' : modelName(thread.model)}</span></div>
+          <div className="phone-row-meta"><span className="phone-row-tag">{thread.place === undefined ? 'GeckIt' : threadFrom(thread)}</span><span className="phone-row-tag">{thread.model === '' ? 'Default model' : <ThreadModel thread={thread} />}</span></div>
         </div>
       </SwipeRow>
     })}</div>}

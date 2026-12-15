@@ -1,6 +1,7 @@
+import { modelLabel, useProviderModels } from '../provider-models'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import type { CorrectAction, ModelsSaid, SessionProvider, Settings } from '../../../shared/api'
+import type { CorrectAction, SessionProvider, Settings } from '../../../shared/api'
 import { assistantFor, assistantsIn, modelName } from '../../../shared/api'
 import { isCodexProvider, llmProviderInfo, registerProviderInfo, selectableProviders } from '../../../shared/providers'
 import { Icon } from '../ui/Icon'
@@ -40,15 +41,14 @@ export function Correct({
   const [copied, setCopied] = useState(false)
   const [asking, setAsking] = useState(false)
   const [custom, setCustom] = useState('')
-  // What claude says it has. Asked when the menu is opened, because asking it means starting it.
-  const [models, setModels] = useState<{ readonly provider: SessionProvider; readonly said: ModelsSaid }>()
+
   const field = useRef<HTMLTextAreaElement>(null)
   const instruction = useRef<HTMLInputElement>(null)
 
   const enabled = assistantsIn(settings)
   const provider = assistantFor({ ...settings, chatProvider: settings.correctProvider })
   const model = isCodexProvider(provider) ? settings.correctCodexModel : settings.correctPlanModel
-  const catalog = models?.provider === provider ? models.said : 'unasked'
+  const { said, catalog, ask: askModels } = useProviderModels(provider, undefined, false)
   const assistant = llmProviderInfo(provider, 'stream', settings.providerPlugins).name
 
   useEffect(() => field.current?.focus(), [])
@@ -125,7 +125,7 @@ export function Correct({
 
   const planChoices: readonly Choice[] = [
     { value: '', label: 'Default', says: provider === 'claude' ? 'Haiku' : 'As Codex is set up' },
-    ...(Array.isArray(catalog)
+    ...(catalog !== undefined
       ? catalog.map((one) =>
           one.disabled === true
             ? { value: one.value, label: one.name, disabled: true, ...(one.says === undefined ? {} : { says: one.says }) }
@@ -134,18 +134,13 @@ export function Correct({
       : [
           {
             value: '__asking',
-            label: catalog === 'asking' ? `Asking ${assistant}...` : `${assistant} did not say which models it has`,
+            label: said === 'asking' ? `Asking ${assistant}...` : `${assistant} did not say which models it has`,
             disabled: true,
           },
         ]),
   ]
 
-  // Asked at every opening: main keeps the answer, and asks Claude Code again once another version of it answers.
-  const askModels = (): void => {
-    if (!Array.isArray(catalog)) setModels({ provider, said: 'asking' })
-    void window.geckit.chat.models(undefined, provider).then((said) => setModels({ provider, said: said ?? 'unsaid' })).catch(() => setModels({ provider, said: 'unsaid' }))
-  }
-  const named = (Array.isArray(catalog) ? catalog.find((one) => one.value === model)?.name : undefined) ?? (model === '' ? 'Default' : model)
+  const named = modelLabel(catalog, model)
 
   return (
     <div className="correct">

@@ -1,7 +1,8 @@
+import { modelLabel, useProviderModels } from '../provider-models'
 import { typed } from '../time-marks'
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 
-import type { ClaudeModel, Settings } from '../../../shared/api'
+import type { Settings } from '../../../shared/api'
 import type { ManagerRequestReceipt, ManagerSendRequest, ManagerThread, ManagerView } from '../../../shared/manager'
 import { MANAGER_CHAT_UPDATE } from '../../../shared/manager'
 import { llmProviderInfo } from '../../../shared/providers'
@@ -64,18 +65,12 @@ const AGAIN = 'Another model reads the whole conversation again at your next mes
 
 /** The conversation's assistant, which stays as it was given, and its model, changed here as in any conversation. */
 function ModelControls({ thread, settings, disabled, onModel }: { readonly thread: ManagerThread; readonly settings: Settings; readonly disabled: boolean; readonly onModel: (model: string) => void }): React.JSX.Element {
-  const [models, setModels] = useState<{ readonly provider: string; readonly list: readonly ClaudeModel[] | 'asking' | 'unknown' }>()
-  const ask = (): void => {
-    if (models?.provider === thread.provider && models.list !== 'unknown') return
-    setModels({ provider: thread.provider, list: 'asking' })
-    void window.geckit.chat.models(undefined, thread.provider).then((found) => setModels({ provider: thread.provider, list: found ?? 'unknown' }), () => setModels({ provider: thread.provider, list: 'unknown' }))
-  }
-  const list = models?.provider === thread.provider ? models.list : undefined
+  const { said, catalog: list, ask } = useProviderModels(thread.provider, undefined, false)
   const assistant = llmProviderInfo(thread.provider, 'stream', settings.providerPlugins).name
-  const named = thread.model === '' ? 'Default' : Array.isArray(list) ? list.find((one) => one.value === thread.model)?.name ?? thread.model : thread.model
+  const named = modelLabel(list, thread.model)
   const choices = [
     { value: '', label: 'Default', says: `as ${assistant} is set up` },
-    ...(Array.isArray(list) ? list.filter((one) => one.value !== '').map((one) => ({ value: one.value, label: one.name, ...(one.disabled === true ? { disabled: true } : {}), ...(one.says === undefined ? {} : { says: one.says }) })) : [{ value: '__asking', label: list === 'unknown' ? `${assistant} did not say which models it has` : `Asking ${assistant}...` }]),
+    ...(list !== undefined ? list.filter((one) => one.value !== '').map((one) => ({ value: one.value, label: one.name, ...(one.disabled === true ? { disabled: true } : {}), ...(one.says === undefined ? {} : { says: one.says }) })) : [{ value: '__asking', label: said === 'unsaid' ? `${assistant} did not say which models it has` : `Asking ${assistant}...` }]),
   ]
   return <>
     <Picker className="picker assistant-picker" label={assistant} title="Assistant" chosen={thread.provider} disabled choices={[{ value: thread.provider, label: assistant, says: 'Each Manager conversation keeps the assistant it was started with.' }]} onPick={() => undefined} />

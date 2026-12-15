@@ -7,7 +7,7 @@ import { saveShortcut } from '../../../shared/shortcut-save'
 import { Icon } from '../ui/Icon'
 import { Menu } from '../ui/Menu'
 import { MOD } from '../ui/Shortcuts'
-import { assigneeOf, modelShown, WhenMenu, WhoMark } from './PromptRow'
+import { assigneeOf, useShortcutModel, WhenMenu, WhoMark } from './PromptRow'
 import type { ShortcutChat } from './PromptEditor'
 import { projectLabel, tint } from './project'
 
@@ -20,6 +20,16 @@ interface Note {
   readonly text: string
   readonly wrong?: boolean
   readonly undo?: { readonly before: Shortcut }
+}
+
+function CalendarChip({ prompt, title, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { readonly prompt: Shortcut }): React.JSX.Element {
+  const model = useShortcutModel(prompt)
+  return <button {...props} title={model === undefined ? title : `${title} · ${model}`} />
+}
+
+function CalendarModel({ prompt }: { readonly prompt: Shortcut }): React.JSX.Element | null {
+  const model = useShortcutModel(prompt)
+  return model === undefined ? null : <small>{model}</small>
 }
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -127,32 +137,31 @@ export function ScheduledCalendar({
 
   const chip = (prompt: Shortcut, inPopover = false): React.JSX.Element => {
     const who = assigneeOf(chat, prompt)
-    const model = modelShown(prompt)
     const props = chipProps(prompt)
     return (
-      <button
+      <CalendarChip
+        prompt={prompt}
         key={prompt.id}
         {...props}
         className={`cal-chip${isProblem(prompt) ? ' problem' : ''}${dragging === prompt.id ? ' dragging' : ''}`}
-        title={`${prompt.name}, ${clockText(prompt.at ?? 0, zone)} · ${who.name}${model === undefined ? '' : ` · ${model}`}`}
+        title={`${prompt.name}, ${clockText(prompt.at ?? 0, zone)} · ${who.name}`}
         {...(inPopover ? { draggable: false, onClick: (event: React.MouseEvent<HTMLButtonElement>) => { event.stopPropagation(); if (open !== undefined) setOpen({ kind: 'chip', id: prompt.id, anchor: open.anchor }) } } : {})}
       >
         <i />
         <span>{prompt.name}</span>
         <time>{clockText(prompt.at ?? 0, zone)}</time>
-      </button>
+      </CalendarChip>
     )
   }
 
   const card = (prompt: Shortcut): React.JSX.Element => {
     const who = assigneeOf(chat, prompt)
-    const model = modelShown(prompt)
     return (
       <button key={prompt.id} {...chipProps(prompt)} className={`wk-card${isProblem(prompt) ? ' problem' : ''}${dragging === prompt.id ? ' dragging' : ''}`}>
         <time>{clockText(prompt.at ?? 0, zone)}</time>
         <b className="t">{prompt.name}</b>
         <span className="who"><WhoMark chat={chat} prompt={prompt} size={18} /><span>{who.name}</span></span>
-        {model === undefined ? null : <small>{model}</small>}
+        <CalendarModel prompt={prompt} />
         {prompt.outcome?.state === 'missed' ? <small className="trouble">Missed</small> : prompt.outcome?.state === 'didnt-start' ? <small className="trouble">Didn't start</small> : null}
       </button>
     )
@@ -279,9 +288,9 @@ export function ScheduledCalendar({
   const menuOf = (id: string): Shortcut | undefined => prompts.find((one) => one.id === id)
   const chipMenu = open?.kind === 'chip' ? menuOf(open.id) : undefined
   const postponing = open?.kind === 'postpone' ? menuOf(open.id) : undefined
+  const model = useShortcutModel(chipMenu ?? postponing)
   const chipHead = (prompt: Shortcut): React.JSX.Element => {
     const who = assigneeOf(chat, prompt)
-    const model = modelShown(prompt)
     const problem = problemLine(prompt)
     return <div className="menu-head"><b>{prompt.name}</b>{problem === undefined ? <small>{[scheduledLead(prompt.at ?? 0, now, zone), who.name, projectLabel(prompt.root), ...(model === undefined ? [] : [model])].join(' · ')}</small> : <small className="trouble">{problem}</small>}</div>
   }

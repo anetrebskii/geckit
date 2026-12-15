@@ -27,7 +27,7 @@ let settings: ShortcutChat['settings'] = { ...DEFAULT_SETTINGS, projects: [proje
   { ...base, target: 'manager', id: 'manager-manual', name: 'Check recordings with Manager', prompt: 'Check new recordings and create tasks; preserve recordings and avoid duplicate tasks.' },
   { ...base, target: 'manager', id: 'manager-paused', name: 'Paused Manager cron', prompt: 'Check recordings and create tasks.', cron: '0 9 * * 1-5', on: false },
   { ...base, destination: { channel: 'channel:discord', destination: destinationMode === 'unavailable' ? 'deleted' : 'general', label: destinationMode === 'unavailable' ? '#removed-channel' : '#general · GeckIt' }, id: 'review', name: 'Review pending pull requests', prompt: 'Review pending pull requests and report actionable findings.', employeeId: 'engineer' },
-  { ...base, id: 'writing', name: 'Prepare product update', prompt: 'Write a product update using the approved feature list.', employeeId: 'writer' },
+  { ...base, id: 'writing', model: 'opus', name: 'Prepare product update', prompt: 'Write a product update using the approved feature list.', employeeId: 'writer' },
   { ...base, id: 'archived', name: 'Archived research timetable', prompt: 'Summarize the research queue.', employeeId: 'archived', cron: '0 9 * * 1-5' },
   { ...base, id: 'unknown', name: 'Missing employee assignment', prompt: 'Keep the saved assignment even when the employee catalog is unavailable.', employeeId: 'missing' },
   { ...base, id: 'unassigned', name: 'Unassigned manual shortcut', prompt: 'Check the current project.' },
@@ -68,9 +68,15 @@ const shortcuts: Geckit['shortcuts'] = {
   },
   remove: (id) => { fixture.removed.push(id); settings = { ...settings, shortcuts: settings.shortcuts.filter((one) => one.id !== id) }; publish() },
   run: async (id) => { fixture.runs.push(id); publish(); return settings.shortcuts.find((one) => one.id === id)?.target === 'manager' ? 'fixture-manager-session' : undefined },
+  postpone: async (id, at) => {
+    const one = settings.shortcuts.find((one) => one.id === id)
+    if (!one) throw new Error('Fixture shortcut missing')
+    return shortcuts.save({ ...one, at })
+  },
+  hold: () => undefined,
   onManage: () => () => undefined,
 }
-const chatNative: Pick<Geckit['chat'], 'models'> = { models: async () => [{ value: 'sonnet', name: 'Sonnet', isDefault: true }] }
+const chatNative: Pick<Geckit['chat'], 'models'> = { models: async () => [{ value: 'sonnet', name: 'Sonnet', isDefault: true }, { value: 'opus', id: 'claude-opus-5', name: 'Opus 5' }] }
 const employeeNative: Pick<Geckit['employees'], 'list' | 'on' | 'memory'> = { list: async () => ({ employees }), on: () => () => undefined, memory: async (id) => { const employee = employees.find((one) => one.id === id); if (employee === undefined) throw new Error('Fixture employee missing'); return { employee, conversations: [], availability: 'complete' } } }
 const native: Pick<Geckit, 'platform' | 'shortcuts'> & { readonly chat: typeof chatNative; readonly employees: typeof employeeNative } = { platform: 'darwin', shortcuts, chat: chatNative, employees: employeeNative }
 Object.defineProperty(window, 'geckit', { value: native })

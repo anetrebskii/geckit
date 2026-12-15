@@ -1,6 +1,7 @@
 import { useState } from 'react'
 
-import { assistantsIn, modelName } from '../../../shared/api'
+import { useModelLabel } from '../provider-models'
+import { assistantsIn } from '../../../shared/api'
 import type { ChatSession, Shortcut } from '../../../shared/api'
 import { llmProviderInfo } from '../../../shared/providers'
 import { isRemote } from '../../../shared/hosts'
@@ -62,7 +63,11 @@ export function runsOf(chat: Pick<ShortcutChat, 'everyone'>, prompt: Shortcut): 
 }
 
 /** The model, when it is not Default. */
-export const modelShown = (prompt: Shortcut): string | undefined => prompt.target === 'manager' || prompt.model === undefined || prompt.model === '' ? undefined : modelName(prompt.model)
+export function useShortcutModel(prompt?: Shortcut): string | undefined {
+  const value = prompt?.target === 'manager' ? '' : prompt?.model ?? ''
+  const label = useModelLabel(prompt?.provider ?? 'claude', value, prompt?.root)
+  return value === '' ? undefined : label
+}
 
 export const assigneeSearch = (chat: Pick<ShortcutChat, 'employees' | 'settings'>, prompt: Shortcut): string => `${prompt.name} ${prompt.prompt} ${projectLabel(prompt.root)} ${assigneeOf(chat, prompt).name}`.toLowerCase()
 
@@ -165,7 +170,7 @@ export function PromptRow({
   const info = llmProviderInfo(provider, 'stream', chat.settings.providerPlugins)
   const available = prompt.target === 'manager' || assistantsIn(chat.settings).includes(provider) && (info.localOnly !== true || !isRemote(prompt.root))
   const who = assigneeOf(chat, prompt)
-  const model = modelShown(prompt)
+  const model = useShortcutModel(prompt)
   const problem = isProblem(prompt)
   const folder = <span className="tinted" style={tint(projectColor(prompt.root, chat.settings))}>{projectLabel(prompt.root)}</span>
   const next = kind === 'repeating' ? nextSet(prompt, now, prompt.recurrence === undefined ? undefined : zone) : undefined
