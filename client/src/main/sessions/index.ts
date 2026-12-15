@@ -1294,10 +1294,15 @@ export class Sessions {
 
   /** The list as already held once every project in it was read, so a client connecting is not kept waiting on disk; it is read again behind the answer at most every 30 s, and changes reach clients as chat:sessions. */
   async kept(roots: readonly string[]): Promise<ChatSession[]> {
+    return (await this.keptForManager(roots)).filter((one) => !this.isManager(one.id))
+  }
+
+  /** As kept, with the Manager's own conversations. */
+  async keptForManager(roots: readonly string[]): Promise<ChatSession[]> {
     const read = roots.map((root) => this.#readAt.get(root))
-    if (read.some((at) => at === undefined)) return this.list(roots)
+    if (read.some((at) => at === undefined)) return this.allForManager(roots)
     if (Date.now() - Math.min(...read as number[]) > KEPT_LIST_FOR) setTimeout(() => { void this.refresh(roots).catch(() => undefined) }, 0)
-    return this.#listed(roots).filter((one) => !this.isManager(one.id))
+    return this.#listed(roots)
   }
 
   listStatus(): readonly SessionListStatus[] { return [...this.#listStatus.values()] }

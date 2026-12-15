@@ -310,7 +310,8 @@ export class ManagerOperations {
 
   async #worker(id: string, allowUnmanaged = false): Promise<ChatSession> {
     const projects = managerProjects(this.#deps.settings())
-    const worker = (await this.#deps.sessions.list(projects)).find((one) => one.id === id)
+    // The held list answers at once; disk is read again only for a worker newer than it.
+    const worker = (await this.#deps.sessions.kept(projects)).find((one) => one.id === id) ?? (await this.#deps.sessions.list(projects)).find((one) => one.id === id)
     const thread = this.#deps.managerThread?.() ?? 'main'
     if (this.#deps.sharedThread?.(thread) === true && (this.#deps.notes.all()[id]?.managerThread !== thread || this.#deps.authorized?.() === false)) throw new Error('This worker belongs to another Manager thread.')
     const currentProjects = managerProjects(this.#deps.settings())
@@ -574,7 +575,7 @@ export class ManagerOperations {
         const asked = flags.has('--tag') ? required(flags, '--tag') : undefined
         const tag = asked === undefined ? undefined : findTag(settings.taskTags, asked)
         if (asked !== undefined && tag === undefined) throw new Error(`No tag named "${asked.trim()}".`)
-        const all = (await this.#deps.sessions.list(managerProjects(settings))).filter((one) => one.question !== true && (!flags.has('--managed') || this.#deps.managed(one.id)) && (tag === undefined || one.tags?.includes(tag.id) === true) && (!team || this.#deps.notes.all()[one.id]?.managerThread === this.#deps.managerThread?.()))
+        const all = (await this.#deps.sessions.kept(managerProjects(settings))).filter((one) => one.question !== true && (!flags.has('--managed') || this.#deps.managed(one.id)) && (tag === undefined || one.tags?.includes(tag.id) === true) && (!team || this.#deps.notes.all()[one.id]?.managerThread === this.#deps.managerThread?.()))
         return JSON.stringify(all.map((one) => ({ observedAt: Date.now(), id: one.id, root: one.root, title: one.title, state: one.state, status: one.status, provider: providerOf(one.id), summary: one.stands, employeeId: one.employeeId, tags: knownTags(one.tags, settings.taskTags).map((tag) => tag.name), delivery: one.delivery, tasks: one.tasks, canStopTasks: one.canStopTasks === true, canInject: one.canInject === true, managed: this.#deps.managed(one.id), queued: one.queued?.length ?? 0, ...(one.checklist === undefined ? {} : { checklist: checklistSummary(one.checklist, false) }) })))
       }
       if (command === 'start') {

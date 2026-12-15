@@ -192,13 +192,26 @@ describe('Manager exact-session deletion', () => {
     expect(remove).not.toHaveBeenCalled()
   })
 
+  it('finds a worker newer than the held list by reading the list again', async () => {
+    const remove = vi.fn<NonNullable<NonNullable<SessionsDeps['disk']>['delete']>>(async () => true)
+    const f = await fixture(0, { disk: { list: async () => [], read: async () => undefined, has: async () => false, delete: remove } })
+    const managerId = (await f.manager.configure({ enabled: true })).session?.id
+    const worker = await f.sessions.startManaged({ root: f.root, mode: 'manual', text: 'Worker' }, 'manager', 'managed')
+    vi.spyOn(f.sessions, 'kept').mockResolvedValue([])
+    const read = vi.spyOn(f.sessions, 'list')
+    const operations = new ManagerOperations({ sessions: f.sessions, notes: f.notes, settings: f.settings, saveSettings: (change) => { f.set(change); return f.settings() }, owner: 'manager', managed: () => true, managerSession: () => managerId })
+    await operations.run(['sessions', 'delete', '--id', worker], 'newer-worker')
+    expect(read).toHaveBeenCalled()
+    expect(remove).toHaveBeenCalled()
+  })
+
   it('revalidates Manager identity after reading the worker and before deletion', async () => {
     const remove = vi.fn<NonNullable<NonNullable<SessionsDeps['disk']>['delete']>>(async () => true)
     const f = await fixture(0, { disk: { list: async () => [], read: async () => undefined, has: async () => false, delete: remove } })
     let managerId = (await f.manager.configure({ enabled: true })).session?.id
     const worker = await f.sessions.startManaged({ root: f.root, mode: 'manual', text: 'Worker' }, 'manager', 'managed')
-    const list = f.sessions.list.bind(f.sessions)
-    vi.spyOn(f.sessions, 'list').mockImplementationOnce(async (roots) => { const rows = await list(roots); managerId = 'replacement-manager'; return rows })
+    const list = f.sessions.kept.bind(f.sessions)
+    vi.spyOn(f.sessions, 'kept').mockImplementationOnce(async (roots) => { const rows = await list(roots); managerId = 'replacement-manager'; return rows })
     const operations = new ManagerOperations({ sessions: f.sessions, notes: f.notes, settings: f.settings, saveSettings: (change) => { f.set(change); return f.settings() }, owner: 'manager', managed: () => true, managerSession: () => managerId })
     await expect(operations.run(['sessions', 'delete', '--id', worker], 'stale-manager')).rejects.toThrow('no longer authorized')
     expect(remove).not.toHaveBeenCalled()
@@ -448,7 +461,7 @@ describe('Manager CLI delivery recovery', () => {
     const stored = JSON.parse(await readFile(path, 'utf8')) as Pick<ManagerView, 'config'>
     const args = ['sessions', 'attach', '--id', worker]
     await writeFile(path, JSON.stringify({ ...stored, decisions: [{ id: 'pending-attach', command: { id: 'attach', args }, title: 'Allow attach?', choices: [{ label: 'Allow', value: 'allow' }] }] }))
-    vi.spyOn(f.sessions, 'allForManager').mockResolvedValue(kind === 'unknown' ? [] : rows.map((row) => row.id !== worker ? row : { ...row, ...(kind === 'removed project' ? { project: '/unregistered' } : kind === 'manager' ? { manager: true } : { question: true }) }))
+    vi.spyOn(f.sessions, 'keptForManager').mockResolvedValue(kind === 'unknown' ? [] : rows.map((row) => row.id !== worker ? row : { ...row, ...(kind === 'removed project' ? { project: '/unregistered' } : kind === 'manager' ? { manager: true } : { question: true }) }))
     const restored = f.reload()
     expect((await restored.view()).decisions.map((one) => one.id)).toEqual(['pending-attach'])
     expect((await restored.view()).activity).toEqual([])

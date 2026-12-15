@@ -145,7 +145,7 @@ export function application(runtime: CoreRuntime) {
   const readOrders = async (said: string, recording?: Recording): Promise<Answered> => {
     planned = undefined
     const projects = getSettings().projects
-    const told: Told[] = (await sessions.list(projects)).map(({ id, title, root, state }) => ({ id, title, root, state }))
+    const told: Told[] = (await sessions.kept(projects)).map(({ id, title, root, state }) => ({ id, title, root, state }))
     try { await checkVpnIp(getSettings) } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
     const read = await askOrders(said, projects, told, undefined, runtime.hostNamed)
     if (read.error !== undefined) return { ok: false, error: read.error }

@@ -577,7 +577,7 @@ export class Manager {
   threadRecord(thread: string): Pick<ThreadRecord, 'id' | 'channel' | 'key' | 'place' | 'shared'> | undefined { return this.#threadRecord(thread) }
 
   async view(): Promise<ManagerView> {
-    this.#sessions = await this.#deps.sessions.allForManager(managerProjects(this.#deps.settings()))
+    this.#sessions = await this.#deps.sessions.keptForManager(managerProjects(this.#deps.settings()))
     this.#reconcileAttach()
     return this.#snapshot()
   }
