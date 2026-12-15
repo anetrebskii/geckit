@@ -586,20 +586,6 @@ export type TaskOutput =
   | { readonly kind: 'printed'; readonly text: string }
   | { readonly kind: 'helper'; readonly lines: readonly { readonly id: string; readonly who: 'asked' | 'said' | 'did'; readonly text: string }[] }
 
-/** One MCP server Claude Code has for a project, and the tool's word for how it stands: `connected`, `failed`, `needs-auth`, `pending`, `disabled`. */
-export interface McpServer {
-  readonly name: string
-  readonly status: string
-}
-
-/** One Chrome the extension is signed in to, as Claude in Chrome names it. A profile is its own browser. */
-export interface Browser {
-  readonly id: string
-  readonly name: string
-  /** The one Claude drives. */
-  readonly current: boolean
-}
-
 /** A picture sent with a message: what it is, and the picture itself as base64. */
 export interface SessionImage {
   readonly media: string

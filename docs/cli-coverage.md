@@ -203,8 +203,6 @@ Local/target availability and native boundaries inherit the area table. Protocol
 | `chat:watching` | Renderer focus/subscription bookkeeping; `sessions read` handles explicit read state |
 | `chat:read` | `sessions read` |
 | `chat:remote` | Native Claude Remote Control sign-in/lifecycle; distinct from GeckIt --host, no new credential/control bypass |
-| `chat:mcp` | `sessions mcp` |
-| `chat:browsers` | `sessions browsers` |
 | `chat:handOver` | `sessions release` |
 | `chat:shell` | Native terminal/shell interaction; intentionally no arbitrary shell exposed |
 | `chat:stopShell` | Native terminal/shell interaction; intentionally no arbitrary shell exposed |

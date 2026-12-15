@@ -14,7 +14,6 @@ import type {
   Answered,
   ConfigurationApi,
   Lineup,
-  Browser,
   CardAnswer,
   FileShown,
   Folders,
@@ -29,7 +28,6 @@ import type {
   HiddenFolder,
   CutOff,
   ErrorAnswer,
-  McpServer,
   CorrectRequest,
   GitState,
   PhoneView,
@@ -386,15 +384,6 @@ return {
     /** Remote Control on or off for a conversation: where it is on claude.ai, or why not. */
     remote: (id: string, on: boolean): Promise<{ readonly url?: string; readonly error?: string }> =>
       rendererTransport.invoke('chat:remote', id, on),
-    /** A project's MCP servers and how each stands, with one switched on or off first. Nothing where the tool would not say. */
-    mcp: (
-      root: string,
-      id: string | undefined,
-      change?: { readonly name: string; readonly enabled: boolean },
-    ): Promise<McpServer[] | undefined> => rendererTransport.invoke('chat:mcp', root, id, change),
-    /** The Chromes Claude in Chrome is signed in to, with one picked first. Nothing where the tool would not say. */
-    browsers: (root: string, id: string | undefined, pick?: string): Promise<Browser[] | undefined> =>
-      rendererTransport.invoke('chat:browsers', root, id, pick),
     /** Where the project's checkout stands. Asking also has the remote asked, now and then; what it says arrives through onGit. */
     git: (root: string): Promise<GitState | undefined> => rendererTransport.invoke('chat:git', root),
     onGit: (said: (git: { readonly root: string; readonly state: GitState | undefined }) => void): (() => void) =>

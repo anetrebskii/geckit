@@ -226,7 +226,7 @@ const chat: Partial<Geckit['chat']> = {
   account: async (provider) => ({ provider: provider ?? 'claude', here: true, signedIn: true, plan: 'Fixture' }), onAccount: listen, plan: async () => undefined, plans: async () => [], onPlan: listen, onPlans: listen,
   models: async (_root, provider) => query.has('modelsFailure') ? undefined : [...modelsFor(provider ?? 'claude')],
   onNotice: listen, onTask: listen, onEarlier: listen, onShow: (callback) => { if (query.has('staleManager')) queueMicrotask(() => callback('archived-manager-fixture')); else if (query.has('unknownWorker')) queueMicrotask(() => callback(unknownWorker)); else if (query.has('worker')) queueMicrotask(() => callback(worker.id)); return noop }, onSpotlight: listen, onScreenshot: listen,
-  cutOff: async () => [], links: async () => [], waiting: async () => undefined, repo: async () => undefined, onGit: listen, git: async () => undefined, files: async () => [], mcp: async () => [], browsers: async () => [], picture: async () => undefined, queuedPicture: async () => undefined, read: noop,
+  cutOff: async () => [], links: async () => [], waiting: async () => undefined, repo: async () => undefined, onGit: listen, git: async () => undefined, files: async () => [], picture: async () => undefined, queuedPicture: async () => undefined, read: noop,
   mark: (id, status) => {
     if (id !== worker.id) return
     const before = worker.status ?? 'progress'

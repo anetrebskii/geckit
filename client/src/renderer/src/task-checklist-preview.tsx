@@ -13,7 +13,7 @@ if (query.has('phone')) document.documentElement.classList.add('phone')
 document.documentElement.dataset.theme = query.get('theme') === 'dark' ? 'dark' : 'light'
 const noop = (): void => undefined
 const at = Date.now()
-Object.assign(window, { geckit: { platform: 'darwin', home: '/Users/alex', copy: noop, chat: { openLink: noop, queuedPicture: async () => undefined, mcp: async () => [], browsers: async () => [] } } })
+Object.assign(window, { geckit: { platform: 'darwin', home: '/Users/alex', copy: noop, chat: { openLink: noop, queuedPicture: async () => undefined } } })
 const { Composer } = await import('./chat/Composer')
 const { Transcript } = await import('./chat/Transcript')
 const { shownChecklist, TaskChecklistEditor } = await import('./chat/TaskChecklist')

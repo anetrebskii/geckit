@@ -42,7 +42,7 @@ const git = (args: readonly string[], timeout = 120_000): Promise<string> => new
   execFile('git', [...args], { timeout, maxBuffer: 1024 * 1024 }, (error, stdout) => error === null ? done(stdout.trim()) : fail(error))
 })
 const pluginId = (id: string): id is LlmProviderInfo['id'] => id === 'claude-tmux' || /^plugin:[a-z][a-z0-9-]*$/.test(id)
-const methods = ['account', 'program', 'models', 'limits', 'list', 'search', 'hidden', 'create', 'fork', 'has', 'read', 'links', 'goal', 'setGoal', 'clearGoal', 'hold', 'rename', 'remote', 'mcp', 'browsers', 'correct', 'setInstructions', 'delete', 'dispose'] as const
+const methods = ['account', 'program', 'models', 'limits', 'list', 'search', 'hidden', 'create', 'fork', 'has', 'read', 'links', 'goal', 'setGoal', 'clearGoal', 'hold', 'rename', 'remote', 'correct', 'setInstructions', 'delete', 'dispose'] as const
 const capabilities = ['available', 'localOnly', 'subscriptionOnly', 'images', 'remoteControl', 'nativeGoals', 'waitForExit'] as const
 
 const libraryPath = async (id: LlmProviderInfo['id']): Promise<string> => {

@@ -9,11 +9,9 @@ import type { SessionsDeps } from '../main/sessions'
 import { CodexSessions } from '../main/sessions/codex'
 import { claudeFile, deleteClaude, everyClaude, forkPoint, listClaude, readClaudeSession, readGoal, readLinks, readRecentClaudeSession } from '../main/sessions/disk'
 import { installedPlugins } from '../main/sessions/plugins'
-import { readMcp } from '../main/sessions/mcp'
-import { readBrowsers } from '../main/sessions/chrome'
 import { claudeModels } from '../main/sessions/models'
 import { searchClaude } from '../main/sessions/search'
-import { foldersFor, hostIsDir, hostMcp, hostModels, hostTaskOutput, routedClaude, routedShell } from '../main/hosts/route'
+import { foldersFor, hostIsDir, hostModels, hostTaskOutput, routedClaude, routedShell } from '../main/hosts/route'
 import type { Routes } from '../main/hosts/route'
 import { getSettings, setSettings } from '../main/store'
 import { keepCommands } from '../main/commands'
@@ -58,8 +56,6 @@ export async function createCoreSessions(held: Routes, callbacks: SessionsDeps):
     shell: routedShell(held),
     there: async (path) => !isRemote(path) ? stat(path).then((found) => found.isDirectory(), () => false) : getSettings().projects.includes(path) || hostIsDir(held, path),
     taskOutput: (root, session, task) => isRemote(root) ? hostTaskOutput(held, root, session, task) : Promise.resolve(undefined),
-    mcp: (root, change) => isRemote(root) ? hostMcp(held, root, change) : readMcp(root, change),
-    browsers: (root, pick) => isRemote(root) ? Promise.resolve(undefined) : readBrowsers(root, pick),
     claudeModels: (root) => root !== undefined && isRemote(root) ? hostModels(held, root) : claudeModels(),
     search: (roots, asked) => searchClaude(roots, asked, (root) => foldersFor(held, root)),
     autoCompactIdle: () => getSettings().autoCompactIdle === true,

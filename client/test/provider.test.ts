@@ -42,9 +42,4 @@ describe('LLM providers', () => {
     tmux.hold({ id, root: '/work', resume: true, mode: 'manual' }, () => undefined, () => undefined)
     expect(called).toEqual(['stream', 'tmux'])
   })
-
-  it('lists browsers through the same provider method', async () => {
-    const claude = llmProvider({ browsers: async () => [{ id: 'chrome-1', name: 'Work', current: true }] }, 'claude')
-    expect(await claude.browsers('/work')).toEqual([{ id: 'chrome-1', name: 'Work', current: true }])
-  })
 })

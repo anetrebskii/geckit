@@ -380,8 +380,6 @@ export function application(runtime: CoreRuntime) {
     'chat:watching': (...args: Parameters<Sessions['watching']>) => sessions.watching(...args),
     'chat:read': (...args: Parameters<Sessions['read']>) => sessions.read(...args),
     'chat:remote': (...args: Parameters<Sessions['remote']>) => sessions.remote(...args),
-    'chat:mcp': (...args: Parameters<Sessions['mcp']>) => sessions.mcp(...args),
-    'chat:browsers': (...args: Parameters<Sessions['browsers']>) => sessions.browsers(...args),
     'chat:handOver': (...args: Parameters<Sessions['handOver']>) => sessions.handOver(...args),
     'chat:shell': (...args: Parameters<Sessions['shell']>) => sessions.shell(...args),
     'chat:stopShell': (...args: Parameters<Sessions['stopShell']>) => sessions.stopShell(...args),

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 
-import type { BackgroundTask, ClaudeModel, FileShown, GitState, McpServer, TaskOutput, Uploaded } from '../../shared/api'
+import type { BackgroundTask, ClaudeModel, FileShown, GitState, TaskOutput, Uploaded } from '../../shared/api'
 import { resumeCommand } from '../../shared/api'
 import { hostOf, pathOf } from '../../shared/hosts'
 import type { HostConfig } from '../../shared/hosts'
@@ -13,8 +13,6 @@ import { holdClaude } from '../sessions/claude'
 import type { ClaudeOptions } from '../sessions/claude'
 import { folders as localFolders } from '../sessions/disk'
 import type { Driver, Heard } from '../sessions/heard'
-import { MCP_ARGS, readMcp } from '../sessions/mcp'
-import type { McpChange } from '../sessions/mcp'
 import { claudeModelsFrom } from '../sessions/models'
 import { plain, runShell } from '../sessions/shell'
 import { taskOutput } from '../sessions/tasks'
@@ -126,18 +124,6 @@ export function routedShell(routes: Routes) {
       },
     }
   }
-}
-
-/** A project's MCP servers, asked of Claude Code on its host. */
-export function hostMcp(routes: Routes, root: string, change?: McpChange): Promise<McpServer[] | undefined> {
-  const id = hostOf(root)
-  const host = id === undefined ? undefined : routes.hosts.config(id)
-  if (host === undefined || routes.hosts.state(host.id) !== 'up') return Promise.resolve(undefined)
-  return readMcp(root, change, () => {
-    const child = spawnOn(host, routes.hosts.setup(), claudeHereScript(pathOf(root), ['claude', ...MCP_ARGS]))
-    child.stderr.resume()
-    return child
-  })
 }
 
 /** What a task in the background on a host printed, fetched and read as a local one is. */

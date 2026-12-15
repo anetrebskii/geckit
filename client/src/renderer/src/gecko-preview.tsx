@@ -10,7 +10,7 @@ import './styles.css'
 const query = new URLSearchParams(location.search)
 document.documentElement.dataset.theme = query.get('theme') === 'dark' ? 'dark' : 'light'
 const noop = (): void => undefined
-Object.assign(window, { geckit: { platform: 'darwin', home: '/Users/alex', copy: noop, chat: { openLink: noop, queuedPicture: async () => undefined, mcp: async () => [], browsers: async () => [], search: async () => [] } } })
+Object.assign(window, { geckit: { platform: 'darwin', home: '/Users/alex', copy: noop, chat: { openLink: noop, queuedPicture: async () => undefined, search: async () => [] } } })
 const { TopBar } = await import('./chat/Board')
 const { GeckoArt } = await import('./gecko/Art')
 const { RingCard } = await import('./gecko/Ring')

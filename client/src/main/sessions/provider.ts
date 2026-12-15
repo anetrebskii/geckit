@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import type { Answered, Browser, ChatFound, ChatSession, ClaudeAccount, ClaudeModel, ClaudeProgram, McpServer, ProviderUsage, ReasoningEffort, SessionItem, SessionMode } from '../../shared/api'
+import type { Answered, ChatFound, ChatSession, ClaudeAccount, ClaudeModel, ClaudeProgram, ProviderUsage, ReasoningEffort, SessionItem, SessionMode } from '../../shared/api'
 import { hostOf, isRemote, remoteRoot } from '../../shared/hosts'
 import type { Link } from '../../shared/links'
 import { linksIn } from '../../shared/links'
@@ -10,14 +10,11 @@ import type { LlmProviderInfo } from '../../shared/providers'
 import { claudeAccount, claudeProgram } from './account'
 import { holdClaude } from './claude'
 import type { ClaudeOptions } from './claude'
-import { browsersOf, readBrowsers } from './chrome'
 import type { CodexGoal } from './codex-protocol'
 import { claudeFile, deleteClaude, everyClaude, forkPoint, listClaude, readClaudeSession, readGoal, readLinks, readRecentClaudeSession } from './disk'
 import type { Conversation, Found } from './disk'
 import type { GoalRead } from './claude-read'
 import type { Driver, Heard } from './heard'
-import { readMcp, serversOf } from './mcp'
-import type { McpChange } from './mcp'
 import { claudeModels } from './models'
 import { searchClaude } from './search'
 import { readUsage } from './usage'
@@ -27,7 +24,7 @@ import { codexTaskUsage } from './codex-task-usage'
 import type { TaskUsageReader } from './task-usage'
 import type { SessionsDeps } from './index'
 
-type ProviderDeps = Pick<SessionsDeps, 'codex' | 'disk' | 'claude' | 'claudeAccount' | 'claudeModels' | 'claudeProgram' | 'usage' | 'mcp' | 'browsers' | 'search'> & {
+type ProviderDeps = Pick<SessionsDeps, 'codex' | 'disk' | 'claude' | 'claudeAccount' | 'claudeModels' | 'claudeProgram' | 'usage' | 'search'> & {
   readonly correct?: (text: string, instruction: string, model: string) => Promise<Answered>
   readonly stopCorrect?: () => void
 }
@@ -37,7 +34,6 @@ export type ProviderTaskRow = Pick<ProviderRow, 'id'> & Required<Pick<ProviderRo
 export type ProviderGoal = GoalRead & { readonly status?: CodexGoal['status'] }
 export type ProviderFork = Pick<ClaudeOptions, 'id' | 'fork'> & { readonly begun: boolean; readonly items: readonly SessionItem[] }
 export type ProviderLimits = Usage & Pick<ClaudeAccount, 'limits'> & Pick<ProviderUsage, 'quotas' | 'unavailableReason'>
-export type ProviderBrowser = Pick<Browser, 'id' | 'name'> & Partial<Pick<Browser, 'current'>>
 
 // Only adapters declaring a native command participate. Never infer support from the provider ID.
 export function heldDriver(provider: LlmProvider, driver: Driver): Driver {
@@ -88,8 +84,6 @@ export interface LlmProvider extends LlmProviderInfo {
   hold(options: ClaudeOptions, hear: (heard: Heard) => void, left: () => void): Driver
   rename(id: string, name: string, driver?: Driver): Promise<void>
   remote(driver: Driver, enabled: boolean, name?: string): Promise<string | undefined>
-  mcp(root: string, change?: McpChange, driver?: Driver): Promise<McpServer[] | undefined>
-  browsers(root?: string, pick?: string, driver?: Driver): Promise<ProviderBrowser[] | undefined>
   correct(text: string, instruction: string, model: string): Promise<Answered>
   setInstructions(enabled: boolean, browserNames: Readonly<Record<string, string>>, browser?: BrowserBridge): Promise<void>
   delete(root: string, id: string): Promise<boolean>
@@ -157,8 +151,6 @@ export function llmProvider(deps: ProviderDeps, family: 'claude' | 'codex'): Llm
     },
     rename: async (id, name) => { deps.codex?.rename(id, name) },
     remote: async () => { throw new Error('Remote Control is available only for Claude Code in Stream mode.') },
-    mcp: async () => undefined,
-    browsers: async () => undefined,
     correct: (text, instruction, model) => deps.codex?.correct(text, instruction, model) ?? Promise.resolve({ ok: false, error: 'Codex is not available.' }),
     setInstructions: (enabled) => keepCodexGuide(enabled),
     delete: (_root, id) => deps.codex?.delete(id) ?? Promise.resolve(false),
@@ -219,25 +211,6 @@ export function llmProvider(deps: ProviderDeps, family: 'claude' | 'codex'): Llm
       if (driver.control === undefined) throw new Error('Remote Control is available in Stream mode.')
       const answer = await driver.control({ subtype: 'remote_control', enabled, ...(name === undefined ? {} : { name }) })
       return typeof answer['session_url'] === 'string' ? answer['session_url'] : undefined
-    },
-    mcp: async (root, change, driver) => {
-      if (driver?.control !== undefined) {
-        try {
-          if (change !== undefined) await driver.control({ subtype: 'mcp_toggle', serverName: change.name, enabled: change.enabled })
-          return serversOf(await driver.control({ subtype: 'mcp_status' }))
-        } catch { /* Fall back to project settings. */ }
-      }
-      return (deps.mcp ?? readMcp)(root, change)
-    },
-    browsers: async (root, pick, driver) => {
-      if (root === undefined) return undefined
-      if (driver?.control !== undefined) {
-        try {
-          if (pick !== undefined) await driver.control({ subtype: 'select_chrome_browser', device_id: pick })
-          return browsersOf(await driver.control({ subtype: 'get_chrome_browsers' }))
-        } catch { /* Fall back to the local browser list. */ }
-      }
-      return (deps.browsers ?? readBrowsers)(root, pick)
     },
     correct: (text, instruction, model) => deps.correct?.(text, instruction, model) ?? Promise.resolve({ ok: false, error: 'Claude Code correction is not available.' }),
     setInstructions: (enabled, browserNames) => keepGuide(enabled, browserNames),

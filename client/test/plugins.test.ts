@@ -15,7 +15,7 @@ import type { ClaudeModel } from '../src/shared/api'
 import { isCodexProvider, llmProviderInfo, registerProviderInfo, selectableProviders } from '../src/shared/providers'
 
 const folders: string[] = []
-const methods = ['account', 'program', 'models', 'limits', 'list', 'search', 'hidden', 'create', 'fork', 'has', 'read', 'links', 'goal', 'setGoal', 'clearGoal', 'hold', 'rename', 'remote', 'mcp', 'browsers', 'correct', 'setInstructions', 'delete', 'dispose']
+const methods = ['account', 'program', 'models', 'limits', 'list', 'search', 'hidden', 'create', 'fork', 'has', 'read', 'links', 'goal', 'setGoal', 'clearGoal', 'hold', 'rename', 'remote', 'correct', 'setInstructions', 'delete', 'dispose']
 const own = `{ available: true, localOnly: false, subscriptionOnly: true, images: false, remoteControl: false, nativeGoals: false, idleMs: 600000, waitForExit: false, ${methods.map((method) => `${method}: async () => undefined`).join(', ')} }`
 const pluginLogEntries = async (home: string, id = 'plugin-logged'): Promise<PluginLogEntry[]> => {
   const path = join(home, 'provider-logs', `${id}.jsonl`)

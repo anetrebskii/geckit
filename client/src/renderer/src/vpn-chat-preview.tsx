@@ -14,9 +14,9 @@ if (phone) document.documentElement.classList.add('phone')
 document.documentElement.dataset.theme = query.get('theme') === 'dark' ? 'dark' : 'light'
 const noop = (): void => undefined
 const at = Date.now()
-const bridge: Pick<Geckit, 'platform' | 'home' | 'copy'> & { readonly chat: Pick<Geckit['chat'], 'openLink' | 'queuedPicture' | 'picture' | 'mcp' | 'browsers' | 'git' | 'onGit' | 'files' | 'read'> } = {
+const bridge: Pick<Geckit, 'platform' | 'home' | 'copy'> & { readonly chat: Pick<Geckit['chat'], 'openLink' | 'queuedPicture' | 'picture' | 'git' | 'onGit' | 'files' | 'read'> } = {
   platform: 'darwin', home: '/Users/alex', copy: noop,
-  chat: { openLink: noop, queuedPicture: async () => undefined, picture: async () => undefined, mcp: async () => [], browsers: async () => [], git: async () => undefined, onGit: () => noop, files: async () => [], read: noop },
+  chat: { openLink: noop, queuedPicture: async () => undefined, picture: async () => undefined, git: async () => undefined, onGit: () => noop, files: async () => [], read: noop },
 }
 Object.assign(window, { geckit: bridge })
 const { Composer } = await import('./chat/Composer')

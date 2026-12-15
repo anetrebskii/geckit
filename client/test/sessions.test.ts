@@ -3087,31 +3087,6 @@ describe('Claude Code options', () => {
     expect(built.fake.sent).toEqual([])
   })
 
-  it('switches an MCP server in the process holding the conversation, then says how they stand', async () => {
-    const asked: unknown[] = []
-    const built = build({ mcp: async (...args) => (asked.push(args), []) })
-    built.fake.answers['mcp_status'] = { mcpServers: [{ name: 'linear', status: 'disabled' }, { name: 'notion', status: 'connected' }] }
-    const id = await started(built)
-    expect(await built.sessions.mcp(ROOT, id, { name: 'linear', enabled: false })).toEqual([
-      { name: 'linear', status: 'disabled' },
-      { name: 'notion', status: 'connected' },
-    ])
-    expect(built.fake.controls).toEqual([
-      { subtype: 'mcp_toggle', serverName: 'linear', enabled: false },
-      { subtype: 'mcp_status' },
-    ])
-    expect(asked).toEqual([])
-  })
-
-  it('asks a process of its own about MCP where the conversation has none', async () => {
-    const asked: unknown[] = []
-    const built = build({ mcp: async (...args) => (asked.push(args), [{ name: 'linear', status: 'connected' }]) })
-    expect(await built.sessions.mcp(ROOT, undefined, { name: 'linear', enabled: true })).toEqual([
-      { name: 'linear', status: 'connected' },
-    ])
-    expect(asked).toEqual([[ROOT, { name: 'linear', enabled: true }]])
-  })
-
   it('tells Claude Code the name a conversation was given, so a terminal and the phone show it too', async () => {
     const built = build()
     const id = await started(built)
@@ -3138,34 +3113,6 @@ describe('Claude Code options', () => {
     const built = build()
     await started(built)
     expect(built.fake.controls).toEqual([])
-  })
-
-  it('picks the Chrome to drive in the process holding the conversation, then says which they are', async () => {
-    const asked: unknown[] = []
-    const built = build({ browsers: async (...args) => (asked.push(args), []) })
-    built.fake.answers['get_chrome_browsers'] = {
-      browsers: [
-        { device_id: 'work', name: 'Work', current: true },
-        { device_id: 'mine', name: 'Personal' },
-      ],
-    }
-    const id = await started(built)
-    expect(await built.sessions.browsers(ROOT, id, 'mine')).toEqual([
-      { id: 'work', name: 'Work', current: true },
-      { id: 'mine', name: 'Personal', current: false },
-    ])
-    expect(built.fake.controls).toEqual([
-      { subtype: 'select_chrome_browser', device_id: 'mine' },
-      { subtype: 'get_chrome_browsers' },
-    ])
-    expect(asked).toEqual([])
-  })
-
-  it('asks a process of its own about Chrome where the conversation has none', async () => {
-    const asked: unknown[] = []
-    const built = build({ browsers: async (...args) => (asked.push(args), [{ id: 'work', name: 'Work', current: true }]) })
-    expect(await built.sessions.browsers(ROOT, undefined, 'work')).toEqual([{ id: 'work', name: 'Work', current: true }])
-    expect(asked).toEqual([[ROOT, 'work']])
   })
 })
 

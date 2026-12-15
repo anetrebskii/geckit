@@ -546,8 +546,6 @@ export function installGeckit(first: Link | undefined, boot: Boot, mac: string):
       terminal: nothing,
       handOver: nothing,
       remote: (id, on) => call('chat.remote', id, on),
-      mcp: (root, id, change) => call('chat.mcp', root, id, change),
-      browsers: (root, id, pick) => call('chat.browsers', root, id, pick),
       git: (root) => call('chat.git', root),
       onGit: (said) => listen('chat:git', said),
       reveal: nothing,

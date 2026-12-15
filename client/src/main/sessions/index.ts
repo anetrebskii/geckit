@@ -24,7 +24,6 @@ import type { Standing } from '../lineup'
 
 import type {
   BackgroundTask,
-  Browser,
   ClaudeTransport,
   CardAnswer,
   ChatFound,
@@ -41,7 +40,6 @@ import type {
   CutOff,
   ManagerLabels,
   ManagerThreadName,
-  McpServer,
   PlanUsage,
   ReasoningEffort,
   RequestChoice,
@@ -88,7 +86,6 @@ import type { GoalRead } from './claude-read'
 import type { Conversation } from './disk'
 import { cardId } from './heard'
 import type { Driver, Heard, Signal } from './heard'
-import type { McpChange } from './mcp'
 import { heldDriver, llmProvider } from './provider'
 import { nativeSessionGoal, stoppedCodexGoal } from './codex-protocol'
 import { ProviderMeasurements } from './provider-usage'
@@ -320,8 +317,6 @@ export interface SessionsDeps {
   readonly claudeModels?: (root?: string) => Promise<ClaudeModel[] | undefined>
   readonly claudeProgram?: () => Promise<ClaudeProgram | undefined>
   readonly usage?: (models: readonly string[]) => Promise<Usage>
-  readonly mcp?: (root: string, change?: McpChange) => Promise<McpServer[] | undefined>
-  readonly browsers?: (root: string, pick?: string) => Promise<Browser[] | undefined>
   readonly search?: (roots: readonly string[], asked: string) => Promise<ChatFound[]>
   readonly shell?: typeof runShell
   /** What a task in the background printed, where it is not on this computer to read. */
@@ -3614,29 +3609,6 @@ export class Sessions {
     this.#rest(live)
     this.#changed()
   }
-
-  /**
-   * The MCP servers Claude Code has for a project and how each stands, with a
-   * server switched on or off first where one was. The conversation's own
-   * process is asked where it has one, so a switch holds in it at once;
-   * otherwise a process in the folder is, and the switch holds from the next start.
-   */
-  async mcp(root: string, id?: string, change?: McpChange): Promise<McpServer[] | undefined> {
-    const live = id === undefined ? undefined : this.#live.get(id)
-    return this.#provider(id === undefined ? 'claude' : providerOf(id), live?.transport).mcp(root, change, live?.driver)
-  }
-
-  /**
-   * The Chromes the extension is signed in to, with one picked first where one
-   * was. The conversation's own process is asked where it has one, so the
-   * choice holds in it at once; otherwise a process in the folder is.
-   */
-  async browsers(root: string, id?: string, pick?: string): Promise<Browser[] | undefined> {
-    const live = id === undefined ? undefined : this.#live.get(id)
-    const found = await this.#provider(id === undefined ? 'claude' : providerOf(id), live?.transport).browsers(root, pick, live?.driver)
-    return found?.map((one) => ({ ...one, current: one.current === true }))
-  }
-
 
   readonly #managerRequests = new WeakMap<Live, Map<string, string>>()
 

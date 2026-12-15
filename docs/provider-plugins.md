@@ -80,7 +80,7 @@ LICENSE
 | `id`, `family` | Matching `plugin:<lowercase-slug>` for an independent assistant |
 | `name`, `shortName`, `icon` | Provider-owned display identity |
 | `iconPath` | Optional SVG path on the 16x16 grid, at most 2048 characters |
-| `browser` | `none`, `claude` or `codex`; actual browser choices come from `browsers()` |
+| `browser` | `none`, `claude` or `codex` |
 | `loginCommand` | Sign-in command shown when authentication is needed |
 | `planName` | Subscription name; empty when other account types are accepted |
 | `resumeCommand` | Optional terminal handover; `{id}` becomes a shell-quoted native ID |
@@ -143,7 +143,7 @@ Use event names and diagnostic counts/status/timing. Do not log prompts, answers
 | History | `list`, `search`, `hidden`, `has`, `read`, optional `recent`, `links`, `delete` |
 | Conversations | `create`, `fork`, `hold`, `rename`, `remote` |
 | Goals | `goal`, `setGoal`, `clearGoal` |
-| Tools | `mcp`, `browsers`, `correct` |
+| Tools | `correct` |
 | Instructions/lifecycle | `setInstructions`, `dispose` |
 
 A library may offer `recent(root, id, count)` so desktop Chat can display recent items while `read` loads the full transcript. Return items in transcript order for GeckIt to fold and limit to `count` display rows. Return `undefined` when there is no separate recent page.

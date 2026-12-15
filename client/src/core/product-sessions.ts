@@ -22,7 +22,7 @@ export const SESSION_COMMANDS = {
   unqueue: ['--id', '--queued'], requeue: ['--id', '--queued', '--text'], reorder: ['--id', '--queued', '--target', '--after'],
   delegate: ['--id', '--queued', '--history'], 'inject-queued': ['--id', '--queued'],
   'stop-task': ['--id', '--task'], 'clear-task': ['--id', '--task'], 'task-output': ['--id', '--task'], background: ['--id', '--item'],
-  answer: ['--id', '--card', '--text'], links: ['--id'], waiting: ['--id'], draft: ['--id'], 'save-draft': ['--id', '--patch', '--expected'], mcp: ['--id', '--server', '--enabled'], browsers: ['--id', '--pick'],
+  answer: ['--id', '--card', '--text'], links: ['--id'], waiting: ['--id'], draft: ['--id'], 'save-draft': ['--id', '--patch', '--expected'],
 } as const
 
 export async function productSessions(api: CoreMethods, args: readonly string[], authority: ProductAuthority): Promise<string> {
@@ -77,7 +77,7 @@ export async function productSessions(api: CoreMethods, args: readonly string[],
   const hidden = command === 'bring' && (await api['chat:hidden'](true)).flatMap((one) => one.chats).some((one) => one.id === id)
   if (session === undefined && !hidden) throw new Error('Choose an exact session ID from sessions list or sessions hidden on this target.')
   if (session?.manager === true && !SESSION_READS.includes(command)) throw new Error('Use Manager commands for its own sessions.')
-  if (['send', 'retry', 'proceed', 'steer', 'delegate', 'inject-queued', 'mode', 'transport', 'mcp', 'browsers', 'background'].includes(command)) enabled(providerOf(id))
+  if (['send', 'retry', 'proceed', 'steer', 'delegate', 'inject-queued', 'mode', 'transport', 'background'].includes(command)) enabled(providerOf(id))
   if (command === 'show') {
     const last = Number(flags.get('--last') ?? 30)
     if (!Number.isInteger(last) || last < 1 || last > 1000) throw new Error('--last must be from 1 to 1000.')
@@ -95,13 +95,6 @@ export async function productSessions(api: CoreMethods, args: readonly string[],
     expectedValues({ text: api['chat:preparedDraft'](id) ?? '', model: session.chosen ?? '', reasoning: session.reasoning ?? '' }, required(flags, '--expected'), ['text', 'model', 'reasoning'])
     api['chat:savePreparedDraft'](id, patch as PreparedConversationDraft)
     return json({ saved: true, id })
-  }
-  if (command === 'mcp' || command === 'browsers') {
-    if (session === undefined) throw new Error('Unknown session.')
-    enabled(providerOf(id))
-    if (command === 'browsers') return json(await api['chat:browsers'](session.root, id, flags.get('--pick')))
-    if (flags.has('--server') !== flags.has('--enabled')) throw new Error('Supply --server and --enabled together.')
-    return json(await api['chat:mcp'](session.root, id, flags.has('--server') ? { name: required(flags, '--server'), enabled: bool('--enabled') } : undefined))
   }
   if (command === 'send') {
     if (session === undefined) throw new Error('Unknown session.')

@@ -13,7 +13,7 @@ document.documentElement.dataset.theme = query.get('theme') === 'dark' ? 'dark' 
 registerProviderInfo([{ id: 'plugin:claude-tmux', family: 'plugin:claude-tmux', name: 'Claude Code (tmux)', shortName: 'Claude tmux', icon: 'tmux', browser: 'claude', loginCommand: 'claude auth login', planName: 'Claude', localOnly: true }])
 const noop = (): void => undefined
 const at = Date.now()
-Object.assign(window, { geckit: { platform: 'darwin', home: '/Users/alex', copy: noop, chat: { openLink: noop, queuedPicture: async () => undefined, mcp: async () => [], browsers: async () => [], taskOutput: async () => ({ kind: 'helper', lines: [{ id: 'fixture', who: 'did', text: 'Fixture provider boundary: no browser or native helper is running.' }] }) } } })
+Object.assign(window, { geckit: { platform: 'darwin', home: '/Users/alex', copy: noop, chat: { openLink: noop, queuedPicture: async () => undefined, taskOutput: async () => ({ kind: 'helper', lines: [{ id: 'fixture', who: 'did', text: 'Fixture provider boundary: no browser or native helper is running.' }] }) } } })
 const { cardSays } = await import('./chat/Tasks')
 const { Composer } = await import('./chat/Composer')
 const { Transcript } = await import('./chat/Transcript')
