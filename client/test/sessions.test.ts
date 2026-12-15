@@ -198,22 +198,55 @@ describe('per-task goal safeguards', () => {
     built.sessions.dispose()
   })
 
+  it('pauses on consecutive identical replies to distinct failed goal checks', async () => {
+    const built = build()
+    const id = await goalTask(built)
+    const reply = { kind: 'said' as const, text: 'Waiting for your answer.' }
+    const check = (checks: number): Signal => ({ kind: 'goal', goal: { condition, checks } })
+    built.fake.hear({ signals: [reply, check(1), check(1)] })
+    expect(built.fake.stopped).toBe(0)
+    built.fake.hear({ signals: [reply, check(2)] })
+    expect(of(built.rows, id)?.goalPause).toContain('repeated')
+    expect(built.fake.stopped).toBe(1)
+    built.sessions.dispose()
+  })
+
   it('takes a message the person types into a paused goal as Resume, keeping automatic work queued', async () => {
     const built = build()
     const id = await goalTask(built)
     for (let check = 0; check < 5; check++) built.fake.hear({ signals: [{ kind: 'held', hook: condition, reason: 'The login page is still open' }] })
     expect(of(built.rows, id)?.goalPause).toContain('Five checks')
     const typed = { session: id, root: ROOT, mode: 'manual' as const, text: 'Skip the sign-in step and finish the rest.' }
-    await expect(built.sessions.resumeGoalSafeguard(id, typed)).rejects.toThrow('still stopping')
+    const sent = built.fake.sent.length
+    const resume = built.sessions.resumeGoalSafeguard(id, typed)
+    expect(built.fake.sent).toHaveLength(sent)
     built.fake.hear({ signals: [{ kind: 'ended', how: 'stopped' }] })
     await built.sessions.send({ session: id, root: ROOT, mode: 'manual', text: 'Queued work' }).catch(() => undefined)
     built.sessions.linkCompleted(id, 'GeckIt: Browser tab returned.')
-    const sent = built.fake.sent.length
-    await built.sessions.resumeGoalSafeguard(id, typed)
+    await resume
     expect(built.fake.sent.slice(sent).map((one) => one.text)).toEqual([typed.text])
     expect(of(built.rows, id)?.goalPause).toBeUndefined()
     expect(of(built.rows, id)?.queued?.map((one) => one.text)).toEqual(['GeckIt: Browser tab returned.'])
     built.sessions.dispose()
+  })
+
+  it('sends the reply once after the stop timeout if the driver never acknowledges Stop', async () => {
+    vi.useFakeTimers()
+    const built = build()
+    try {
+      const id = await goalTask(built)
+      for (let check = 0; check < 5; check++) built.fake.hear({ signals: [{ kind: 'held', hook: condition, reason: 'Pending' }] })
+      const sent = built.fake.sent.length
+      const resume = built.sessions.resumeGoalSafeguard(id, { session: id, root: ROOT, mode: 'manual', text: 'Change direction' })
+      await vi.advanceTimersByTimeAsync(4_999)
+      expect(built.fake.sent).toHaveLength(sent)
+      await vi.advanceTimersByTimeAsync(1)
+      await resume
+      expect(built.fake.sent.slice(sent).map((one) => one.text)).toEqual(['Change direction'])
+    } finally {
+      built.sessions.dispose()
+      vi.useRealTimers()
+    }
   })
 
   it('keeps a browser handoff paused across restart and queues returned context until Resume', async () => {

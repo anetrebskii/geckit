@@ -434,6 +434,9 @@ interface Live {
   goal: SessionGoal | undefined
   goalClock?: { at: number; readonly timer: NodeJS.Timeout }
   goalPauseRequest?: Promise<void>
+  goalStopDone?: () => void
+  goalReply?: string
+  checkedReply?: string
   goalSignIn?: { readonly link: string; readonly expires: number }
   /** How its goal ended while a turn ran, and what it was, applied once the turn stops. */
   goalStatus: { readonly ended: 'met' | 'blocked'; readonly condition: string } | undefined
@@ -3277,6 +3280,8 @@ export class Sessions {
       live.model = undefined
     }
     clearTimeout(live.back)
+    delete live.goalReply
+    delete live.checkedReply
     // The goal holds from the moment it is sent; the file says the rest once the turn is over.
     const goal = message.goal?.trim() || (backend.nativeGoals ? undefined : goalSent(message.text))
     if (goal !== undefined) {
@@ -4696,10 +4701,13 @@ export class Sessions {
         return
       case 'doing':
         if (live.state !== 'working') return
+        delete live.goalReply
+        delete live.checkedReply
         live.stands = `Working - ${signal.what}`
         this.#changed()
         return
       case 'said':
+        if (live.goal !== undefined) live.goalReply = signal.text.trim()
         live.said = saidLine(signal.text)
         return
       case 'retry':
@@ -4943,6 +4951,7 @@ export class Sessions {
     const handoffLost = this.#handoffLost(live)
     clearTimeout(live.stopping)
     live.stopping = undefined
+    live.goalStopDone?.()
     this.#uncut(live.id)
     if (live.vpnPaused) {
       this.#expireAsks(live)
@@ -5154,9 +5163,12 @@ export class Sessions {
     let next = observedGoalChecks(before, item, goal.checks)
     if (next === before) return
     const reason = goal.reason ? ` ${firstLine(goal.reason, 240)}` : ''
-    if ((next.failures ?? 0) >= 5 && live.asks.size === 0 && this.#asking(live.id) === undefined) {
+    const repeated = before.item === item && Boolean(live.goalReply) && live.goalReply === live.checkedReply
+    live.checkedReply = live.goalReply ?? ''
+    delete live.goalReply
+    if ((repeated || (next.failures ?? 0) >= 5) && live.asks.size === 0 && this.#asking(live.id) === undefined) {
       this.#note(live.id, { goalSafeguard: next })
-      this.#holdGoal(live, `Five checks could not verify this result.${reason}`)
+      this.#holdGoal(live, repeated ? `The assistant repeated its answer after a failed check.${reason}` : `Five checks could not verify this result.${reason}`)
       return
     }
     if ((next.failures ?? 0) >= 3 && next.warning === undefined) {
@@ -5256,13 +5268,24 @@ export class Sessions {
     }
     if (!this.#live.has(id) && !this.#rows.has(id) && note?.cut !== undefined) await this.list([note.cut.root])
     const live = this.#live.get(id) ?? this.#adopt(id)
+    if (message !== undefined && live?.stopping !== undefined && live.goalStopDone === undefined) {
+      // Keep the reply out of the automatic queue until Stop or its watchdog ends this turn.
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, STOP_HEARD)
+        live.goalStopDone = () => { clearTimeout(timer); resolve() }
+      })
+      delete live.goalStopDone
+    }
     if (live === undefined || live.state === 'working' || live.state === 'asks') {
       if (message !== undefined) throw new Error('The paused turn is still stopping. Nothing was sent. Try again in a moment.')
       return
     }
     await live.goalPauseRequest
     await live.closing
-    if (this.#live.get(id) !== live || this.#goalSafeguard(live) !== stopped || this.#closingSessions.has(id)) return
+    if (this.#live.get(id) !== live || this.#goalSafeguard(live) !== stopped || this.#closingSessions.has(id)) {
+      if (message !== undefined) throw new Error('The paused goal changed. Nothing was sent.')
+      return
+    }
     const { pause: _pause, warning: _warning, browserSignIn: _signIn, ...previous } = stopped
     this.#note(id, { goalSafeguard: { ...previous, elapsed: 0, failures: 0 } })
     delete live.goalSignIn
