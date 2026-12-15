@@ -707,7 +707,8 @@ export function Chat(): React.JSX.Element {
         onPointerDown={(event) => {
           event.currentTarget.setPointerCapture(event.pointerId)
           const edge = event.currentTarget.getBoundingClientRect()
-          grab.current = event.clientX - Math.round(edge.left + edge.width / 2)
+          // Measured from the chat's own left, which starts past the navigation rail.
+          grab.current = event.clientX - Math.round(edge.left + edge.width / 2 - (frame.current?.getBoundingClientRect().left ?? 0))
           setSizing(sidebarAt(event.clientX - grab.current))
         }}
         onPointerMove={(event) => {
