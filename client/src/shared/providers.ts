@@ -1,4 +1,5 @@
-import type { ClaudeTransport, ReasoningEffort, SessionMessage, SessionProvider, Settings } from './api'
+import { SESSION_MODES } from './api'
+import type { ClaudeTransport, ReasoningEffort, SessionMessage, SessionMode, SessionProvider, Settings } from './api'
 
 export type LlmProviderId = 'codex' | 'claude-stream' | 'claude-tmux' | `plugin:${string}`
 
@@ -21,6 +22,13 @@ export interface LlmProviderInfo {
   readonly replaces?: 'codex'
   readonly runtime?: 'codex'
   readonly instructions?: 'claude' | 'codex' | 'own'
+  /** The modes it offers, in order, each with what it means there; absent offers all three in GeckIt's words. */
+  readonly modes?: readonly ProviderMode[]
+}
+
+export interface ProviderMode {
+  readonly mode: SessionMode
+  readonly says: string
 }
 
 export interface PluginUpdateResult {
@@ -32,8 +40,20 @@ export type ProviderPluginFailure = Partial<Pick<LlmProviderInfo, 'id' | 'source
   readonly error: string
 }
 
-const CLAUDE_STREAM: LlmProviderInfo = { id: 'claude-stream', family: 'claude', transport: 'stream', name: 'Claude Code', shortName: 'Claude', icon: 'claude', browser: 'claude', loginCommand: 'claude auth login', planName: 'Claude' }
-const CODEX: LlmProviderInfo = { id: 'codex', family: 'codex', transport: undefined, name: 'Codex', shortName: 'Codex', icon: 'codex', browser: 'codex', loginCommand: 'codex login', planName: 'ChatGPT', localOnly: true, runtime: 'codex' }
+const CLAUDE_STREAM: LlmProviderInfo = {
+  id: 'claude-stream', family: 'claude', transport: 'stream', name: 'Claude Code', shortName: 'Claude', icon: 'claude', browser: 'claude', loginCommand: 'claude auth login', planName: 'Claude',
+  modes: [
+    { mode: 'manual', says: 'Asks before it runs or changes anything.' },
+    { mode: 'auto', says: "Claude Code's auto mode: its safety check lets routine work through and stops what looks risky." },
+    { mode: 'plan', says: 'Reads and proposes. Changes nothing.' },
+  ],
+}
+const CODEX_MODES: readonly ProviderMode[] = [
+  { mode: 'manual', says: 'Asks before running untrusted commands. Uses a sandbox.' },
+  { mode: 'auto', says: 'Works in a sandbox. Codex reviews requests for more access.' },
+  { mode: 'plan', says: 'Reads and proposes. Changes nothing.' },
+]
+const CODEX: LlmProviderInfo = { id: 'codex', family: 'codex', transport: undefined, name: 'Codex', shortName: 'Codex', icon: 'codex', browser: 'codex', loginCommand: 'codex login', planName: 'ChatGPT', localOnly: true, runtime: 'codex', modes: CODEX_MODES }
 
 export const LLM_PROVIDERS: readonly LlmProviderInfo[] = [CLAUDE_STREAM, CODEX]
 
@@ -81,6 +101,13 @@ export const llmProviderInfo = (family: SessionProvider, _transport: ClaudeTrans
   family === 'codex' ? CODEX : family === 'claude' ? CLAUDE_STREAM : plugins.map(independentProviderInfo).find((one) => one.family === family) ?? {
     id: family, family, transport: undefined, name: family.slice('plugin:'.length), shortName: family.slice('plugin:'.length), icon: 'terminal', browser: 'none', loginCommand: '', planName: '',
   }
+
+/** The mode choices a provider offers, labelled by GeckIt and explained by the provider. */
+export const providerModes = (info: LlmProviderInfo): readonly { mode: SessionMode; label: string; why: string }[] => {
+  const own = info.modes ?? (info.runtime === 'codex' ? CODEX_MODES : undefined)
+  if (own === undefined || own.length === 0) return SESSION_MODES
+  return own.flatMap((one) => SESSION_MODES.filter((mode) => mode.mode === one.mode).map((mode) => ({ ...mode, why: one.says })))
+}
 
 export const isCodexProvider = (family: SessionProvider): boolean => family === 'codex' || llmProviderInfo(family).runtime === 'codex'
 

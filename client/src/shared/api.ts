@@ -65,13 +65,10 @@ export interface CodexRateLimit {
   readonly secondary: CodexLimitWindow | null
 }
 
+/** GeckIt's own words for each mode; a provider says what each means for it in `LlmProviderInfo.modes`. */
 export const SESSION_MODES: readonly { mode: SessionMode; label: string; why: string }[] = [
   { mode: 'manual', label: 'Manual', why: 'Asks before it runs or changes anything.' },
-  {
-    mode: 'auto',
-    label: 'Auto',
-    why: "Claude Code's auto mode: its safety check lets routine work through and stops what looks risky.",
-  },
+  { mode: 'auto', label: 'Auto', why: 'Works on its own; asks only about what looks risky.' },
   { mode: 'plan', label: 'Plan', why: 'Reads and proposes. Changes nothing.' },
 ]
 

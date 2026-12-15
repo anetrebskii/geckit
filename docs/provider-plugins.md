@@ -87,6 +87,7 @@ LICENSE
 | `localOnly` | Provider cannot run on an SSH host |
 | `runtime` | Optional `codex` compatibility for existing reasoning/goal controls; not required for generic quotas or pricing |
 | `instructions` | `own` for an independent switch, `claude`/`codex` for shared global instructions |
+| `modes` | Optional `[{ "mode": "manual" \| "auto" \| "plan", "says": "..." }]`: the modes the composer offers, in order, each explained in the provider's own words. Omit a mode the backend cannot honor. Absent offers all three with GeckIt's generic text. Map each to the backend's real equivalent in `create`/`hold` |
 
 Every installed library is exposed as its own assistant identity and enabled independently alongside builtin assistants. The existing `claude-tmux` manifest keeps `family: claude` and `transport: tmux` for compatibility with its provider implementation; GeckIt exposes it as `plugin:claude-tmux`, with its own assistant and session IDs, and implements Claude account, model and native-history operations from its own copy of GeckIt's Claude code, and plan limits from `/usage` in its own tmux session. It does not replace builtin Claude.
 

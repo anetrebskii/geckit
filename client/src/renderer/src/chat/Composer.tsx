@@ -5,7 +5,7 @@ import { flushSync } from 'react-dom'
 import { modelName, programLine, SESSION_MODES } from '../../../shared/api'
 import type { ChatSession, ClaudeModel, QueuedMessage, ReasoningEffort, SessionImage, SessionMode, SessionProvider } from '../../../shared/api'
 import { resolvedModel } from '../../../shared/model-details'
-import { isCodexProvider, llmProviderInfo, selectableProviders } from '../../../shared/providers'
+import { isCodexProvider, llmProviderInfo, providerModes, selectableProviders } from '../../../shared/providers'
 import { commandAt, commandsFor } from '../../../shared/commands'
 import { mentionAt, pathsFor } from '../../../shared/paths'
 import { ON_PHONE } from '../on-phone'
@@ -876,7 +876,7 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
           )}
           <Picker
             label={SESSION_MODES.find((one) => one.mode === chat.mode)?.label ?? 'Ask'}
-            choices={SESSION_MODES.map((one) => ({ value: one.mode, label: one.label, says: isCodexProvider(chat.provider) ? one.mode === 'manual' ? 'Asks before running untrusted commands. Uses a sandbox.' : one.mode === 'auto' ? 'Works in a sandbox. Codex reviews requests for more access.' : 'Reads and proposes. Changes nothing.' : one.why }))}
+            choices={providerModes(providerInfo).map((one) => ({ value: one.mode, label: one.label, says: one.why }))}
             chosen={chat.mode}
             title="What it may do"
             explained

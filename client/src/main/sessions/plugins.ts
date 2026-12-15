@@ -105,6 +105,7 @@ const manifestAt = async (path: string): Promise<PluginManifest> => {
   if ('resumeCommand' in provider && typeof provider.resumeCommand !== 'string') throw new Error('Invalid provider resume command.')
   if ('runtime' in provider && provider.runtime !== 'codex') throw new Error('Invalid provider runtime.')
   if ('instructions' in provider && provider.instructions !== 'claude' && provider.instructions !== 'codex' && provider.instructions !== 'own') throw new Error('Invalid provider instructions.')
+  if ('modes' in provider && (!Array.isArray(provider.modes) || provider.modes.length === 0 || provider.modes.some((one: unknown) => typeof one !== 'object' || one === null || !('mode' in one) || !['manual', 'auto', 'plan'].includes(String(one.mode)) || !('says' in one) || typeof one.says !== 'string' || one.says.length > 300))) throw new Error('Invalid provider modes.')
   const transport = 'transport' in provider ? provider.transport : undefined
   const replaces = 'replaces' in provider ? provider.replaces : undefined
   if (provider.id === 'claude-tmux' ? provider.family !== 'claude' || transport !== 'tmux' || replaces !== undefined : replaces === 'codex' ? provider.family !== 'codex' || transport !== undefined : replaces !== undefined || provider.family !== provider.id || transport !== undefined) throw new Error('Plugin provider ID does not match its family and transport.')

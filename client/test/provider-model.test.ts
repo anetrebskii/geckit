@@ -39,3 +39,15 @@ it('keeps custom model IDs independently of catalog availability', () => {
   expect(providerModel(settings, 'plugin:opencode-ollama')).toBe('private/experimental:model')
   expect(providerModel(settings, 'plugin:claude-tmux')).toBe('')
 })
+
+it('offers the modes a provider declares, in its own words, and all three otherwise', async () => {
+  const { llmProviderInfo, providerModes } = await import('../src/shared/providers')
+  const plain = { id: 'plugin:plain', family: 'plugin:plain', name: 'Plain', shortName: 'Plain', icon: 'terminal', browser: 'none', loginCommand: '', planName: '' } as const
+  expect(providerModes(plain).map((one) => one.mode)).toEqual(['manual', 'auto', 'plan'])
+  expect(providerModes({ ...plain, modes: [{ mode: 'auto', says: 'Own auto.' }, { mode: 'manual', says: 'Own manual.' }] })).toEqual([
+    { mode: 'auto', label: 'Auto', why: 'Own auto.' },
+    { mode: 'manual', label: 'Manual', why: 'Own manual.' },
+  ])
+  expect(providerModes(llmProviderInfo('claude')).find((one) => one.mode === 'auto')?.why).toContain('Claude Code')
+  expect(providerModes({ ...plain, runtime: 'codex' }).find((one) => one.mode === 'auto')?.why).toContain('Codex')
+})
