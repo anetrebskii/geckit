@@ -1,0 +1,1 @@
+The client already requests kept rows and observes session events. The service loses rows at shutdown. Notes survive and own visibility and numbering. Store display fields with notes to avoid a second authoritative store. Provider exceptions already preserve rows within a running service.

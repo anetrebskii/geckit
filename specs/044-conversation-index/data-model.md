@@ -1,0 +1,1 @@
+A session note may carry its last board title, timestamp, root, optional parent project and driven flag. Session ID supplies provider identity. Missing metadata in older notes requires a first successful read. Timers and provisional empty results live only for the service lifetime.

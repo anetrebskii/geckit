@@ -122,6 +122,7 @@ import {
  */
 
 export interface SessionNote extends KeptLinks {
+  readonly boardRow?: Pick<Row, 'root' | 'project' | 'title' | 'at' | 'driven'>
   readonly goalSafeguard?: GoalSafeguard | undefined
   readonly employeeId?: Employee['id']
   /** The person's tags on it, by id, in the order added. */
@@ -631,6 +632,8 @@ export class Sessions {
   readonly #readAt = new Map<string, number>()
   readonly #providerLists = new Map<string, Promise<Awaited<ReturnType<LlmProvider['list']>> | undefined>>()
   readonly #listStatus = new Map<string, SessionListStatus>()
+  readonly #listRetries = new Map<string, { timer: ReturnType<typeof setTimeout>; delay: number }>()
+  readonly #emptySince = new Map<string, number>()
   readonly #backgroundPending = new Map<string, ProviderRow>()
   #disposed = false
   readonly #clearedTasks = new Map<string, Map<string, number>>()
@@ -1287,15 +1290,62 @@ export class Sessions {
     return (await this.allForManager(roots)).filter((one) => !this.isManager(one.id))
   }
 
+  #restoreBoard(roots: readonly string[]): void {
+    const enabled = this.#deps.enabled?.()
+    for (const [id, note] of Object.entries(this.#deps.notes.all())) {
+      const row = note.boardRow
+      if (row === undefined || note.hidden || note.deleted || this.#rows.has(id) || !roots.includes(row.project ?? row.root)) continue
+      const family = providerOf(id)
+      if (enabled !== undefined && !enabled.includes(family)) continue
+      if (family !== 'claude' && family !== 'codex' && !this.#providers.plugins.has(family)) continue
+      this.#rows.set(id, { ...row, id, stands: '' })
+    }
+  }
+
+  #saveBoard(roots: readonly string[], listed: readonly ChatSession[]): void {
+    const notes = this.#deps.notes.all()
+    const enabled = this.#deps.enabled?.()
+    const next = { ...notes }
+    let changed = false
+    for (const [id, note] of Object.entries(notes)) {
+      const row = note.boardRow
+      if (row === undefined || !roots.includes(row.project ?? row.root) || this.#rows.has(id) || this.#live.has(id)) continue
+      const family = providerOf(id)
+      if (family !== 'claude' && family !== 'codex' && !this.#providers.plugins.has(family)) continue
+      if (enabled !== undefined && !enabled.includes(family)) continue
+      const { boardRow: _removed, ...rest } = note
+      next[id] = rest
+      changed = true
+    }
+    for (const { id } of listed) {
+      const row = this.#rows.get(id)
+      if (row === undefined || notes[id]?.deleted || this.isManager(id)) continue
+      const { root, project, title, at, driven } = row
+      const old = notes[id]?.boardRow
+      if (old?.at === at && old.root === root && old.project === project && old.title === title && old.driven === driven) continue
+      next[id] = { ...notes[id], boardRow: { root, title, at, driven, ...(project === undefined ? {} : { project }) } }
+      changed = true
+    }
+    if (changed) this.#deps.notes.replace(next)
+  }
+
   /** The list as already held once every project in it was read, so a client connecting is not kept waiting on disk; it is read again behind the answer at most every 30 s, and changes reach clients as chat:sessions. */
   async kept(roots: readonly string[]): Promise<ChatSession[]> {
+    // The board's Retry uses the same read as opening it. Bypass the freshness window on failure.
+    if (this.listStatus().some((status) => status.state === 'failed' && status.roots.some((root) => roots.includes(root)))) return this.list(roots)
     return (await this.keptForManager(roots)).filter((one) => !this.isManager(one.id))
   }
 
   /** As kept, with the Manager's own conversations. */
   async keptForManager(roots: readonly string[]): Promise<ChatSession[]> {
     const read = roots.map((root) => this.#readAt.get(root))
-    if (read.some((at) => at === undefined)) return this.allForManager(roots)
+    if (read.some((at) => at === undefined)) {
+      this.#restoreBoard(roots)
+      const saved = this.#listed(roots)
+      if (!saved.some((session) => this.#deps.notes.all()[session.id]?.boardRow !== undefined)) return this.allForManager(roots)
+      if (!this.#lists.has(JSON.stringify([...roots].sort()))) void this.refresh(roots).catch(() => undefined)
+      return saved
+    }
     if (Date.now() - Math.min(...read as number[]) > KEPT_LIST_FOR) setTimeout(() => { void this.refresh(roots).catch(() => undefined) }, 0)
     return this.#listed(roots)
   }
@@ -1311,28 +1361,70 @@ export class Sessions {
     return reading
   }
 
-  #clearListFailures(provider: LlmProvider, roots: readonly string[]): void {
+  #clearListFailures(provider: LlmProvider, roots: readonly string[], retrying?: string): void {
     for (const [id, status] of this.#listStatus) {
       if (status.provider !== provider.family || status.state !== 'failed') continue
       const remaining = status.roots.filter((root) => !roots.includes(root))
-      if (remaining.length === 0) this.#listStatus.delete(id)
+      if (remaining.length === 0) {
+        this.#listStatus.delete(id)
+        clearTimeout(this.#listRetries.get(id)?.timer)
+        if (retrying !== id) this.#listRetries.delete(id)
+      }
       else if (remaining.length !== status.roots.length) this.#listStatus.set(id, { ...status, roots: remaining })
     }
   }
 
+  #retryList(key: string, provider: LlmProvider, roots: readonly string[], problem: string, minimum = 0): void {
+    this.#listStatus.set(key, { provider: provider.family, roots, state: 'failed', problem })
+    if (this.#disposed) return
+    const previous = this.#listRetries.get(key)
+    clearTimeout(previous?.timer)
+    const delay = Math.max(minimum, Math.min((previous?.delay ?? 2500) * 2, 300_000))
+    const timer = setTimeout(() => {
+      const status = this.#listStatus.get(key)
+      if (this.#disposed || status?.state !== 'failed') return
+      void this.#readForManager(status.roots, provider.family).then(() => {
+        if (!this.#disposed) this.#changed()
+      }).catch(() => undefined)
+    }, delay)
+    timer.unref()
+    this.#listRetries.set(key, { timer, delay })
+  }
+
   async #loadProvider(key: string, provider: LlmProvider, roots: readonly string[]): Promise<Awaited<ReturnType<LlmProvider['list']>> | undefined> {
-    this.#clearListFailures(provider, roots)
+    this.#clearListFailures(provider, roots, key)
     this.#listStatus.set(key, { provider: provider.family, roots, state: 'loading' })
     this.#deps.listStatus?.(this.listStatus())
     try {
-      const result = provider.family === 'plugin:claude-tmux' && provider.listBackgroundTasks !== undefined
-        ? await provider.list(roots, (id) => this.#keptHistory(id))
-        : await provider.list(roots)
+      let partial = false
+      const include = provider.family === 'plugin:claude-tmux' && provider.listBackgroundTasks !== undefined ? (id: string) => this.#keptHistory(id) : undefined
+      const result = await provider.list(roots, include, () => { partial = true })
+      if (result.some((row) => providerOf(row.id) !== provider.family)) throw new Error('Unexpected provider in conversation list.')
+      const seen = new Set(result.map((row) => row.id))
+      const populated = new Set(result.map((row) => row.project ?? row.root))
+      const missing = [...this.#rows.values()].filter((row) => providerOf(row.id) === provider.family && roots.includes(row.project ?? row.root) && !seen.has(row.id))
+      const verify = new Set<string>()
+      for (const root of roots) {
+        const scope = JSON.stringify([provider.family, root])
+        const since = this.#emptySince.get(scope)
+        if (partial || populated.has(root) || !missing.some((row) => (row.project ?? row.root) === root) || (since !== undefined && Date.now() - since >= KEPT_LIST_FOR)) {
+          this.#emptySince.delete(scope)
+        } else {
+          this.#emptySince.set(scope, since ?? Date.now())
+          verify.add(root)
+        }
+      }
+      if (partial || verify.size > 0) {
+        this.#retryList(key, provider, roots, partial ? 'Incomplete conversation list.' : 'Checking an empty conversation list.', partial ? 0 : KEPT_LIST_FOR)
+        return result.concat(missing.filter((row) => partial || verify.has(row.project ?? row.root)))
+      }
       this.#clearListFailures(provider, roots)
       this.#listStatus.delete(key)
+      clearTimeout(this.#listRetries.get(key)?.timer)
+      this.#listRetries.delete(key)
       return result
     } catch (error) {
-      this.#listStatus.set(key, { provider: provider.family, roots, state: 'failed', problem: error instanceof Error ? error.message : String(error) })
+      this.#retryList(key, provider, roots, error instanceof Error ? error.message : String(error))
       return undefined
     } finally {
       this.#deps.listStatus?.(this.listStatus())
@@ -1343,6 +1435,7 @@ export class Sessions {
     const key = JSON.stringify([...roots].sort())
     const held = this.#lists.get(key)
     if (held !== undefined) return held
+    if (roots.some((root) => !this.#readAt.has(root))) this.#restoreBoard(roots)
     const started = Date.now()
     const reading = this.#readForManager(roots).then((found) => { for (const root of roots) this.#readAt.set(root, started); return found }).finally(() => this.#lists.delete(key))
     this.#lists.set(key, reading)
@@ -1412,12 +1505,12 @@ export class Sessions {
     return on
   }
 
-  async #readForManager(roots: readonly string[]): Promise<ChatSession[]> {
+  async #readForManager(roots: readonly string[], only?: SessionProvider): Promise<ChatSession[]> {
     // Every provider and project is read at once, then applied in the order below, which decides which row wins.
-    const streamRoots = this.#enabled(this.#providers.stream, roots) ? roots : []
+    const streamRoots = (only === undefined || only === 'claude') && this.#enabled(this.#providers.stream, roots) ? roots : []
     const streamReads = streamRoots.map((root) => this.#readList(this.#providers.stream, [root]))
-    const codexRead = this.#enabled(this.#providers.codex, roots) ? this.#readList(this.#providers.codex, roots) : undefined
-    const pluginReads = [...this.#providers.plugins.values()].map((provider) => [provider, this.#readList(provider, roots)] as const)
+    const codexRead = (only === undefined || only === 'codex') && this.#enabled(this.#providers.codex, roots) ? this.#readList(this.#providers.codex, roots) : undefined
+    const pluginReads = [...this.#providers.plugins.values()].filter((provider) => (only === undefined || only === provider.family) && this.#enabled(provider, roots)).map((provider) => [provider, this.#readList(provider, roots)] as const)
     for (const [index, root] of streamRoots.entries()) {
       const found = await streamReads[index]
       if (found === undefined) continue
@@ -1463,6 +1556,7 @@ export class Sessions {
       void this.#loadBackgroundTasks(provider, rows)
     }
     const goalRows = [...this.#rows.values()].filter((row) => {
+      if (only !== undefined && providerOf(row.id) !== only) return false
       const note = this.#deps.notes.all()[row.id]
       return note?.prepared === undefined && this.#provider(providerOf(row.id)).nativeGoals && this.#live.get(row.id)?.driver === undefined && (note?.goal !== undefined || row.id === this.#watching)
     })
@@ -1486,7 +1580,9 @@ export class Sessions {
     const codex = this.#deps.codex
     if (codexRows !== undefined && codex?.repairList !== undefined) void this.#repairCodexList(roots, codex, codexRows).catch(() => undefined)
     this.#numbered(this.#listed(roots))
-    return this.#listed(roots)
+    const listed = this.#listed(roots)
+    if (!this.#disposed) this.#saveBoard(roots, listed)
+    return listed
   }
 
   /** Reads a host's projects again once it comes up, and tells the windows: its conversations were not read while it was not connected. */
@@ -3295,6 +3391,9 @@ export class Sessions {
       reasoning: live.reasoning,
       here: this.#deps.notes.all()[live.id]?.here ?? !live.begun,
       title: this.#deps.notes.all()[live.id]?.title ?? live.title,
+      ...(!live.question && !this.isManager(live.id) && !this.#rows.has(live.id) ? {
+        boardRow: { root: live.root, title: live.title, at: live.at, driven: true },
+      } : {}),
       // Written as the turn starts, since a crash leaves no chance to write anything as it ends.
       cut: { root: live.root, at: this.#now() },
     })
@@ -4247,7 +4346,7 @@ export class Sessions {
         }
         gone.push(id)
         this.#rows.delete(id)
-        const { prepared: _prepared, unborn: _unborn, managerOwner: _owner, managerThread: _thread, managerRequestSource: _telegramSource, managerUntracked: _untracked, managerOperation: _operation, ...kept } = this.#deps.notes.all()[id] ?? {}
+        const { boardRow: _boardRow, prepared: _prepared, unborn: _unborn, managerOwner: _owner, managerThread: _thread, managerRequestSource: _telegramSource, managerUntracked: _untracked, managerOperation: _operation, ...kept } = this.#deps.notes.all()[id] ?? {}
         try { this.#deps.notes.set(id, { ...kept, hidden: true, deleted: true }) } catch (error) {
           this.#changed()
           throw new Error('The provider confirmed deletion, but local cleanup could not be saved. Do not repeat deletion; inspect the host notes store.', { cause: error })
@@ -4425,6 +4524,8 @@ export class Sessions {
   /** Everything is going. Every process goes with it, and the conversations stay where the tool keeps them. */
   dispose(): void {
     this.#disposed = true
+    for (const retry of this.#listRetries.values()) clearTimeout(retry.timer)
+    this.#listRetries.clear()
     this.#backgroundPending.clear()
     this.#glancing?.()
     this.#glancing = undefined

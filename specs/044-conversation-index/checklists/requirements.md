@@ -1,0 +1,3 @@
+- [x] User outcomes and observable acceptance defined for US1 and US2.
+- [x] Scope excludes transcript storage and turn replay.
+- [x] Failure, deletion and recovery covered. No unresolved product questions.

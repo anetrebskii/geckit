@@ -1,0 +1,3 @@
+- [x] T001 [US1] Restore scoped display metadata in client/src/main/sessions/index.ts and refresh behind kept reads.
+- [x] T002 [US2] Handle incomplete reads in client/src/main/sessions/provider.ts and its adapters. Verify empty projects, back off retries and cancel on disposal in index.ts.
+- [x] T003 [US1] [US2] Exercise restart, error, partial, deletion and recovery cases in client/test/sessions.test.ts.

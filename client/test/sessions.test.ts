@@ -877,6 +877,92 @@ describe('holding a conversation', () => {
     built.sessions.dispose()
   })
 
+  it.each(['claude', 'codex', 'plugin:other'] as const)('restores %s before a cold read completes and retries failures without replay', async (family) => {
+    vi.useFakeTimers()
+    const notes = memoryNotes()
+    const id = family === 'claude' ? 'saved' : `${family}:saved`
+    const row = { id, root: ROOT, title: 'Saved', stands: 'Private preview', at: 123, driven: false }
+    const list = vi.fn<LlmProvider['list']>().mockResolvedValueOnce([row]).mockRejectedValueOnce(new Error('Offline')).mockRejectedValueOnce(new Error('Offline')).mockResolvedValue([{ ...row, title: 'Recovered' }])
+    const deps: SessionsDeps['disk'] = { list: (root) => list([root]), read: async () => undefined, has: async () => true }
+    const open = () => build({ notes, enabled: () => [family], ...(family === 'claude' ? { disk: deps } : family === 'codex' ? { codex: fakeCodex({ list: (roots) => list(roots) }) } : { plugins: [{ ...llmProvider({}, 'claude'), id: family, family, name: 'Other AI', list }] }) })
+    const first = open()
+    try {
+      await first.sessions.list([ROOT])
+      first.sessions.dispose()
+      expect(notes.all()[id]?.boardRow).toEqual({ root: ROOT, title: 'Saved', at: 123, driven: false })
+      const restarted = open()
+      try {
+        expect(await restarted.sessions.kept([ROOT])).toMatchObject([{ id, title: 'Saved' }])
+        await vi.advanceTimersByTimeAsync(0)
+        expect(restarted.sessions.listStatus()).toMatchObject([{ state: 'failed' }])
+        expect(last(restarted.rows)).toMatchObject([{ id, title: 'Saved' }])
+        await vi.advanceTimersByTimeAsync(14_999)
+        expect(list).toHaveBeenCalledTimes(3)
+        await vi.advanceTimersByTimeAsync(1)
+        expect(last(restarted.rows)).toMatchObject([{ id, title: 'Recovered' }])
+        expect(restarted.sessions.listStatus()).toEqual([])
+        expect(restarted.fake.sent).toEqual([])
+      } finally { restarted.sessions.dispose() }
+    } finally { vi.useRealTimers() }
+  })
+
+  it('shows scoped saved cards while a provider hangs and never restores a deleted card', async () => {
+    const notes = memoryNotes()
+    const row = { id: 'plugin:other:saved', root: ROOT, title: 'Saved', stands: '', at: 123, driven: false }
+    const other = { ...row, id: 'plugin:other:other', root: '/other' }
+    let release = (): void => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    const list = vi.fn<LlmProvider['list']>().mockResolvedValueOnce([row, other]).mockImplementationOnce(async () => {
+      await held
+      return [row]
+    }).mockRejectedValue(new Error('Offline'))
+    const provider: LlmProvider = { ...llmProvider({}, 'claude'), id: 'plugin:other', family: 'plugin:other', name: 'Other AI', list, delete: async () => true }
+    const open = () => build({ notes, plugins: [provider] }).sessions
+    const first = open()
+    await first.list([ROOT, other.root])
+    first.dispose()
+    const second = open()
+    expect(await second.kept([ROOT])).toMatchObject([{ id: row.id }])
+    expect(second.listStatus()).toContainEqual({ provider: provider.family, roots: [ROOT], state: 'loading' })
+    expect(await second.remove([row.id])).toEqual([row.id])
+    release()
+    expect(await second.list([ROOT])).toEqual([])
+    second.dispose()
+    const third = open()
+    expect(await third.list([ROOT])).toEqual([])
+    expect(notes.all()[row.id]?.boardRow).toBeUndefined()
+    expect(notes.all()[other.id]?.boardRow).toBeDefined()
+    third.dispose()
+  })
+
+  it('merges partial history, verifies empty projects independently and cancels retries on shutdown', async () => {
+    vi.useFakeTimers()
+    const notes = memoryNotes()
+    const row = { id: 'plugin:other:saved', root: ROOT, title: 'Saved', stands: '', at: 123, driven: false }
+    const other = { ...row, id: 'plugin:other:other', root: '/other' }
+    const list = vi.fn<LlmProvider['list']>().mockResolvedValueOnce([row, other]).mockImplementationOnce(async (_roots, _include, partial) => {
+      partial?.()
+      return [{ ...other, title: 'Updated' }]
+    }).mockResolvedValue([other])
+    const provider: LlmProvider = { ...llmProvider({}, 'claude'), id: 'plugin:other', family: 'plugin:other', name: 'Other AI', list }
+    const built = build({ notes, plugins: [provider] })
+    const roots = [ROOT, other.root]
+    try {
+      await built.sessions.list(roots)
+      expect(await built.sessions.list(roots)).toEqual(expect.arrayContaining([expect.objectContaining({ title: 'Updated' }), expect.objectContaining({ id: row.id })]))
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(last(built.rows)).toHaveLength(2)
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(last(built.rows)).toMatchObject([{ id: other.id }])
+      expect(notes.all()[row.id]?.boardRow).toBeUndefined()
+      list.mockRejectedValue(new Error('Offline'))
+      await built.sessions.list(roots)
+      built.sessions.dispose()
+      await vi.advanceTimersByTimeAsync(300_000)
+      expect(list).toHaveBeenCalledTimes(5)
+    } finally { vi.useRealTimers() }
+  })
+
   it('retains a failed provider snapshot, reports its error, and accepts a successful empty retry', async () => {
     const row = { id: 'plugin:other:saved', root: ROOT, title: 'Saved task', stands: '', at: 1_000, driven: false }
     const list = vi.fn<LlmProvider['list']>().mockResolvedValueOnce([row]).mockRejectedValueOnce(new Error('Provider disconnected')).mockResolvedValue([])
@@ -886,7 +972,13 @@ describe('holding a conversation', () => {
     expect(await built.sessions.list([ROOT])).toMatchObject([{ id: row.id }])
     expect(await built.sessions.list([ROOT])).toMatchObject([{ id: row.id }])
     expect(built.sessions.listStatus()).toEqual([{ provider: 'plugin:other', roots: [ROOT], state: 'failed', problem: 'Provider disconnected' }])
-    expect(await built.sessions.list([ROOT])).toEqual([])
+    expect(await built.sessions.list([ROOT])).toMatchObject([{ id: row.id }])
+    expect(built.sessions.listStatus()).toMatchObject([{ state: 'failed' }])
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(Date.now() + 30_001)
+      expect(await built.sessions.list([ROOT])).toEqual([])
+    } finally { vi.useRealTimers() }
     expect(built.sessions.listStatus()).toEqual([])
     expect(statuses.some((status) => status.some((one) => one.provider === 'plugin:other' && one.state === 'loading'))).toBe(true)
     built.sessions.dispose()
@@ -921,7 +1013,14 @@ describe('holding a conversation', () => {
     expect(await built.sessions.list([ROOT])).toMatchObject([{ id: row.id }])
     expect(await built.sessions.list([ROOT])).toMatchObject([{ id: row.id }])
     expect(built.sessions.listStatus()).toEqual([{ provider: 'codex', roots: [ROOT], state: 'failed', problem: 'Codex unavailable' }])
-    expect(await built.sessions.list([ROOT])).toEqual([])
+    expect(await built.sessions.kept([ROOT])).toMatchObject([{ id: row.id }])
+    expect(list).toHaveBeenCalledTimes(3)
+    expect(built.sessions.listStatus()).toMatchObject([{ state: 'failed' }])
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(Date.now() + 30_001)
+      expect(await built.sessions.list([ROOT])).toEqual([])
+    } finally { vi.useRealTimers() }
     built.sessions.dispose()
   })
 
@@ -2498,7 +2597,7 @@ describe('the list', () => {
     const notes = memoryNotes()
     const remove = vi.fn<NonNullable<NonNullable<SessionsDeps['disk']>['delete']>>(async () => false)
     const built = build({ notes, limit: () => 1, disk: { list: async () => [], read: async () => undefined, has: async () => false, delete: remove } })
-    await started(built)
+    const running = await started(built)
     const worker = await built.sessions.startManaged({ root: ROOT, mode: 'manual', text: 'Queued first turn' }, 'manager', 'queued-first')
     notes.set(worker, { ...notes.all()[worker], managerUntracked: true })
     expect(notes.all()[worker]?.unborn).toBe(ROOT)
@@ -2510,7 +2609,7 @@ describe('the list', () => {
     expect(notes.all()[worker]?.managerOwner).toBeUndefined()
     expect(notes.all()[worker]?.managerUntracked).toBeUndefined()
     const restored = build({ notes })
-    expect(await restored.sessions.list([ROOT])).toEqual([])
+    expect((await restored.sessions.list([ROOT])).map((one) => one.id)).toEqual([running])
     restored.sessions.dispose()
   })
 
@@ -3769,7 +3868,9 @@ describe('turns cut off by GeckIt closing', () => {
 
     const after = build({ notes })
     expect(after.sessions.cutOff()).toEqual([{ id: cut, root: ROOT, title: 'Refactor it', at: 1_000 }])
-    expect((await after.sessions.list([ROOT])).length).toBe(0)
+    expect(await after.sessions.list([ROOT])).toMatchObject([{ id: cut, state: 'idle', stands: 'Stopped when GeckIt closed' }])
+    expect(after.fake.sent).toEqual([])
+    after.sessions.dispose()
 
     before.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
     expect(build({ notes }).sessions.cutOff()).toEqual([])

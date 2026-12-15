@@ -250,7 +250,7 @@ export class CodexSessions {
       rpc = await this.#connection()
     } catch (error) {
       // Codex not installed on this computer has no conversations, not a failure.
-      if (codexMissing(error)) return []
+      if (!indexed && codexMissing(error)) return []
       throw error
     }
     const rows: CodexListRow[] = []

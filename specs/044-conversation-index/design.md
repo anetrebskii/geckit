@@ -1,0 +1,3 @@
+# Conversation index design handoff
+
+[Specification](spec.md) and [Board loading](../../docs/ux/board-loading.md#restart-and-incomplete-history) cover desktop and phone. US1 uses existing populated and updating states while a cold read is pending. US2 uses the existing failed state and Retry action for partial or unavailable history. FR3 preserves cards during verification. No layout changes or prototype needed. Check with a stalled read, recovery and deletion. Service tests cover all three provider paths, startup during a stalled read, retries and deletion. Desktop and phone interactions were not exercised in a running app. No unresolved decisions.

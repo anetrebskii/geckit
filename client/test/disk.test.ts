@@ -46,6 +46,14 @@ afterEach(() => {
 })
 
 describe('the conversations about a folder', () => {
+  it('distinguishes an unreadable project index from an absent project', async () => {
+    expect(await listClaude('/empty')).toEqual([])
+    const folder = join(config, 'projects', SLUG)
+    renameSync(folder, folder + '-old')
+    writeFileSync(folder, 'broken index')
+    await expect(listClaude(ROOT)).rejects.toThrow()
+  })
+
   it('reads the latest Claude rows from a bounded tail and keeps the full history available', async () => {
     const id = 'recent'
     const turns = Array.from({ length: 40 }, (_, index) => [

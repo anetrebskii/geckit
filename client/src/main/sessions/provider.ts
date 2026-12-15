@@ -65,7 +65,8 @@ export interface LlmProvider extends LlmProviderInfo {
   models(root?: string): Promise<ClaudeModel[] | undefined>
   limits(models: readonly string[]): Promise<ProviderLimits>
   taskUsage?: TaskUsageReader
-  list(roots: readonly string[], include?: (id: string) => boolean): Promise<ProviderRow[]>
+  /** Reject failed reads. Call partial before returning incomplete rows to preserve omitted cards. */
+  list(roots: readonly string[], include?: (id: string) => boolean, partial?: () => void): Promise<ProviderRow[]>
   listBackgroundTasks?(rows: readonly ProviderRow[]): Promise<readonly ProviderTaskRow[]>
   search(roots: readonly string[], asked: string): Promise<ChatFound[]>
   hidden(from: number, to: number, include: (id: string) => boolean): Promise<Found[]>
@@ -178,7 +179,7 @@ export function llmProvider(deps: ProviderDeps, family: 'claude' | 'codex'): Llm
     list: async (roots) => {
       const rows: ProviderRow[] = []
       for (const root of roots) {
-        const found = await (deps.disk?.list ?? listClaude)(root).catch(() => [])
+        const found = await (deps.disk?.list ?? listClaude)(root)
         for (const { below, ...row } of found) {
           const host = hostOf(root)
           rows.push(below === undefined ? { ...row, root } : { ...row, root: host === undefined || isRemote(below) ? below : remoteRoot(host, below), project: root })

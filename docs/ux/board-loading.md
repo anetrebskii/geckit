@@ -52,3 +52,7 @@ No blocking modal, toast on every refresh, fake progress percentage or per-card 
 ## Requirements check
 
 The user's two requests are covered: visible initial loading, and an explanation during provider refresh or failure. The observed premature cross-provider cache clearing is fixed as part of the same change. Paid model calls and provider sign-in are not required to load this status.
+
+## Restart and incomplete history
+
+After restart, Board, List and phone Tasks show saved cards for the requested projects while “Updating {providers}…” runs. Without saved cards the usual first read applies. A partial response updates the cards it contains. Failed and partial reads retain other cards and use the existing provider warning and Retry button. Automatic retries start after 5 seconds and double to a maximum interval of 5 minutes to limit offline work. A complete empty response for a previously populated project needs confirmation after 30 seconds, beyond the provider's short list cache. Explicit deletion skips this delay. Closing the service cancels retries. Refresh never sends a message. Focus, keyboard, selection and scroll behavior stay as described above.

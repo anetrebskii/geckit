@@ -174,6 +174,7 @@ const accessSetup = async () => {
 it('lists and finds nothing, without failing, where Codex is not installed', async () => {
   const codex = new CodexSessions(() => spawn('geckit-test-no-such-codex', [], { stdio: 'pipe' }))
   await expect(codex.list(['/tmp/project'])).resolves.toEqual([])
+  await expect(codex.list(['/tmp/project'], true)).rejects.toThrow()
   await expect(codex.search(['/tmp/project'], 'login')).resolves.toEqual([])
   codex.dispose()
 })

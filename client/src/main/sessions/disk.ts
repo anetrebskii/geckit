@@ -175,6 +175,11 @@ interface Kept extends Pick<Stats, 'size' | 'ctimeMs' | 'ino' | 'dev'> {
 const SUMMARY_CACHE_SIZE = 4_096
 const summaries = new Map<string, { readonly file: Kept; readonly row: Found | undefined }>()
 
+function ignoreMissing(error: NodeJS.ErrnoException): undefined {
+  if (error.code !== 'ENOENT') throw error
+  return undefined
+}
+
 async function summaryOf(file: Kept): Promise<Found | undefined> {
   const held = summaries.get(file.path)
   if (held !== undefined && held.file.at === file.at && held.file.size === file.size && held.file.ctimeMs === file.ctimeMs && held.file.ino === file.ino && held.file.dev === file.dev) {
@@ -182,7 +187,7 @@ async function summaryOf(file: Kept): Promise<Found | undefined> {
     summaries.set(file.path, held)
     return held.row
   }
-  const edgesRead = await edges(file.path, file.size).catch(() => undefined)
+  const edgesRead = await edges(file.path, file.size).catch(ignoreMissing)
   if (edgesRead === undefined) return undefined
   const row = rowFrom(file, edgesRead)
   summaries.delete(file.path)
@@ -194,10 +199,10 @@ async function summaryOf(file: Kept): Promise<Found | undefined> {
 
 async function filesIn(folder: string): Promise<Kept[]> {
   const files: Kept[] = []
-  for (const name of await readdir(folder).catch(() => [])) {
+  for (const name of await readdir(folder).catch(ignoreMissing) ?? []) {
     if (!name.endsWith('.jsonl')) continue
     const path = join(folder, name)
-    const found = await stat(path).catch(() => undefined)
+    const found = await stat(path).catch(ignoreMissing)
     if (found?.isFile() !== true || found.size === 0) continue
     files.push({ id: name.slice(0, -'.jsonl'.length), path, at: found.mtimeMs, size: found.size, ctimeMs: found.ctimeMs, ino: found.ino, dev: found.dev })
   }
@@ -214,7 +219,7 @@ export async function listClaude(root: string): Promise<(Found & { readonly belo
   const heads = await names(root)
   const own = heads.map(slug)
   // The tool files a folder below under a name that starts with this one's, as does a folder beside it named the same and more.
-  const near = (await readdir(base()).catch(() => [])).filter((name) => own.some((one) => name.startsWith(`${one}-`)))
+  const near = (await readdir(base()).catch(ignoreMissing) ?? []).filter((name) => own.some((one) => name.startsWith(`${one}-`)))
   const files = [
     ...(await Promise.all(own.map((name) => filesIn(join(base(), name))))).flat(),
     ...(await Promise.all(near.map(async (name) => (await filesIn(join(base(), name))).map((file) => ({ ...file, near: true }))))).flat(),

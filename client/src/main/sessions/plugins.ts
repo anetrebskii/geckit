@@ -74,7 +74,7 @@ const independentProvider = (provider: LlmProvider, info: LlmProviderInfo): LlmP
       const page = await taskUsage(roots, query, include === undefined ? undefined : (id) => include(external(id)))
       return { ...page, items: page.items.map((item) => ({ ...item, id: external(item.id) })) }
     } }),
-    list: async (roots, include) => (await provider.list(roots, include === undefined ? undefined : (id) => include(external(id)))).map((row) => ({ ...row, id: external(row.id), ...(row.importedFrom === undefined ? {} : { importedFrom: external(row.importedFrom) }) })),
+    list: async (roots, include, partial) => (await provider.list(roots, include === undefined ? undefined : (id) => include(external(id)), partial)).map((row) => ({ ...row, id: external(row.id), ...(row.importedFrom === undefined ? {} : { importedFrom: external(row.importedFrom) }) })),
     ...(listBackgroundTasks === undefined ? {} : { listBackgroundTasks: async (rows) => (await listBackgroundTasks(rows.map((row) => ({ ...row, id: native(row.id) })))).map((row) => ({ ...row, id: external(row.id) })) }),
     search: async (roots, asked) => (await provider.search(roots, asked)).map((row) => ({ ...row, id: external(row.id) })),
     hidden: async (from, to, include) => (await provider.hidden(from, to, (id) => include(external(id)))).map((row) => ({ ...row, id: external(row.id) })),
