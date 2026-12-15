@@ -43,6 +43,20 @@
   background: none;
 }
 
+/* The employee and the assistant it runs on, side by side, as co-authors are on GitHub. */
+.who-mark.pair {
+  display: flex;
+  inline-size: auto;
+  overflow: visible;
+  background: none;
+  border-radius: 0;
+}
+
+.who-mark.pair > .who-mark + .who-mark {
+  margin-inline-start: calc(var(--size) * -0.33);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
 .who-mark .employee-avatar {
   inline-size: 100%;
   block-size: 100%;
@@ -601,7 +615,7 @@
   color: inherit;
 }
 
-.wk-card[aria-expanded='true'] .who-mark {
+.wk-card[aria-expanded='true'] .who-mark:not(.pair) {
   color: var(--accent);
   background: var(--accent-text);
 }

@@ -25,15 +25,19 @@ export function assigneeOf(chat: Pick<ShortcutChat, 'employees' | 'settings'>, p
   const assistant = llmProviderInfo(prompt.provider ?? 'claude', 'stream', chat.settings.providerPlugins)
   if (prompt.target === 'manager') return { name: 'Manager', tip: 'Manager', icon: 'manager' }
   const employee = prompt.employeeId === undefined ? undefined : chat.employees.find((one) => one.id === prompt.employeeId)
-  if (employee !== undefined) return { name: employee.name, tip: `${employee.name}${employee.role === '' ? '' : ` · ${employee.role}`} · runs on ${assistant.name}`, employee, icon: '' }
-  return { name: assistant.name, tip: `${assistant.name}, no employee`, icon: (prompt.provider ?? 'claude').startsWith('codex') ? 'codex' : 'claude' }
+  const icon = assistant.icon
+  if (employee !== undefined) return { name: `${employee.name} and ${assistant.name}`, tip: `${employee.name}${employee.role === '' ? '' : ` · ${employee.role}`} · runs on ${assistant.name}`, employee, icon }
+  return { name: assistant.name, tip: `${assistant.name}, no employee`, icon }
 }
 
 export function WhoMark({ chat, prompt, size = 28 }: { readonly chat: Pick<ShortcutChat, 'employees' | 'settings'>; readonly prompt: Shortcut; readonly size?: number }): React.JSX.Element {
   const who = assigneeOf(chat, prompt)
   return (
-    <span className={`who-mark${who.employee === undefined ? '' : ' person'}`} style={{ '--size': `${String(size)}px` } as React.CSSProperties} title={who.tip} aria-hidden="true">
-      {who.employee === undefined ? <Icon name={who.icon} size={Math.round(size / 2)} /> : <EmployeeAvatar employee={who.employee} />}
+    <span className={`who-mark${who.employee === undefined ? '' : ' pair'}`} style={{ '--size': `${String(size)}px` } as React.CSSProperties} title={who.tip} aria-hidden="true">
+      {who.employee === undefined ? <Icon name={who.icon} size={Math.round(size / 2)} /> : <>
+        <span className="who-mark person"><EmployeeAvatar employee={who.employee} /></span>
+        <span className="who-mark"><Icon name={who.icon} size={Math.round(size / 2)} /></span>
+      </>}
     </span>
   )
 }
@@ -201,7 +205,7 @@ export function PromptRow({
             <small>{timetableShort(prompt)}{prompt.vary === true && !paused && !ended ? ', varies a little' : ''}</small>
           </span>
         ) : null}
-        <WhoMark chat={chat} prompt={prompt} size={32} />
+        <WhoMark chat={chat} prompt={prompt} />
         <button type="button" className="shortcut-text" title={prompt.prompt} ref={rowRef} onClick={onEdit}>
           <span className="shortcut-title-line">
             <span className="shortcut-name">{prompt.name}</span>
