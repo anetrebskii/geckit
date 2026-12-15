@@ -1,3 +1,4 @@
+import { readAccount } from './accounts'
 import { useEffect, useMemo, useState } from 'react'
 import { flushSync } from 'react-dom'
 
@@ -31,7 +32,7 @@ export function HostsSection(): React.JSX.Element {
   const now = useMinute()
 
   useEffect(() => {
-    void window.geckit.chat.account().then(setAccount)
+    void readAccount('claude').then(setAccount)
   }, [])
 
   const local = [account?.program === undefined ? undefined : `Claude Code ${account.program.version}`, account?.plan === undefined ? undefined : `Claude ${account.plan}`]

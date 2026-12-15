@@ -6,11 +6,13 @@ import { hostOf } from '../../shared/hosts'
 
 type ModelSource = { readonly chat: Pick<Window['geckit']['chat'], 'models'> }
 
-// Match the service's version check. Revalidate on use without clearing the last good list.
-const FRESH_MS = 60_000
+// Revalidate on use even when the provider cannot report a version or changes models independently.
+const FRESH_MS = 60 * 60_000
 
 function catalog(source: ModelSource, provider: SessionProvider) {
   let said: ModelsSaid = 'unasked'
+  let version: string | undefined
+  let lastRoot: string | undefined
   let freshUntil = 0
   let pending: Promise<void> | undefined
   const listeners = new Set<() => void>()
@@ -24,19 +26,32 @@ function catalog(source: ModelSource, provider: SessionProvider) {
       listeners.add(notify)
       return () => { listeners.delete(notify) }
     },
+    observeVersion(next: string, from: 'read' | 'event' = 'read'): void {
+      const previous = version
+      version = next
+      // A change event can reach the Correct window before it has ever read the account.
+      if (previous === next || said === 'unasked' || (previous === undefined && from === 'read')) return
+      freshUntil = 0
+      pending = undefined
+      void this.load(lastRoot)
+    },
     load(root?: string): Promise<void> {
       if (pending) return pending
       if (Date.now() < freshUntil) return Promise.resolve()
-      pending = Promise.resolve()
+      lastRoot = root
+      const request = Promise.resolve()
         .then(() => source.chat.models(root, provider))
         .catch(() => undefined)
         .then((models) => {
+          // An older version can finish after its replacement.
+          if (pending !== request) return
           pending = undefined
           if (models !== undefined) {
             freshUntil = Date.now() + FRESH_MS
             publish(models)
           } else if (typeof said === 'string') publish('unsaid')
         })
+      pending = request
       if (typeof said === 'string') publish('asking')
       return pending
     },

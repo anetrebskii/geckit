@@ -40,3 +40,49 @@ describe('shared account requests', () => {
     expect(account).toHaveBeenCalledTimes(2)
   })
 })
+
+it('refreshes only the local catalog on account reads and version notifications', async () => {
+  const { readAccount, accountChanged } = await import('../src/renderer/src/chat/accounts')
+  const { providerModels } = await import('../src/renderer/src/provider-models')
+  const models = vi.fn(async () => [{ name: 'Flash', value: 'flash' }])
+  const source = { chat: { account, models } }
+  vi.stubGlobal('window', { geckit: source })
+  const local = providerModels(source, 'codex')
+  const remote = providerModels(source, 'codex', 'ssh://other/project')
+  const info = (version: string): ClaudeAccount => ({
+    provider: 'codex', here: true, signedIn: true, program: { version, path: '/bin/codex', from: 'npm' },
+  })
+  account.mockResolvedValueOnce(info('1')).mockResolvedValueOnce(info('2'))
+  await readAccount('codex')
+  await local.load()
+  await remote.load('ssh://other/project')
+  await readAccount('codex')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(models).toHaveBeenCalledTimes(3)
+  accountChanged(info('2'))
+  accountChanged({ provider: 'codex', here: false, signedIn: undefined })
+  accountChanged(info('3'))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(models).toHaveBeenCalledTimes(4)
+  expect(models).toHaveBeenLastCalledWith(undefined, 'codex')
+})
+
+it('honours the first version event for an open picker and ignores an older account reply', async () => {
+  const { readAccount, accountChanged } = await import('../src/renderer/src/chat/accounts')
+  const { providerModels } = await import('../src/renderer/src/provider-models')
+  const models = vi.fn(async () => [{ name: 'Opus', value: 'opus' }])
+  const source = { chat: { account, models } }
+  vi.stubGlobal('window', { geckit: source })
+  const entry = providerModels(source, 'claude')
+  await entry.load()
+  const current = { here: true, signedIn: true, program: { version: '2', path: '/bin/claude', from: 'npm' } }
+  account.mockResolvedValueOnce({ ...current, program: { ...current.program, version: '1' } })
+  const older = readAccount('claude')
+  accountChanged(current)
+  await older
+  await vi.advanceTimersByTimeAsync(0)
+  expect(models).toHaveBeenCalledTimes(2)
+  accountChanged(current)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(models).toHaveBeenCalledTimes(2)
+})

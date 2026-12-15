@@ -1,3 +1,4 @@
+import { readAccount } from './accounts'
 import { useCallback, useEffect, useState } from 'react'
 
 import type { ClaudeAccount, SessionProvider } from '../../../shared/api'
@@ -40,7 +41,7 @@ export function Welcome({ chat }: { readonly chat: Chat }): React.JSX.Element {
   const state = found(chosenAccount)
 
   const check = useCallback(() => {
-    void window.geckit.chat.account(provider).then(setAccount)
+    void readAccount(provider).then(setAccount)
   }, [provider])
 
   useEffect(check, [check])

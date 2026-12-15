@@ -2,7 +2,7 @@ import { useProviderModels } from '../provider-models'
 import { ON_PHONE } from '../on-phone'
 import type { ChecklistEdit, TaskChecklist } from '../../../shared/checklists'
 import { taskChecklist } from '../../../shared/checklists'
-import { readAccount } from './accounts'
+import { accountChanged, readAccount } from './accounts'
 import { matchesEmployee } from '../employees/Employees'
 import { useEmployees } from '../employees/useEmployees'
 import type { Employee } from '../../../shared/employees'
@@ -454,6 +454,7 @@ export function useChat(): Chat {
     ask()
     window.addEventListener('focus', ask)
     const off = window.geckit.chat.onAccount((said) => {
+      accountChanged(said)
       if ((said.provider ?? 'claude') === provider) setAccount(said)
     })
     return () => {

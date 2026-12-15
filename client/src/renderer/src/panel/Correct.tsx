@@ -1,3 +1,4 @@
+import { accountChanged } from '../chat/accounts'
 import { modelLabel, useProviderModels } from '../provider-models'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
@@ -51,6 +52,7 @@ export function Correct({
   const { said, catalog, ask: askModels } = useProviderModels(provider, undefined, false)
   const assistant = llmProviderInfo(provider, 'stream', settings.providerPlugins).name
 
+  useEffect(() => window.geckit.chat.onAccount(accountChanged), [])
   useEffect(() => field.current?.focus(), [])
 
   // What the shortcut picked up in whatever application was in front.
