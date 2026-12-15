@@ -443,6 +443,7 @@ async function phoneView(fresh = false): Promise<PhoneView> {
 function notice(notice: SessionNotice): void {
   if (notice.session === '') { tellChats('chat:notice', notice); return }
   shownPeer()?.webContents.send('peer:tell', 'chat:notice', notice)
+  if (notice.session === watched) return
   const { flashFor, soundFor } = getSettings()
   const sound = noticeWanted(soundFor, notice.asks)
   if (sound) shell.beep()
@@ -490,7 +491,9 @@ function coreEvent(event: RpcEvent<ServiceEvents>): void {
     case 'chat:listStatus': tell(event.name, event.args[0]); return
     case 'settings:changed': settingsChanged(event.args[0]); return
     case 'chat:notice': notice(event.args[0]); return
-    case 'chat:show': openChat(event.args[0]); return
+    case 'chat:show':
+      if (event.args[1] === undefined || event.args[1] === watched) openChat(event.args[0])
+      return
     case 'manager:items':
       chatView.event(event)
       for (const view of ownViews.values()) view.event(event)
@@ -1053,7 +1056,7 @@ const PHONE_CALLS = {
   'chat.keep': (...args: Parameters<ServiceMethods['chat:keep']>) => invoke('chat:keep', ...args),
   'chat.followParent': (...args: Parameters<ServiceMethods['chat:followParent']>) => invoke('chat:followParent', ...args),
   'chat.remove': (...args: Parameters<ServiceMethods['chat:delete']>) => invoke('chat:delete', ...args),
-  'chat.read': (...args: Parameters<ServiceMethods['chat:read']>) => invoke('chat:read', ...args),
+  'chat.read': () => undefined, // Older phones must not clear the desktop's unread badge.
   'chat.remote': (...args: Parameters<ServiceMethods['chat:remote']>) => invoke('chat:remote', ...args),
   'chat.git': (...args: Parameters<ServiceMethods['chat:git']>) => invoke('chat:git', ...args),
   'chat.exists': (...args: Parameters<ServiceMethods['chat:exists']>) => invoke('chat:exists', ...args),

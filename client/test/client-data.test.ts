@@ -27,6 +27,35 @@ function link(answers: Record<string, (...args: unknown[]) => unknown>) {
 const settle = (): Promise<void> => new Promise((done) => setTimeout(done, 10))
 
 describe('client data', () => {
+  it('tracks answers and recent tasks independently across two clients, deltas and a restart', async () => {
+    const storage = new Map<string, string>()
+    vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value) })
+    try {
+      const task = { ...row('one', 1), state: 'idle', seen: 10, answeredAt: 1 } as const
+      const side = link({ 'chat:list': () => [task] })
+      const other = link({ 'chat:list': () => [task] })
+      const a = side.data(true)
+      const b = other.data(true)
+      const updates: (readonly ChatSession[])[] = []
+      a.listen('chat:sessions', (list: readonly ChatSession[]) => updates.push(list))
+      expect((await a.list(undefined))[0]?.seen).toBeUndefined()
+      expect((await b.list(undefined))[0]?.state).toBe('unread')
+      a.watching('one')
+      expect(updates.at(-1)?.[0]).toMatchObject({ state: 'idle', seen: expect.any(Number) })
+      expect((await b.list(undefined))[0]?.state).toBe('unread')
+      side.tell('chat:sessionsChanged', { changed: [{ ...task, answeredAt: 2, state: 'unread' }], gone: [] })
+      expect(updates.at(-1)?.[0]?.state).toBe('idle')
+      a.watching(undefined)
+      side.tell('chat:sessions', [{ ...task, answeredAt: 3 }])
+      expect(updates.at(-1)?.[0]?.state).toBe('unread')
+      a.read('one')
+      expect(updates.at(-1)?.[0]?.state).toBe('idle')
+      const restored = link({ 'chat:list': () => [{ ...task, answeredAt: 3, state: 'unread' }] }).data(true)
+      expect((await restored.list(undefined))[0]?.state).toBe('idle')
+      expect(side.calls.some(({ name }) => name === 'chat:read' || name === 'chat:watching')).toBe(false)
+    } finally { vi.unstubAllGlobals() }
+  })
+
   it('reads the end of a conversation, then what is before it, from a side that pages', async () => {
     const side = link({
       'link:can': () => ({ can: ['steps', 'find'] }),

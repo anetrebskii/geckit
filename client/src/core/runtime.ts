@@ -223,7 +223,7 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
       listStatus: (status) => events.emit('chat:listStatus', status),
       items: (items) => { if (!sessions?.isManager(items.id)) events.emit('chat:items', items) },
       account: (account) => events.emit('chat:accountChanged', account),
-      show: (id) => { if (!sessions?.isManager(id)) events.emit('chat:show', id) },
+      show: (id, previous) => { if (!sessions?.isManager(id)) events.emit('chat:show', id, previous) },
       plan: (plan) => events.emit('chat:plan', plan),
       notify: (notice) => {
         if (sessions?.isManager(notice.session)) return

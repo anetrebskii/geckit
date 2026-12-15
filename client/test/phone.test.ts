@@ -107,12 +107,12 @@ describe('the phone over the link', () => {
     install(link)
     const heard: Settings[] = []
     window.geckit.settings.on((said) => heard.push(said))
-    expect((await window.geckit.settings.get()).theme).toBe('light')
+    expect((await window.geckit.settings.get()).theme).toBe('system')
     const mine = await window.geckit.settings.set({ theme: 'dark', profile: 'f' })
     expect(mine).toMatchObject({ theme: 'dark', profile: 'f' })
     expect(asked.filter((one) => one === 'settings.set')).toEqual([])
     expect(heard.at(-1)).toMatchObject({ theme: 'dark', profile: 'f' })
-    const both = await window.geckit.settings.set({ chatMode: 'plan', theme: 'system' })
+    const both = await window.geckit.settings.set({ chatMode: 'plan', theme: 'system', workingAtOnce: 2 })
     expect(both).toMatchObject({ chatMode: 'plan', theme: 'system', profile: 'f' })
     expect(asked.filter((one) => one === 'settings.set')).toEqual(['settings.set'])
   })
@@ -157,12 +157,31 @@ describe('the phone over the link', () => {
       { name: 'chat.stop', args: ['codex:s1'] },
       { name: 'chat.answer', args: ['codex:s1', 'approval', 'once'] },
       { name: 'chat.bring', args: ['codex:s1'] },
-      { name: 'settings.set', args: [{ chatProviders: ['codex'], chatProvider: 'codex', codexModel: 'gpt-5.4', codexReasoning: 'high' }] },
+      { name: 'settings.set', args: [{ chatProviders: ['codex'] }] },
     ])
   })
 
+  it('moves existing phone preferences to the paired Mac and keeps reads on the phone', async () => {
+    const kept = new Map([['own', JSON.stringify({ profile: 'f', theme: 'dark' })]])
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => kept.set(key, value),
+      removeItem: (key: string) => kept.delete(key),
+    })
+    const mac = macWith([])
+    install(mac.link)
+    expect(await window.geckit.settings.get()).toMatchObject({ profile: 'f', theme: 'dark' })
+    expect(kept.has('own')).toBe(false)
+    expect(kept.has('phone:mac:own')).toBe(true)
+    window.geckit.chat.watching('task')
+    window.geckit.chat.read('task')
+    window.geckit.chat.watching(undefined)
+    expect(mac.asked).not.toContain('chat.read')
+    expect(mac.asked).not.toContain('chat.watching')
+  })
+
   it('goes back to All projects when the Mac deletes the profile it shows', async () => {
-    const kept = new Map<string, string>([['own', JSON.stringify({ profile: 'gone', chatProjects: ['/x'] })]])
+    const kept = new Map<string, string>([['phone:mac:own', JSON.stringify({ profile: 'gone', chatProjects: ['/x'] })]])
     vi.stubGlobal('localStorage', { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value) })
     install(macWith([]).link)
     expect(await window.geckit.settings.get()).toMatchObject({ profile: '', chatProjects: [], chatAll: true })

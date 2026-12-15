@@ -54,7 +54,7 @@ interface Invitation { readonly id: string; readonly key: string; readonly expir
 interface Pending { readonly id: string; readonly name: string; readonly publicKey: string; readonly phrase: string; readonly invitation: Invitation; readonly approve: (device: Device) => Promise<void>; readonly close: () => void }
 /** Scales a picture to the width a client draws it, where something on this computer can. */
 export type PictureScaler = (image: SessionImage, width: number) => Promise<SessionImage>
-export async function remoteAccess(runtime: ObservationRuntime & Partial<Pick<CoreRuntime, 'time'>>, directory: string, security: ServiceSecurity, core?: Partial<CoreMethods>, scale?: PictureScaler, idle?: () => Promise<boolean>) {
+export async function remoteAccess(runtime: ObservationRuntime & Partial<Pick<CoreRuntime, 'time'>>, directory: string, security: ServiceSecurity, core?: Partial<CoreMethods>, scale?: PictureScaler) {
   const path = join(directory, 'remote-access.sealed')
   let record: AccessRecord | undefined
   if (existsSync(path)) {
@@ -72,7 +72,7 @@ export async function remoteAccess(runtime: ObservationRuntime & Partial<Pick<Co
     writeFileSync(`${path}.new`, security.vault.encrypt(JSON.stringify(record)), { mode: 0o600 })
     renameSync(`${path}.new`, path)
   }
-  // A phone open on this server is told what happens there; one that is not, or is in the background, gets a push when nobody is at this computer.
+  // A phone open on this server is told what happens there; one that is not, or is in the background, gets a push when nobody is at this computer or when someone else is using it.
   const away = new Set<RemoteChannel>()
   // When a device was last connected, saved at most once a minute so a link that keeps dropping does not keep writing.
   const touch = (id: string): void => {
@@ -85,7 +85,7 @@ export async function remoteAccess(runtime: ObservationRuntime & Partial<Pick<Co
   const pushNotice = async (notice: SessionNotice): Promise<void> => {
     if (notice.session === '' || record?.enabled !== true) return
     const wanted = record.devices.filter((one) => one.full === true && one.revoked === undefined && (one.push?.length ?? 0) > 0 && !present(one.id))
-    if (wanted.length === 0 || !(await (idle?.() ?? Promise.resolve(true)))) return
+    if (wanted.length === 0) return
     for (const one of wanted) {
       const gone = await pushWith(one.key, one.push ?? [], notice)
       const current: AccessRecord | undefined = record
@@ -224,6 +224,11 @@ export async function remoteAccess(runtime: ObservationRuntime & Partial<Pick<Co
               if (!current.full || core === undefined) throw new Error('Pair again with geckit pair to control this server.')
               const { method, args } = request.call
               const from = Date.now()
+              // Older clients still send desktop focus and read commands. Never apply them to the host.
+              if (method === 'chat:watching' || method === 'chat:read') {
+                send(channel, { type: 'core-result', id: request.id, value: null })
+                return
+              }
               if ((method as string) === 'push:here' || (method as string) === 'push:token') {
                 const said: unknown = args[0]
                 if ((method as string) === 'push:here') { if (said === true) away.add(channel); else away.delete(channel) }

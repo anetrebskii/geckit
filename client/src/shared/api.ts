@@ -459,6 +459,8 @@ export interface ChatSession {
   readonly spend?: SessionSpend
   /** When it was last in front in this window, in milliseconds. */
   readonly seen?: number
+  /** The latest finished answer, independent of which client has read it. */
+  readonly answeredAt?: number
   /** Remote Control is on, and this is where the conversation is on claude.ai. */
   readonly remote?: string
   /** What Claude Code has running in the background for it. */

@@ -108,6 +108,7 @@ export async function workspaceApi(connection: WorkspaceConnection, server: Remo
   }
   const quiet = new Set(['chat:listStatus'])
   const ownCalls = new Set(['chat:addProject', 'settings:accessibility', 'phone:state', 'update:view', 'settings:pickApp', 'configuration:reveal', 'configuration:export', 'configuration:import', 'update:check'])
+  let watching: string | undefined
   // A conversation a notification opened, held until Chat listens for it, as the old phone link held it.
   let showHeard = 0
   let toShow: string | undefined
@@ -135,6 +136,8 @@ export async function workspaceApi(connection: WorkspaceConnection, server: Remo
       }
     },
     send: (channel, ...args) => {
+      if (channel === 'chat:watching') { watching = typeof args[0] === 'string' ? args[0] : undefined; return }
+      if (channel === 'chat:read') { if (typeof args[0] === 'string') data.read(args[0]); return }
       if (channel === 'time:mark') { outbox?.mark(args[0] as TimeMarkInput); return }
       if (channel === 'time:manager') { outbox?.manager(typeof args[0] === 'string' ? args[0] : undefined); return }
       if (channel === 'time:watch') { outbox?.watch(typeof args[0] === 'string' ? args[0] : undefined); return }
@@ -179,7 +182,13 @@ export async function workspaceApi(connection: WorkspaceConnection, server: Remo
     listen: <Value,>(channel: string, said: (value: Value) => void): (() => void) => {
       const local = (event: Event): void => { if (event instanceof CustomEvent) said(event.detail as Value) }
       window.addEventListener(`remote:${channel}`, local)
-      const off = connection.on((event) => { if (event.name === channel) said(event.args[0] as Value) })
+      const off = connection.on((event) => {
+        if (event.name !== channel) return
+        if (event.name === 'chat:notice' && event.args[0].session === watching) return
+        // Follow an ID change only for the conversation already open here. Notification clicks arrive locally.
+        if (event.name === 'chat:show' && (watching === undefined || event.args[1] !== watching)) return
+        said(event.args[0] as Value)
+      })
       if (channel === 'chat:show') {
         showHeard++
         if (toShow !== undefined) said(toShow as Value)

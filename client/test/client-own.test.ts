@@ -23,7 +23,43 @@ describe('what a client keeps for itself', () => {
     expect(shown.profile).toBe('f')
     expect([shown.analytics, shown.analyticsAsked, shown.sendErrors]).toEqual([false, false, false])
     expect(clientOwn('server:a:own').own(server).theme).toBe('light')
-    expect(clientOwn('server:b:own').own(server).theme).toBe('dark')
+    expect(clientOwn('server:b:own').own(server).theme).toBe('system')
+  })
+
+  it('isolates filters and layout across clients, reconnects and different computers', () => {
+    const view = {
+      chatView: 'list', chatGrouping: 'project', employeeFilter: 'alex', tagFilter: ['tag'],
+      boardColumns: ['progress'], boardChildren: false, boardHeight: 320, conversationPlace: 'below',
+      navNames: false, sidebarWidth: 300, scheduledView: 'month', favorites: ['task'],
+      profile: 'f', chatProjects: ['/f'], newTaskRoot: '/f',
+    } as const
+    const one = clientOwn('one:a')
+    expect(one.take({ ...view, projects: ['/f'] })).toEqual({ here: view, there: { projects: ['/f'] } })
+    const snapshot = { ...server, ...view, projects: ['/f'] }
+    for (const key of ['two:a', 'one:b']) {
+      const other = clientOwn(key).own(snapshot)
+      for (const name of Object.keys(view) as (keyof typeof view)[]) expect(other[name]).toEqual(DEFAULT_SETTINGS[name])
+      expect(other.projects).toEqual(['/f'])
+    }
+    expect(clientOwn('one:a').own(server)).toMatchObject(view)
+  })
+
+  it('keeps local assistant defaults and card order without changing the shared queue or provider list', () => {
+    const one = clientOwn('one')
+    const other = clientOwn('two')
+    expect(one.own({ ...server, chatMode: 'manual' }).chatMode).toBe('manual')
+    expect(one.own(server).chatMode).toBe('manual')
+    const preferences = {
+      progressOrder: ['b', 'a'], columnOrders: { review: ['d', 'c'] }, nativeLanguage: 'German',
+      secondLanguage: 'French', chatMode: 'plan', chatProvider: 'codex', codexModel: 'model',
+      codexReasoning: 'high', chatModel: 'sonnet', providerModels: [], providerReasoning: [],
+    } as const
+    const shared = { workingAtOnce: 2, chatProviders: ['codex'] } as const
+    expect(one.take({ ...preferences, ...shared })).toEqual({ here: preferences, there: shared })
+    expect(clientOwn('one').own(server)).toMatchObject(preferences)
+    expect(other.own({ ...server, ...shared, ...preferences })).toMatchObject({
+      ...shared, progressOrder: [], columnOrders: {}, nativeLanguage: 'English', codexModel: '', codexReasoning: '',
+    })
   })
 
   it('shows All projects when the server no longer has the profile', () => {
@@ -58,12 +94,12 @@ describe('what a client keeps for itself', () => {
   it('asks about counting and errors once per device, whichever server it opens', () => {
     clientOwn('server:a:own').take({ analytics: false, analyticsAsked: true, sendErrors: true, theme: 'light' })
     const other = clientOwn('server:b:own').own(server)
-    expect([other.analytics, other.analyticsAsked, other.sendErrors, other.theme]).toEqual([false, true, true, 'dark'])
+    expect([other.analytics, other.analyticsAsked, other.sendErrors, other.theme]).toEqual([false, true, true, 'system'])
   })
 
   it('moves an answer kept for one server to the device', () => {
     localStorage.setItem('server:a:own', JSON.stringify({ analytics: true, analyticsAsked: true, theme: 'light' }))
     clientOwn('server:a:own')
-    expect(clientOwn('server:b:own').own(server)).toMatchObject({ analytics: true, analyticsAsked: true, theme: 'dark' })
+    expect(clientOwn('server:b:own').own(server)).toMatchObject({ analytics: true, analyticsAsked: true, theme: 'system' })
   })
 })

@@ -168,6 +168,7 @@ readonly vpnGoalPaused?: true | undefined
   /** Started in this application rather than in a terminal. */
   readonly here?: boolean
   readonly unread?: boolean
+  readonly answeredAt?: number
   readonly hidden?: boolean
   /** Brought onto the board by hand, though a program started it. */
   readonly shown?: boolean
@@ -283,7 +284,7 @@ export interface SessionsDeps {
   /** Said only where the chat window is not showing that conversation. */
   readonly notify: (notice: SessionNotice) => void
   /** Points the window at a conversation it is not showing, without bringing it forward. */
-  readonly show?: (id: string) => void
+  readonly show?: (id: string, previous: string) => void
   /** The commands and skills a project's tool says it has, each time one starts there. */
   readonly commands?: (root: string, names: readonly string[]) => void
   /** How many conversations may work at once; nought, or none given, is no limit. */
@@ -983,7 +984,6 @@ export class Sessions {
 
   /** A person's item is reached: like a question, it waits on them, so they are told wherever they are. */
   #askApproval(id: string, item: string): void {
-    if (this.#watching === id) return
     const root = this.#live.get(id)?.root ?? this.#rows.get(id)?.root ?? this.#deps.notes.all()[id]?.unborn ?? ''
     const note = this.#deps.notes.all()[id]
     this.#deps.notify({ session: id, title: `Waiting for your approval - ${basename(root)}`, subtitle: note?.title ?? this.#rows.get(id)?.title ?? '', body: item, asks: true })
@@ -1704,6 +1704,7 @@ export class Sessions {
         ...(chosen === undefined ? {} : { chosen }),
         ...(reasoning !== undefined ? { reasoning } : this.#provider(providerOf(id), live?.transport).nativeGoals ? { reasoning: actualReasoning ?? '' } : {}),
         ...(actualReasoning === undefined ? {} : { actualReasoning }),
+        ...(note?.answeredAt === undefined ? {} : { answeredAt: note.answeredAt }),
         ...(note?.seen === undefined ? {} : { seen: note.seen }),
         ...(live?.remote === undefined ? {} : { remote: live.remote }),
         ...(tasks.length === 0 ? {} : { tasks }),
@@ -2150,7 +2151,6 @@ export class Sessions {
       this.#changed()
       // Started with no question: the card stays only as the record of what was started.
       if (auto) return void this.startAll(item.id, 'mac')
-      if (this.#watching === live.id) return
       const projects = [...new Set(tasks.map((task) => task.project))].join(', ')
       this.#deps.notify({
         session: live.id,
@@ -4651,7 +4651,7 @@ export class Sessions {
     if (this.#watching === was) this.#watching = id
     // The list first, so the window has the row before it is sent to it.
     this.#changed()
-    if (!this.isManager(id)) this.#deps.show?.(id)
+    if (!this.isManager(id)) this.#deps.show?.(id, was)
   }
 
   #signal(live: Live, signal: Signal): void {
@@ -4681,7 +4681,7 @@ export class Sessions {
             this.#note(live.id, { ...note, here: true, queued: live.queued })
             if (this.#watching === was) this.#watching = live.id
             this.#changed()
-            if (!this.isManager(live.id)) this.#deps.show?.(live.id)
+            if (!this.isManager(live.id)) this.#deps.show?.(live.id, was)
           } else this.#cleared(live, signal.session)
         }
         if (signal.commands !== undefined) this.#deps.commands?.(live.root, signal.commands)
@@ -4914,7 +4914,6 @@ export class Sessions {
   }
 
   #tell(live: Live, what: string, body: string, asks: boolean): void {
-    if (this.#watching === live.id) return
     const delivery = this.#deps.notes.all()[live.id]?.delivery
     this.#deps.notify({
       session: live.id,
@@ -4990,7 +4989,7 @@ export class Sessions {
       case 'done': {
         live.state = 'idle'
         live.stands = live.said
-        if (this.#watching !== live.id) this.#note(live.id, { unread: true })
+        this.#note(live.id, { answeredAt: now, unread: this.#watching !== live.id })
         this.#tell(live, 'Finished', live.said === '' ? 'Answered.' : live.said, false)
         break
       }

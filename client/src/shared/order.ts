@@ -11,8 +11,9 @@ export function ordered<Row extends Pick<ChatSession, 'id'>>(rows: readonly Row[
 
 /** The order with a conversation that came into In progress put on top, and one that left it taken out. Undefined when nothing changed. */
 export function keptOrder(order: readonly string[], all: readonly Pick<ChatSession, 'id' | 'status' | 'at'>[]): readonly string[] | undefined {
+  const placed = new Set(order)
   const fresh = all
-    .filter((one) => inProgress(one.status) && !order.includes(one.id))
+    .filter((one) => inProgress(one.status) && !placed.has(one.id))
     .sort((one, other) => other.at - one.at)
     .map((one) => one.id)
   const gone = new Set(all.filter((one) => !inProgress(one.status)).map((one) => one.id))

@@ -43,7 +43,10 @@ export const unknown = (error: unknown): boolean => error instanceof Error && (e
 
 export function clientData(link: DataLink) {
   const heard = new Map<string, Set<(value: never) => void>>()
-  const told = (channel: string, value: unknown): void => { for (const one of heard.get(channel) ?? []) one(value as never) }
+  const told = (channel: string, value: unknown): void => {
+    const shown = channel === 'chat:sessions' ? localRows(value as ChatSession[]) : value
+    for (const one of heard.get(channel) ?? []) one(shown as never)
+  }
   // Whether the other side answers in pages; one from before that is asked for everything, and the page folds it here.
   let paged: Promise<boolean> | undefined
   const pages = (): Promise<boolean> => (paged ??= link.call<{ readonly can: readonly string[] }>('link:can', ['deflate', 'pictures', 'steps', 'sessionsChanged', 'find', ...(link.phoneTime === undefined ? [] : ['timeMarks'])], ...(link.phoneTime === undefined ? [] : [link.phoneTime])).then((reply) => { link.onCapabilities?.(reply.can); return true }, (error: unknown) => {
@@ -78,6 +81,45 @@ export function clientData(link: DataLink) {
   // The runs opened in the conversation on screen, which stay open as they grow and after the link is made again.
   let expanded = new Set<string>()
   let rows: readonly ChatSession[] | undefined
+
+  // A linked client keeps its own recent conversations and the answer it last read, even across reconnects.
+  type Visit = Pick<ChatSession, 'seen' | 'answeredAt'>
+  const visits = new Map<string, Visit>()
+  const visitKey = named('visits')
+  if (link.keeps !== undefined) {
+    try {
+      for (const [id, visit] of JSON.parse(localStorage.getItem(visitKey) ?? '[]') as [string, Visit][]) visits.set(id, visit)
+    } catch { /* storage unavailable */ }
+  }
+  let watching: string | undefined
+  const visit = (id: string, change: Visit): void => {
+    visits.set(id, { ...visits.get(id), ...change })
+    try { localStorage.setItem(visitKey, JSON.stringify([...visits])) } catch { /* kept for this launch */ }
+  }
+  const answer = (row: ChatSession): number | undefined => row.answeredAt ?? (row.state === 'unread' ? row.at : undefined)
+  const localRows = (all: ChatSession[]): ChatSession[] => {
+    if (link.keeps === undefined) return all
+    return all.map((row) => {
+      const at = answer(row)
+      const previous = visits.get(row.id)
+      const seen = previous?.seen
+      const unread = at !== undefined && at > (previous?.answeredAt ?? -1)
+      if (unread && row.id === watching) visit(row.id, { answeredAt: at })
+      const state = row.state === 'idle' || row.state === 'unread'
+        ? unread && row.id !== watching ? 'unread' : 'idle'
+        : row.state
+      if (row.state === state && row.seen === seen) return row
+      const { seen: _hostSeen, ...rest } = row
+      return { ...rest, state, ...(seen === undefined ? {} : { seen }) }
+    })
+  }
+  const read = (id: string, openedHere = false): void => {
+    if (link.keeps === undefined) return
+    const row = rows?.find((one) => one.id === id)
+    const at = row === undefined ? undefined : answer(row)
+    visit(id, { ...(openedHere ? { seen: Date.now() } : {}), ...(at === undefined ? {} : { answeredAt: at }) })
+    if (rows !== undefined) told('chat:sessions', rows)
+  }
 
   const keepShown = (): void => {
     const now = shown
@@ -224,12 +266,20 @@ export function clientData(link: DataLink) {
       held.add(said)
       return () => { held.delete(said) }
     },
-    list: (root: string | undefined): Promise<ChatSession[]> =>
-      root === undefined
-        ? keptFirst('list', () => pages().catch(() => false).then(() => link.call<ChatSession[]>('chat:list', root)).then((all) => { rows = all; return all }), 'chat:sessions')
-        : link.call<ChatSession[]>('chat:list', root),
+    list: async (root: string | undefined): Promise<ChatSession[]> => {
+      const all = root === undefined
+        ? await keptFirst('list', () => pages().catch(() => false).then(() => link.call<ChatSession[]>('chat:list', root)).then((list) => { rows = list; return list }), 'chat:sessions')
+        : await link.call<ChatSession[]>('chat:list', root)
+      if (root === undefined) rows ??= all
+      return localRows(all)
+    },
+    read: (id: string): void => read(id),
     /** Which conversation is in front; behind another app nothing is, and what was open is still what is sent. */
     watching: (id: string | undefined): void => {
+      if (watching !== id) {
+        watching = id
+        if (id !== undefined) read(id, true)
+      }
       if (id === undefined || id === opened) return
       opened = id
       void pages().then((yes) => (yes ? link.call('chat:watch', [id]) : undefined)).catch(() => undefined)

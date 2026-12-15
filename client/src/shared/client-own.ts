@@ -1,9 +1,18 @@
 import { DEFAULT_SETTINGS } from './api'
 import type { Settings } from './api'
 
-/** What a client keeps for itself rather than the computer: how it looks, which projects it shows, and what it sends. */
-export const OWN = ['theme', 'profile', 'chatProjects', 'chatAll', 'chatPlace', 'analytics', 'analyticsAsked', 'sendErrors', 'client'] as const
 const PRIVACY = ['analytics', 'analyticsAsked', 'sendErrors', 'client'] as const
+/** What a client keeps for itself rather than the computer: how it looks, which projects it shows, and what it sends. */
+export const OWN = [
+  'theme', 'profile', 'chatProjects', 'chatAll', 'newTaskRoot', 'employeeFilter', 'tagFilter',
+  'chatPlace', 'chatGrouping', 'chatView', 'scheduledView', 'navNames', 'sidebarWidth',
+  'conversationPlace', 'boardHeight', 'boardColumns', 'boardChildren', 'favorites',
+  'progressOrder', 'columnOrders', 'nativeLanguage', 'secondLanguage',
+  'chatProvider', 'chatModel', 'codexModel', 'providerModels', 'codexReasoning', 'providerReasoning', 'chatMode',
+  'conversationWindows', 'chatBounds', 'panelBounds', 'geckoBounds', ...PRIVACY,
+] as const satisfies readonly (keyof Settings)[]
+// Even before the first local choice, a server snapshot must never select a view for this client.
+const localDefaults = Object.fromEntries(OWN.map((name) => [name, DEFAULT_SETTINGS[name]]))
 const DEVICE = 'own:privacy'
 
 /**
@@ -31,8 +40,13 @@ export function clientOwn(key: string) {
     mine: (): Partial<Settings> => mine,
     /** The computer's settings as this client shows them. */
     own: (settings: Settings): Settings => {
+      // Start with the host's permission choice instead of silently switching a manual workspace to Auto.
+      if (mine.chatMode === undefined && settings.chatMode !== undefined) {
+        mine = { ...mine, chatMode: settings.chatMode }
+        write()
+      }
       last = settings
-      const kept = { ...settings, chatPlace: DEFAULT_SETTINGS.chatPlace, analytics: false, analyticsAsked: false, sendErrors: false, client: '', ...mine }
+      const kept = { ...settings, ...localDefaults, ...mine }
       const gone = mine.profile !== undefined && mine.profile !== '' && !settings.profiles.some((one) => one.id === mine.profile)
       return gone ? { ...kept, profile: '', chatProjects: [], chatAll: true } : kept
     },

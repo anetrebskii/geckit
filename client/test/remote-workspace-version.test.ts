@@ -17,10 +17,53 @@ function connection() {
     call: async <K extends keyof CoreMethods>(method: K, ..._args: Parameters<CoreMethods[K]>): Promise<Awaited<ReturnType<CoreMethods[K]>>> => await call(method) as Awaited<ReturnType<CoreMethods[K]>>,
     on,
   }
-  return { call, link }
+  return { call, link, on }
 }
 
 afterEach(() => { vi.unstubAllGlobals() })
+
+it('only follows a replacement of the task open here and still opens local notifications', async () => {
+  const remote = connection()
+  const frame = Object.assign(new EventTarget(), { parent: {}, geckitPhone: undefined as PhoneCalls | undefined })
+  vi.stubGlobal('window', frame)
+  const api = await workspaceApi(remote.link, server, true)
+  const show = vi.fn()
+  const off = api.chat.onShow(show)
+  const tell = (...args: [string, string?]): void => {
+    for (const [hear] of remote.on.mock.calls) hear({ name: 'chat:show', args })
+  }
+  tell('someone-else')
+  api.chat.watching('mine')
+  tell('unscoped')
+  tell('other-new', 'other')
+  tell('mine-new', 'mine')
+  api.chat.watching(undefined)
+  tell('closed', 'mine')
+  frame.geckitPhone?.show?.('notification')
+  expect(show.mock.calls).toEqual([['mine-new'], ['notification']])
+  off()
+})
+
+it('silences notices only on the client watching the conversation', async () => {
+  const remote = connection()
+  vi.stubGlobal('window', new EventTarget())
+  const api = await workspaceApi(remote.link, server, false)
+  const heard = vi.fn()
+  const off = api.chat.onNotice(heard)
+  api.chat.watching('mine')
+  api.chat.read('another')
+  const notify = (session: string): void => {
+    for (const [hear] of remote.on.mock.calls) hear({ name: 'chat:notice', args: [{ session, title: 'Done', subtitle: '', body: '', asks: false }] })
+  }
+  notify('mine')
+  notify('another')
+  api.chat.watching(undefined)
+  notify('mine')
+  expect(heard.mock.calls.map(([notice]) => notice.session)).toEqual(['another', 'mine'])
+  expect(remote.call).not.toHaveBeenCalledWith('chat:watching')
+  expect(remote.call).not.toHaveBeenCalledWith('chat:read')
+  off()
+})
 
 it('refreshes the open phone chat on resume without a reconnect event', async () => {
   const initial: SessionItem = { kind: 'theirs', id: 'first', text: 'Last reply before pause' }

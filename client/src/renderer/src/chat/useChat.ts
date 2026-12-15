@@ -29,7 +29,8 @@ import type {
   SessionNotice,
   SessionStatus,
 } from '../../../shared/api'
-import { assistantFor, assistantsIn, homeOf, providerOf, resumeCommand, shownProjects } from '../../../shared/api'
+import { keptOrder } from '../../../shared/order'
+import { DEFAULT_SETTINGS, assistantFor, assistantsIn, homeOf, providerOf, resumeCommand, shownProjects } from '../../../shared/api'
 import { resolvedModel } from '../../../shared/model-details'
 import { isCodexProvider, modelPreference, providerModel, providerReasoning, reasoningPreference } from '../../../shared/providers'
 import { hostOf, isRemote } from '../../../shared/hosts'
@@ -384,6 +385,12 @@ export function useChat(): Chat {
   const tagsOf = useMemo(() => tagLookup(JSON.parse(tagsKey) as TaskTag[]), [tagsKey])
   const everyone = useMemo(() => storedEveryone.filter((one) => one.manager !== true && enabled.includes(providerOf(one.id))), [storedEveryone, enabled])
   const questions = useMemo(() => storedQuestions.filter((one) => one.manager !== true && enabled.includes(providerOf(one.id))), [storedQuestions, enabled])
+  const localOrder = settings === DEFAULT_SETTINGS ? undefined : settings.progressOrder
+  useEffect(() => {
+    if (localOrder === undefined || !(ON_PHONE || document.documentElement.classList.contains('remote-workspace-page'))) return
+    const progressOrder = keptOrder(localOrder, storedEveryone)
+    if (progressOrder !== undefined) change({ progressOrder })
+  }, [localOrder, storedEveryone, change])
   const visibleNotices = useMemo(() => notices.filter((one) => one.session === '' || enabled.includes(providerOf(one.session))), [notices, enabled])
   const provider = shown.kind === 'session' ? providerOf(shown.id) : assistantFor(settings, scope === ALL ? started ?? shownProjects(settings)[0] ?? '' : scope)
 

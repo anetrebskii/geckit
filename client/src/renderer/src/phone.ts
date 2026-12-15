@@ -168,7 +168,15 @@ export function installGeckit(first: Link | undefined, boot: Boot, mac: string):
   const held: (() => void)[] = []
 
   // How this phone looks, which projects it shows, and whether it counts and sends its errors are its own, whatever the Mac has.
-  const owned = clientOwn('own')
+  const ownKey = `phone:${mac}:own`
+  try {
+    const previous = localStorage.getItem('own')
+    if (previous !== null && localStorage.getItem(ownKey) === null) {
+      localStorage.setItem(ownKey, previous)
+      localStorage.removeItem('own')
+    }
+  } catch { /* storage unavailable */ }
+  const owned = clientOwn(ownKey)
   const own = owned.own
 
   const errors = phoneErrors(
@@ -205,6 +213,7 @@ export function installGeckit(first: Link | undefined, boot: Boot, mac: string):
         }
       }
       if (message.t === 'tell') {
+        if (message.channel === 'chat:show') return
         count(`tell ${message.channel}`, message.value)
         told(message.channel, message.value)
       }
@@ -535,14 +544,10 @@ export function installGeckit(first: Link | undefined, boot: Boot, mac: string):
       watching: (id) => {
         watched = id
         // Behind another app it watches nothing, and what it had open is still what the Mac sends it.
-        if (id === undefined) return
-        send('chat.read', id)
-        if (id === opened) return
-        opened = id
         data.watching(id)
-        send('chat.watching', id)
+        if (id !== undefined) opened = id
       },
-      read: (id) => send('chat.read', id),
+      read: data.read,
       terminal: nothing,
       handOver: nothing,
       remote: (id, on) => call('chat.remote', id, on),
@@ -731,7 +736,7 @@ export function installGeckit(first: Link | undefined, boot: Boot, mac: string):
     told('phone:connection', true)
     hideDropped()
     can(next)
-    if (opened !== undefined) send('chat.watching', opened)
+    if (opened !== undefined) data.watching(watched)
     for (const later of held.splice(0)) later()
     // Told again as if the Mac had told it: the list and the end of the conversation on screen, employees, Manager, plan, count working and settings.
     data.reconnected()

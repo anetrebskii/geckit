@@ -16,7 +16,7 @@ export interface CoreEvents {
   'chat:listStatus': (status: readonly SessionListStatus[]) => void
   'chat:items': (items: SessionItems) => void
   'chat:accountChanged': (account: ClaudeAccount) => void
-  'chat:show': (id: string) => void
+  'chat:show': (id: string, previous?: string) => void
   'chat:plan': (plan: PlanUsage) => void
   'chat:git': (git: Pick<ChatSession, 'root'> & { readonly state: GitState | undefined }) => void
   'chat:plans': (plans: readonly PlaceUsage[]) => void

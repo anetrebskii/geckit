@@ -124,7 +124,7 @@ async function main(): Promise<void> {
     runtime = await createRuntime(script, { vault: security.vault, secrets: security.secrets })
     rmSync(tokenPath, { force: true })
     writeFileSync(tokenPath, token, { mode: 0o600, flag: 'wx' })
-    remote = await remoteAccess(runtime, directory, security, application(runtime), scaler.scale, idler.idle)
+    remote = await remoteAccess(runtime, directory, security, application(runtime), scaler.scale)
     const access = remote
     const targetRuntime = runtime
     const linkCompleted = (session: string, text: string): void => {

@@ -1181,13 +1181,13 @@ describe('holding a conversation', () => {
   })
 
   it('follows `/clear` into the conversation it starts, and keeps the one it left in the list', async () => {
-    const shown: string[] = []
-    const built = build({ show: (id) => shown.push(id) })
+    const show = vi.fn()
+    const built = build({ show })
     const id = await started(built)
     built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
 
     built.fake.hear({ signals: [{ kind: 'started', session: 'cleared', key: false }] })
-    expect(shown).toEqual(['cleared'])
+    expect(show).toHaveBeenCalledExactlyOnceWith('cleared', id)
     expect(await built.sessions.items('cleared')).toEqual([])
     expect(of(built.rows, 'cleared')).toMatchObject({ root: ROOT, title: '', here: true })
     expect(of(built.rows, id)).toMatchObject({ root: ROOT, title: 'do the thing' })
@@ -1284,12 +1284,12 @@ describe('what it may do unasked', () => {
     expect(built.notes[0]).toMatchObject({ title: 'Needs an answer - app', body: 'Wants to run a command', asks: true })
   })
 
-  it('says nothing when the window is watching that conversation', async () => {
+  it('still emits the question for other clients when the desktop is watching', async () => {
     const built = build()
     const id = await started(built, 'manual')
     built.sessions.watching(id)
     built.fake.hear({ signals: [{ kind: 'asks', ask: 'a4', wanted: { kind: 'command', command: 'npm test' } }] })
-    expect(built.notes).toEqual([])
+    expect(built.notes.at(-1)).toMatchObject({ session: id, asks: true })
   })
 })
 
@@ -1425,12 +1425,13 @@ describe('when a turn ends', () => {
     expect(again.notes.at(-1)?.title).toBe('Plan limit reached - app')
   })
 
-  it('says nothing about an answer the window is already showing', async () => {
+  it('keeps a watched answer read on desktop while announcing it to other clients', async () => {
     const built = build()
     const id = await started(built)
     built.sessions.watching(id)
     built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
-    expect(built.notes).toEqual([])
+    expect(built.notes.at(-1)).toMatchObject({ session: id, asks: false })
+    expect(of(built.rows, id)).toMatchObject({ state: 'idle', answeredAt: expect.any(Number) })
   })
 
   it('leaves a note when the limit is reached', async () => {
