@@ -36,7 +36,7 @@ it('scopes separate files and shares ordered writes between normalized legacy an
     log.write('info', 'usage.check.started', { sequence, loadId: 'spoofed' })
   }
   other.write('info', 'plugin.ready')
-  await Promise.all([flushPluginLogs(first.path), flushPluginLogs(other.path)])
+  await flushPluginLogs()
   const entries = await readEntries(first.path)
   expect(entries.map((entry) => entry.fields?.['sequence'])).toEqual(Array.from({ length: 100 }, (_, at) => at))
   expect(entries.map((entry) => entry.fields?.['loadId'])).toEqual(Array.from({ length: 100 }, (_, at) => at % 2 === 0 ? 'older' : 'newer'))

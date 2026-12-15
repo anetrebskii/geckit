@@ -17,6 +17,7 @@ import { ownDataDirectory } from '../core/ownership'
 import { applyConfigurationImport } from '../core/configuration-transfer'
 import { configureCorePlatform, defaultDataDirectory } from '../core/platform'
 import { createRuntime } from '../core/runtime'
+import { flushPluginLogs } from '../main/sessions/plugin-logs'
 import { sessionListUpdates } from '../core/session-list-sync'
 import { application } from '../core/application'
 import { serveLocal } from '../core/socket'
@@ -75,6 +76,7 @@ async function main(): Promise<void> {
     return true
   })
   const stop = (): Promise<void> => stopping ??= (async () => {
+    runtime?.stopUpdates()
     setTabHandoff(undefined)
     handoffs.dispose()
     rooms?.dispose()
@@ -86,12 +88,33 @@ async function main(): Promise<void> {
     scaler.dispose()
     idler.dispose()
     unsubscribe?.()
-    try { await Promise.all([listener?.close(), rpc?.close()]); await activation }
-    finally { try { await runtime?.dispose() } finally { try { rmSync(tokenPath, { force: true }) } finally { await release() } } }
+    try {
+      const results = await Promise.allSettled([listener?.close(), rpc?.close(), activation])
+      for (const result of results) if (result.status === 'rejected') throw result.reason
+    } finally {
+      try { await runtime?.dispose() }
+      finally {
+        try { await flushPluginLogs(); rmSync(tokenPath, { force: true }) }
+        finally { await release() }
+      }
+    }
   })()
   let started = false
   let requested = false
-  const shutdown = (): void => { requested = true; if (!started) return; void stop().then(() => { console.log('GeckIt service stopped.') }, (error: Error) => { console.error(error.message); process.exitCode = 1 }) }
+  // Pending writes and logs finish on their own; a leftover socket or timer must not hold Node until the service manager kills it.
+  const shutdown = (): void => {
+    requested = true
+    if (!started || stopping) return
+    // Keep ownership until exit if a handler never settles. Leave room for systemd's 60s deadline.
+    const deadline = setTimeout(() => { console.error('GeckIt shutdown timed out.'); process.exit(1) }, 45_000)
+    void stop().then(
+      () => { console.log('GeckIt service stopped.') },
+      (error: Error) => { console.error(error.message); process.exitCode = 1 },
+    ).finally(() => {
+      clearTimeout(deadline)
+      setTimeout(() => process.exit(), 10_000).unref()
+    })
+  }
   process.once('SIGTERM', shutdown)
   process.once('SIGINT', shutdown)
   try {
@@ -142,6 +165,7 @@ async function main(): Promise<void> {
     })
     listener = serveLocal(directory, serviceHandler(runtime, token, shutdown))
     rpc = listenRpc<ServiceMethods, ServiceEvents>(directory, token, serviceApplication(runtime, directory, security, native, remote, computers, scaler, idler), {
+      drainOnClose: true,
       observeCloseAfter: 'service:bootstrap',
       scoped: ['desktop:time', 'time:mark', 'time:inputClosed'],
       onScopeClose: (owner) => targetRuntime.time.desktopClosed(owner),

@@ -17,8 +17,8 @@ export interface LoadedChannel {
 
 const folder = (): string => join(dataDirectory(), 'channel-libraries')
 const exists = (path: string): Promise<boolean> => stat(path).then(() => true, () => false)
-const git = (args: readonly string[], timeout = 120_000): Promise<string> => new Promise((done, fail) => {
-  execFile('git', [...args], { timeout, maxBuffer: 1024 * 1024 }, (error, stdout) => error === null ? done(stdout.trim()) : fail(error))
+const git = (args: readonly string[], signal?: AbortSignal): Promise<string> => new Promise((done, fail) => {
+  execFile('git', [...args], { timeout: 120_000, signal, maxBuffer: 1024 * 1024 }, (error, stdout) => error === null ? done(stdout.trim()) : fail(error))
 })
 const libraryPath = (id: ChannelId): string => join(folder(), id.replaceAll(':', '-'))
 
@@ -135,18 +135,19 @@ export async function removeChannelLibrary(id: ChannelId): Promise<void> {
 }
 
 /** Fetches a newer commit of the library, checks it loads and swaps it in. Undefined when it is current. */
-export async function updateChannel(id: ChannelId, swap: (next: LoadedChannel) => Promise<void>): Promise<LoadedChannel | undefined> {
+export async function updateChannel(id: ChannelId, swap: (next: LoadedChannel) => Promise<void>, signal?: AbortSignal): Promise<LoadedChannel | undefined> {
   const destination = libraryPath(id)
   const source = await sourceAt(destination)
   if (source === undefined) return undefined
   const staging = join(folder(), `.update-${randomUUID()}`)
   try {
-    await git(['clone', '--depth', '1', `${source}.git`, staging])
+    await git(['clone', '--depth', '1', `${source}.git`, staging], signal)
     const [before, after] = await Promise.all([git(['-C', destination, 'rev-parse', 'HEAD']), git(['-C', staging, 'rev-parse', 'HEAD'])])
     if (before === after) return undefined
     const manifest = await channelManifest(staging)
     if (manifest.id !== id) throw new Error('The repository now contains a different channel.')
     const backup = join(folder(), `.backup-${randomUUID()}`)
+    signal?.throwIfAborted()
     await rename(destination, backup)
     try {
       await rename(staging, destination)

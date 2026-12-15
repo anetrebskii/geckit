@@ -75,6 +75,7 @@ export interface ChannelManager {
 }
 
 export interface ChannelsDeps {
+  readonly updateSignal?: AbortSignal
   readonly registry?: Awaited<ReturnType<typeof installedChannels>>
   readonly directory: string
   readonly attachments?: ChannelAttachments
@@ -127,6 +128,7 @@ export class Channels {
   readonly #running = new Map<ChannelId, Running>()
   #failures: readonly ChannelFailure[] = []
   #stopped = false
+  #updating: Promise<{ readonly updated: readonly ChannelId[]; readonly failed: readonly ChannelId[] }> | undefined
   #unsubscribe: (() => void) | undefined
   readonly #listeners = new Map<string, Set<(event: ChannelEvent) => void>>()
   #cleaning: Promise<void> = Promise.resolve()
@@ -958,10 +960,15 @@ export class Channels {
     return this.view()
   }
 
-  async checkUpdates(): Promise<{ readonly updated: readonly ChannelId[]; readonly failed: readonly ChannelId[] }> {
+  checkUpdates() {
+    return this.#updating ??= this.#checkUpdates().finally(() => { this.#updating = undefined })
+  }
+
+  async #checkUpdates() {
     const updated: ChannelId[] = []
     const failed: ChannelId[] = []
     for (const [id, running] of this.#running) {
+      if (this.#stopped || this.#deps.updateSignal?.aborted) break
       if (running.loaded.path === 'built-in') continue
       try {
         const next = await updateChannel(id, async (loaded) => {
@@ -970,7 +977,7 @@ export class Channels {
           running.loaded = loaded
           running.signature = undefined
           this.#saveSetting(id, (setting) => ({ ...setting, info: loaded.info }))
-        })
+        }, this.#deps.updateSignal)
         if (next !== undefined) updated.push(id)
       } catch { failed.push(id) }
     }
@@ -984,6 +991,7 @@ export class Channels {
     this.#unsubscribe?.()
     this.#unanswer?.()
     this.#unhistory?.()
+    await this.#updating?.catch((error: Error) => console.error('Channel update failed:', error.message))
     await Promise.all([...this.#running.values()].map((running) => this.#halt(running)))
   }
 }

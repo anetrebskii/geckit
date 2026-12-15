@@ -42,9 +42,9 @@ async function eventually<T>(read: () => Promise<T>, check: (value: T) => boolea
   }
 }
 
-async function start(): Promise<void> {
+async function start(extraArgs: string[] = []): Promise<void> {
   output = ''
-  running = spawn(process.execPath, ['--import', join(import.meta.dirname, 'fixtures', 'headless', 'stall-fetch.mjs'), join(folder, 'service', 'service.js'), '--data', directory], { cwd: client, env, stdio: ['ignore', 'pipe', 'pipe'] })
+  running = spawn(process.execPath, [...extraArgs, '--import', join(import.meta.dirname, 'fixtures', 'headless', 'stall-fetch.mjs'), join(folder, 'service', 'service.js'), '--data', directory], { cwd: client, env, stdio: ['ignore', 'pipe', 'pipe'] })
   const one = running
   started.add(one)
   one.once('exit', () => started.delete(one))
@@ -455,6 +455,29 @@ it('rejects import during work, then imports through a real service shutdown and
     expect(JSON.parse(await readFile(join(directory, 'local-state.json'), 'utf8'))).toMatchObject(JSON.parse(local))
     await expect(stat(join(directory, 'configuration-import.json'))).rejects.toThrow()
   } finally { rpc.close() }
+}, 20_000)
+
+it('flushes queued output and exits on SIGTERM even with a leftover timer', async () => {
+  const token = (await readFile(join(directory, 'operator-token'), 'utf8')).trim()
+  const rpc = await connectRpc<ServiceMethods, ServiceEvents>(directory, token)
+  const exited = once(running!, 'exit')
+  try { expect(await rpc.call('service:shutdownForUpdate')).toEqual({ ready: true }) }
+  finally { rpc.close() }
+  await exited
+  expect(running?.exitCode).toBe(0)
+  const preload = join(folder, 'keep-alive.mjs')
+  await writeFile(preload, `
+    setInterval(() => {}, 60_000)
+    process.once('SIGTERM', () => process.stdout.write('x'.repeat(4_000_000) + 'queued output complete\\n'))
+  `)
+  await start(['--import', preload])
+  const closed = once(running!, 'close')
+  running?.kill('SIGTERM')
+  await closed
+  expect(running?.exitCode).toBe(0)
+  expect(output).toContain('queued output complete')
+  expect(output).toContain('GeckIt service stopped.')
+  await expect(stat(join(directory, 'service-owner.json'))).rejects.toThrow()
 }, 20_000)
 
 it('does not unlink an existing legacy listener without ownership metadata', async () => {

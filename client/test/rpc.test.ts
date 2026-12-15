@@ -146,6 +146,29 @@ it('accepts byte-split headers and bodies followed by multiple frames in one pac
   await once(socket, 'close')
 })
 
+it('drains accepted work even after the submitting client disconnects', async () => {
+  const path = await directory()
+  let finish!: (value: string) => void
+  const wait = vi.fn(() => new Promise<string>((resolve) => { finish = resolve }))
+  const server = listenRpc<Methods, Events>(path, 'secret', { ...methods(), wait }, { drainOnClose: true })
+  cleanup.push(server.close)
+  await server.ready
+  const client = await connectRpc<Methods, Events>(path, 'secret')
+  const disconnected = expect(client.call('wait')).rejects.toThrow('disconnected')
+  await vi.waitFor(() => expect(wait).toHaveBeenCalledOnce())
+  client.close()
+  await disconnected
+  const closed = vi.fn()
+  const closing = server.close().then(closed)
+  try {
+    await setImmediate()
+    await setImmediate()
+    expect(closed).not.toHaveBeenCalled()
+  } finally { finish('saved') }
+  await closing
+  expect(closed).toHaveBeenCalledOnce()
+})
+
 it('rejects pending calls on disconnect without replaying them after reconnect', async () => {
   const path = await directory()
   const table = methods()

@@ -143,12 +143,14 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
       },
     },
   })
+  const updates = new AbortController()
+  const stopUpdates = (): void => updates.abort()
   let providerUpdateCheck: Promise<PluginUpdateResult> | undefined
   let providerUpdateTimer: NodeJS.Timeout | undefined
   let channelUpdateTimer: NodeJS.Timeout | undefined
   const checkProviderUpdates = async (): Promise<PluginUpdateResult> => {
     if (providerUpdateCheck !== undefined) return providerUpdateCheck
-    providerUpdateCheck = updateInstalledPlugins().then((result) => {
+    providerUpdateCheck = updateInstalledPlugins(updates.signal).then((result) => {
       const installed = new Set<string>(getSettings().providerPlugins.map((one) => one.id))
       const ready = result.ready.filter((id) => installed.has(id))
       if (ready.length > 0) setSettings({ providerUpdatesReady: [...new Set([...getSettings().providerUpdatesReady, ...ready])] })
@@ -165,6 +167,7 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
   const dispose = async (): Promise<void> => {
     if (stopped) return
     stopped = true
+    stopUpdates()
     time.stop()
     stopSettings?.()
     stopSchedule?.()
@@ -173,6 +176,7 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
     stopSpeech?.()
     stopCorrecting()
     shares.stopAll()
+    await providerUpdateCheck?.catch((error: Error) => console.error('Provider update failed:', error.message))
     await channels?.dispose()
     manager?.dispose()
     sessions?.dispose()
@@ -248,6 +252,7 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
     if (!view.config.enabled || view.config.delegation !== 'automatic') void coordinator.configure({ enabled: true, delegation: 'automatic' }).catch((error: Error) => { console.warn('Could not turn Manager on', error.message) })
     const vault = options.vault ?? { available: () => false, encrypt: () => { throw new Error('Secure storage is unavailable.') }, decrypt: () => { throw new Error('Secure storage is unavailable.') } }
     const hub = new Channels({
+      updateSignal: updates.signal,
       registry,
       directory,
       attachments,
@@ -328,7 +333,7 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
       void Promise.allSettled(hosts.map((id) => routes.hosts.ensure(id))).then(() => stopped ? undefined : started.reattach(running)).catch((error: Error) => console.error(error.message))
     }
     const configureManager = (change: Partial<ManagerConfig>): Promise<ManagerView> => coordinator.configure(change)
-    return { time, shortcutRuns: runs, cliRegistry: (args: readonly string[]): string => { if (cliTargets === undefined) throw new Error('Computer registry is unavailable on this runtime.'); return cliTargets.registry(args) }, setCliTargets: (targets: NonNullable<typeof cliTargets>) => { cliTargets = targets }, sessions: started, manager: coordinator, channels: hub, shares, plans, employees, routes, notes, hostNamed, start, dispose, wake: () => { resumeSchedule?.(); started.again() }, configureManager, checkProviderUpdates, subscribe: events.subscribe, emit: events.emit, managerView: () => view, refreshManager: async () => { view = await coordinator.view(); events.emit('manager:view', view) }, sessionList, current: () => ({ ...sessionList(), lineup, settings: getSettings(), employees: employees.list(), hosts: routes.hosts.views(), prompts: routes.hosts.prompts(), channels: hub.views(), channelPhoneViews: hub.views('phone'), shares: shares.rooms(), working: started.working(), wanting: started.wanting(), watched: started.watched() }) }
+    return { time, shortcutRuns: runs, cliRegistry: (args: readonly string[]): string => { if (cliTargets === undefined) throw new Error('Computer registry is unavailable on this runtime.'); return cliTargets.registry(args) }, setCliTargets: (targets: NonNullable<typeof cliTargets>) => { cliTargets = targets }, sessions: started, manager: coordinator, channels: hub, shares, plans, employees, routes, notes, hostNamed, start, stopUpdates, dispose, wake: () => { resumeSchedule?.(); started.again() }, configureManager, checkProviderUpdates, subscribe: events.subscribe, emit: events.emit, managerView: () => view, refreshManager: async () => { view = await coordinator.view(); events.emit('manager:view', view) }, sessionList, current: () => ({ ...sessionList(), lineup, settings: getSettings(), employees: employees.list(), hosts: routes.hosts.views(), prompts: routes.hosts.prompts(), channels: hub.views(), channelPhoneViews: hub.views('phone'), shares: shares.rooms(), working: started.working(), wanting: started.wanting(), watched: started.watched() }) }
   } catch (error) {
     await dispose()
     throw error

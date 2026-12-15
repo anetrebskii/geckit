@@ -15,10 +15,24 @@ function ownerIdentity(directory: string): string | undefined {
   catch (error) { if (hasCode(error, 'ENOENT')) return undefined; throw error }
 }
 
+/** Only Linux names each boot; elsewhere the owner records none and its pid alone decides. */
+export function currentBoot(): string | undefined {
+  try { return readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim() }
+  catch { return undefined }
+}
+
+// Wall-clock estimates can jump while an owner is alive and its sockets are still closed.
+const bootId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+
 function ownerStopped(identity: string): boolean {
   let owner: unknown
   try { owner = JSON.parse(identity) } catch { return false }
   if (owner === null || typeof owner !== 'object' || !('pid' in owner) || typeof owner.pid !== 'number' || !Number.isSafeInteger(owner.pid) || owner.pid <= 0) return false
+  // No process survives a reboot, and after one its pid may belong to another program.
+  if ('boot' in owner && typeof owner.boot === 'string' && bootId.test(owner.boot)) {
+    const current = currentBoot()
+    if (current !== undefined && bootId.test(current) && current !== owner.boot) return true
+  }
   try { process.kill(owner.pid, 0); return false }
   catch (error) { return hasCode(error, 'ESRCH') }
 }
@@ -81,7 +95,7 @@ export async function ownDataDirectory(directory: string): Promise<() => Promise
   mkdirSync(directory, { recursive: true, mode: 0o700 })
   const unlock = process.platform === 'win32' ? await ownWindowsPipe(directory) : async () => undefined
   const path = join(directory, 'service-owner.json')
-  const identity = JSON.stringify({ pid: process.pid, token: randomUUID() })
+  const identity = JSON.stringify({ pid: process.pid, token: randomUUID(), boot: currentBoot() })
   let file: number | undefined
   try {
     const previous = ownerIdentity(directory)

@@ -38,8 +38,8 @@ const removedUntilRestart = new Set<string>()
 let loadFailures: readonly ProviderPluginFailure[] = []
 export const providerPluginFailures = (): readonly ProviderPluginFailure[] => loadFailures
 export const pluginProvider = (family: SessionProvider): LlmProvider | undefined => active.get(family)
-const git = (args: readonly string[], timeout = 120_000): Promise<string> => new Promise((done, fail) => {
-  execFile('git', [...args], { timeout, maxBuffer: 1024 * 1024 }, (error, stdout) => error === null ? done(stdout.trim()) : fail(error))
+const git = (args: readonly string[], signal?: AbortSignal): Promise<string> => new Promise((done, fail) => {
+  execFile('git', [...args], { timeout: 120_000, signal, maxBuffer: 1024 * 1024 }, (error, stdout) => error === null ? done(stdout.trim()) : fail(error))
 })
 const pluginId = (id: string): id is LlmProviderInfo['id'] => id === 'claude-tmux' || /^plugin:[a-z][a-z0-9-]*$/.test(id)
 const methods = ['account', 'program', 'models', 'limits', 'list', 'search', 'hidden', 'create', 'fork', 'has', 'read', 'links', 'goal', 'setGoal', 'clearGoal', 'hold', 'rename', 'remote', 'correct', 'setInstructions', 'delete', 'dispose'] as const
@@ -396,7 +396,7 @@ export async function uninstallPlugin(id: string): Promise<LlmProviderInfo> {
   return info
 }
 
-export async function updateInstalledPlugins(): Promise<PluginUpdateResult> {
+export async function updateInstalledPlugins(signal?: AbortSignal): Promise<PluginUpdateResult> {
   const entries = await readdir(folder(), { withFileTypes: true }).catch(() => [])
   const libraries = entries.filter((one) => one.isDirectory() && !one.name.startsWith('.'))
   const checked = await Promise.allSettled(libraries.map(async (one) => {
@@ -406,7 +406,7 @@ export async function updateInstalledPlugins(): Promise<PluginUpdateResult> {
     const source = await sourceAt(destination)
     const staging = join(folder(), `.update-${randomUUID()}`)
     try {
-      await git(['clone', '--depth', '1', `${source}.git`, staging])
+      await git(['clone', '--depth', '1', `${source}.git`, staging], signal)
       const [before, after] = await Promise.all([
         git(['-C', destination, 'rev-parse', 'HEAD']),
         git(['-C', staging, 'rev-parse', 'HEAD']),
@@ -417,6 +417,7 @@ export async function updateInstalledPlugins(): Promise<PluginUpdateResult> {
         if (removedUntilRestart.has(destination)) return undefined
         if (!sameProvider(current.provider, next.info)) throw new Error('Updated plugin changed its provider identity.')
       } finally { await next.provider.dispose() }
+      signal?.throwIfAborted()
       const ready = join(folder(), `.ready-${current.provider.id.replaceAll(':', '-')}`)
       await rm(ready, { recursive: true, force: true })
       await rename(staging, ready)

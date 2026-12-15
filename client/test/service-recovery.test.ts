@@ -2,6 +2,7 @@ import { spawn, execFile } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import type * as FileSystem from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
@@ -10,10 +11,20 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'vite'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { canStartService, ownDataDirectory } from '../src/core/ownership'
+import { canStartService, currentBoot, ownDataDirectory } from '../src/core/ownership'
 import { listenRpc } from '../src/core/rpc'
 import { connectDesktop } from '../src/main/service-client'
 import type { DesktopServiceClient } from '../src/main/service-client'
+
+const boot = vi.hoisted(() => ({ id: '' }))
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof FileSystem>()
+  return {
+    ...fs,
+    readFileSync: (...args: Parameters<typeof fs.readFileSync>) =>
+      args[0] === '/proc/sys/kernel/random/boot_id' && boot.id ? boot.id : fs.readFileSync(...args),
+  }
+})
 
 const exec = promisify(execFile)
 const root = mkdtempSync(join(tmpdir(), 'geckit-recovery-tests-'))
@@ -38,6 +49,7 @@ beforeAll(async () => {
 })
 
 afterEach(async () => {
+  boot.id = ''
   vi.restoreAllMocks()
   for (const dispose of cleanup.splice(0).reverse()) await dispose()
 })
@@ -162,6 +174,34 @@ describe('service recovery', () => {
     expect(canStartService(path)).toBe(false)
     await expect(ownDataDirectory(path)).rejects.toThrow('already running')
     expect(readFileSync(join(path, 'operator-token'), 'utf8')).toBe('keep-token')
+  })
+
+  it('takes over after a reboot even when the recorded pid now belongs to another process', async () => {
+    boot.id = 'a17bccb0-364d-41ab-8427-962d3a6ba830'
+    const path = directory()
+    writeFileSync(join(path, 'service-owner.json'), JSON.stringify({ pid: process.pid, token: 'previous-owner', boot: '918bb306-c630-4ffa-bac7-aa6c4ef8ae62' }))
+    writeFileSync(join(path, 'operator-token'), 'previous-token')
+    expect(canStartService(path)).toBe(true)
+    const release = await ownDataDirectory(path)
+    cleanup.push(release)
+    expect(JSON.parse(readFileSync(join(path, 'service-owner.json'), 'utf8'))).toMatchObject({ pid: process.pid, boot: boot.id })
+    expect(existsSync(join(path, 'operator-token'))).toBe(false)
+  })
+
+  it.each(['t100', 'malformed', '918bb306-c630-4ffa-bac7-aa6c4ef8ae62'])('keeps a live owner when boot evidence is uncertain (%s)', async (previous) => {
+    boot.id = 't220'
+    const path = directory()
+    writeFileSync(join(path, 'service-owner.json'), JSON.stringify({ pid: process.pid, boot: previous }))
+    expect(canStartService(path)).toBe(false)
+    await expect(ownDataDirectory(path)).rejects.toThrow('already running')
+  })
+
+  it('keeps a live owner recorded in this boot', async () => {
+    boot.id = 'a17bccb0-364d-41ab-8427-962d3a6ba830'
+    const path = directory()
+    writeFileSync(join(path, 'service-owner.json'), JSON.stringify({ pid: process.pid, token: 'live-owner', boot: currentBoot() }))
+    expect(canStartService(path)).toBe(false)
+    await expect(ownDataDirectory(path)).rejects.toThrow('already running')
   })
 
   it('does not treat denied process access as a stopped owner', async () => {

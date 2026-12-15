@@ -192,6 +192,7 @@ const caller = new AsyncLocalStorage<string>()
 export const rpcCaller = (): string | undefined => caller.getStore()
 
 interface RpcServerOptions<Methods> {
+  readonly drainOnClose?: boolean
   readonly scoped?: readonly EventName<Methods>[]
   readonly onConnect?: () => void
   readonly onAnswered?: (name: EventName<Methods>) => void
@@ -202,6 +203,8 @@ interface RpcServerOptions<Methods> {
 
 export function listenRpc<Methods extends MethodsOf<Methods>, Events extends MethodsOf<Events>>(directory: string, token: string, methods: Methods, options: RpcServerOptions<Methods> = {}): RpcServer<Events> {
   const sockets = new Set<Socket>()
+  // An accepted mutation can outlive the client that submitted it.
+  const active = new Set<Promise<void>>()
   const authenticated = new Map<Socket, EventMode>()
   let closing: Promise<void> | undefined
   mkdirSync(directory, { recursive: true, mode: 0o700 })
@@ -220,6 +223,7 @@ export function listenRpc<Methods extends MethodsOf<Methods>, Events extends Met
       if (observeClose || (wasAuthenticated && hadError)) options.onSocketClose?.(closure(socket))
     })
     receive(socket, (message) => {
+      if (closing) return
       if (!authenticated.has(socket)) {
         if (message.kind !== 'hello' || message.version !== VERSION || !matches(message.token, token)) {
           send(socket, { kind: 'rejected', error: 'GeckIt service authentication failed.' })
@@ -239,10 +243,11 @@ export function listenRpc<Methods extends MethodsOf<Methods>, Events extends Met
       if (message.name === options.observeCloseAfter) observeClose = true
       pending.add(message.id)
       const invoke = () => method(...message.args as never[]) as Value | Promise<Value>
-      void Promise.resolve().then(() => options.scoped?.some((one) => one === message.name) === true ? caller.run(owner ??= randomUUID(), invoke) : invoke()).then(
+      const work = Promise.resolve().then(() => options.scoped?.some((one) => one === message.name) === true ? caller.run(owner ??= randomUUID(), invoke) : invoke()).then(
         (value) => { send(socket, { kind: 'result', id: message.id, value }, () => options.onAnswered?.(message.name as EventName<Methods>), message.name) },
         (error: Error) => { send(socket, { kind: 'failure', id: message.id, error: error instanceof Error ? error.message : String(error) }, undefined, message.name) },
-      ).finally(() => pending.delete(message.id))
+      ).finally(() => { pending.delete(message.id); active.delete(work) })
+      if (options.drainOnClose) active.add(work)
     })
   })
   const ready = new Promise<void>((resolve, reject) => {
@@ -273,7 +278,7 @@ export function listenRpc<Methods extends MethodsOf<Methods>, Events extends Met
         if (!server.listening) { resolve(); return }
         server.close((error) => error ? reject(error) : resolve())
         for (const socket of sockets) destroy(socket, 'service-shutdown')
-      }))
+      })).finally(async () => { await Promise.allSettled(active) })
       return closing
     },
   }

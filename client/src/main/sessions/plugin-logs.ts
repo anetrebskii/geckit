@@ -49,7 +49,10 @@ async function append(path: string, line: string): Promise<void> {
   await appendFile(path, line, { encoding: 'utf8', mode: 0o600 })
 }
 
-export const flushPluginLogs = async (path: string): Promise<void> => { await pending.get(path) }
+export async function flushPluginLogs(path?: string): Promise<void> {
+  if (path === undefined) await Promise.all(pending.values())
+  else await pending.get(path)
+}
 
 export function pluginLogger(info: { readonly id: string }, scope: PluginLogFields = {}): PluginLogger {
   const id = info.id === 'claude-tmux' ? 'plugin:claude-tmux' : info.id
