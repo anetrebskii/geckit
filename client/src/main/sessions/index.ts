@@ -3274,6 +3274,8 @@ export class Sessions {
       this.#recordMessage(live.id, message, queued)
       if (!live.begun && !this.#rows.has(live.id) && !live.question) this.#note(live.id, { title: live.title, mode: live.mode, unborn: live.root })
       this.#changed()
+      // Queued with no turn running, it goes only if someone looks for a free slot.
+      if (!busy) this.#glance()
       return live.id
     }
     if (this.#deps.notes.all()[live.id]?.unborn !== undefined) {

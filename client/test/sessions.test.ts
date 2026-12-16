@@ -4208,6 +4208,26 @@ describe('public IP dispatch guard', () => {
     await vi.waitFor(() => expect(built.fake.sent.at(-1)?.text).toBe('next'))
   })
 
+  it('sends a retried message queued behind another once a slot is free', async () => {
+    let allowed = true
+    const waits: (() => void)[] = []
+    const built = build({ limit: () => 6, later: (run) => { waits.push(run); return () => undefined }, beforeSend: async () => { if (!allowed) throw new Error(VPN_IP_UNAVAILABLE_ERROR) } })
+    const id = await started(built)
+    built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
+    waits.splice(0).forEach((run) => run())
+    allowed = false
+    await built.sessions.send({ session: id, root: ROOT, mode: 'manual', text: 'more options?' }).catch(() => undefined)
+    await vi.waitFor(() => expect(of(built.rows, id)?.heldSend).toBe(true))
+    await built.sessions.send({ session: id, root: ROOT, mode: 'manual', text: 'read the reviews' })
+    allowed = true
+    const sent = built.fake.sent.length
+    await built.sessions.retry(id)
+    expect(of(built.rows, id)?.waits).toBe(true)
+    expect(waits.length).toBe(1)
+    waits.splice(0).forEach((run) => run())
+    await vi.waitFor(() => expect(built.fake.sent.length).toBe(sent + 1))
+  })
+
   it('returns an explained remote-control refusal and preserves retry', async () => {
     let allowed = true
     const built = build({ beforeSend: async () => { if (!allowed) throw new Error('Not sent: VPN required.') } })
