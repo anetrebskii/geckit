@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 
 import { Icon } from '../ui/Icon'
 import { useBack } from '../phone-back'
+import { usePictureMenu } from './ContextMenus'
 
 /**
  * One picture, filling the window.
@@ -48,6 +49,7 @@ function kept(view: View, picture: HTMLImageElement | null, box: HTMLElement | n
 
 export function Preview({ src, onClose }: { readonly src: string; readonly onClose: () => void }): React.JSX.Element {
   const [view, setView] = useState(FIT)
+  const menu = usePictureMenu(async () => src)
   const [easing, setEasing] = useState(false)
   const now = useRef(FIT)
   const box = useRef<HTMLDivElement>(null)
@@ -97,6 +99,7 @@ export function Preview({ src, onClose }: { readonly src: string; readonly onClo
   const leaving = view.scale <= 1 ? Math.min(1, Math.abs(view.y) / 400) : 0
 
   return createPortal(
+    <>
     <div
       ref={box}
       className={easing ? 'preview easing' : 'preview'}
@@ -193,12 +196,15 @@ export function Preview({ src, onClose }: { readonly src: string; readonly onClo
         src={src}
         alt=""
         draggable={false}
+        onContextMenu={menu.onContextMenu}
         style={{
           transform: `translate(${String(view.x)}px, ${String(view.y)}px) scale(${String(view.scale)})`,
           cursor: view.scale > 1 ? 'grab' : 'zoom-in',
         }}
       />
-    </div>,
+    </div>
+    {menu.menu}
+    </>,
     document.body,
   )
 }

@@ -5,6 +5,7 @@ import type { Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 
 import { Code } from './Code'
+import { WebLink, isWebLink } from './ContextMenus'
 import { ProsePicture } from './ProsePicture'
 import { pictureData, picturePath } from '../../../shared/pictures'
 import { issuesIn } from '../../../shared/issues'
@@ -225,10 +226,15 @@ const open = (href: string | undefined) => (event: React.MouseEvent) => {
 const COMPONENTS: Components = {
   a: ({ href, children }) => {
     const path = href === undefined ? undefined : pathOfLink(href)
+    // A geckit: sign-in link carries what signs in, so it is not offered for copying.
     return path === undefined ? (
-      <a href={href} onClick={open(href)}>
-        {children}
-      </a>
+      href !== undefined && isWebLink(href) ? (
+        <WebLink href={href}>{children}</WebLink>
+      ) : (
+        <a href={href} onClick={open(href)}>
+          {children}
+        </a>
+      )
     ) : (
       <Mention path={path} code={false}>
         {children}

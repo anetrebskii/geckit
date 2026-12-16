@@ -3853,6 +3853,24 @@ html:not(.phone):not(.remote-workspace-page) .history-loading {
   text-align: right;
 }
 
+/* On the desktop a message is a bubble on the right, its time beside it. */
+html:not(.phone) .turn:has(> .mine) {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+html:not(.phone) .mine {
+  width: fit-content;
+  max-width: 80%;
+}
+
+html:not(.phone) .mine + .when {
+  flex: none;
+  margin: 0 0 2px;
+}
+
 .when .copy-answer {
   width: 18px;
   height: 18px;
@@ -5640,12 +5658,14 @@ html:not(.phone) .composer-bar > .composer-hint {
   opacity: 1;
 }
 
-.prose a {
+.prose a,
+.mine a {
   color: var(--accent);
   text-decoration: none;
 }
 
-.prose a:hover {
+.prose a:hover,
+.mine a:hover {
   text-decoration: underline;
 }
 

@@ -16,6 +16,7 @@ import { richOf, richSelection } from './rich'
 import type { Seek } from './Switcher'
 import { running } from './Tasks'
 import { stamp } from './time'
+import { Linked, usePictureMenu } from './ContextMenus'
 
 /**
  * The conversation, as it happened.
@@ -377,7 +378,7 @@ const Turn = memo(function Turn({
         <ManagerSaid said={managerSaid(item.text) ?? { kind: 'channel', marks: [], text: item.text }} />
       ) : item.kind === 'mine' ? (
         <div className={`mine${item.unsent === true ? ' unsent' : ''}`}>
-          {manager && item.text.startsWith('[User request]\n') ? item.text.slice('[User request]\n'.length) : item.text}
+          <Linked text={manager && item.text.startsWith('[User request]\n') ? item.text.slice('[User request]\n'.length) : item.text} />
           {item.images === undefined ? null : (
             <div className="pictures">
               {item.images.map((one, index) => (
@@ -445,6 +446,8 @@ const Turn = memo(function Turn({
 // A picture is drawn at most 220 points wide, and fills the screen when pressed; the phone asks for each size when it is wanted, and keeps it.
 const DRAWN = 220 * 3
 const WHOLE = 1200
+// shortcut: the service may send it as WebP when that is smaller, so a saved copy can be lossy; ask for the source bytes if that matters.
+const ORIGINAL = 100_000
 const asked = new Map<string, Promise<string | undefined>>()
 const PICTURES_KEPT = 80
 
@@ -487,17 +490,22 @@ function Picture({ image, onPicture }: { readonly image: SessionImage; readonly 
       seen.disconnect()
     }
   }, [ref])
+  const menu = usePictureMenu(async () => (ref === undefined ? undefined : await pictureAt(ref, ORIGINAL)) ?? src ?? '')
   if (src === undefined) return <div ref={box} className="picture-waiting" aria-busy="true" />
   return (
-    <img
-      src={src}
-      alt=""
-      title="Press to see it bigger"
-      onClick={() => {
-        if (ref === undefined) return onPicture(src)
-        void pictureAt(ref, WHOLE).then((whole) => onPicture(whole ?? src))
-      }}
-    />
+    <>
+      <img
+        src={src}
+        alt=""
+        title="Press to see it bigger"
+        onClick={() => {
+          if (ref === undefined) return onPicture(src)
+          void pictureAt(ref, WHOLE).then((whole) => onPicture(whole ?? src))
+        }}
+        onContextMenu={menu.onContextMenu}
+      />
+      {menu.menu}
+    </>
   )
 }
 

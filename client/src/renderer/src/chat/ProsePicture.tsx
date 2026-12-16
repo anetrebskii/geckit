@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState } from 'react'
 import { pictureData, picturePath } from '../../../shared/pictures'
 import { Files } from './Prose'
 import { Preview } from './Preview'
+import { usePictureMenu } from './ContextMenus'
 
 /** Load local screenshots only when near the viewport, using the same bridge on desktop and phone. */
 export function ProsePicture({ src, alt }: { readonly src: string; readonly alt: string }): React.JSX.Element {
@@ -26,10 +27,12 @@ export function ProsePicture({ src, alt }: { readonly src: string; readonly alt:
     return () => { live = false; observer.disconnect() }
   }, [root, path])
   const label = alt || path || src || 'Image'
+  const menu = usePictureMenu(async () => data ?? '')
   return <span ref={box} className="prose-picture">
     {data === undefined
       ? <a href={src} onClick={(event) => { event.preventDefault(); if (path !== undefined && files !== undefined) files.onFile(path, 'open'); else if (src !== '') window.geckit.chat.openLink(src) }}>{label}</a>
-      : <button type="button" className="prose-picture-open" aria-label={`Open image: ${label}`} onClick={() => setPreview(true)}><img src={data} alt={alt} loading="lazy" decoding="async" /></button>}
+      : <button type="button" className="prose-picture-open" aria-label={`Open image: ${label}`} onClick={() => setPreview(true)} onContextMenu={menu.onContextMenu}><img src={data} alt={alt} loading="lazy" decoding="async" /></button>}
+    {menu.menu}
     {preview && data !== undefined ? <Preview src={data} onClose={() => setPreview(false)} /> : null}
   </span>
 }

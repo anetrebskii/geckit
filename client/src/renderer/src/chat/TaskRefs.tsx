@@ -20,6 +20,7 @@ import type { Row } from './Switcher'
 import { projectColor } from '../../../shared/project-color'
 import { awaitingApproval, checklistDone, checklistProgress, checklistStopped } from '../../../shared/checklists'
 import { checklistLabel } from './TaskChecklist'
+import { LinkMenu, menuAt } from './ContextMenus'
 
 /** The tasks a card waits for and those waiting for it are named by their number and title: the first, then "and N more". */
 export function refsLine(refs: readonly TaskRef[]): { readonly first: TaskRef; readonly more: string; readonly all: string } | undefined {
@@ -528,6 +529,7 @@ const LINKS_SHOWN = 8
 export function ConversationLinks({ links }: { readonly links: readonly Link[] }): React.JSX.Element | null {
   const [all, setAll] = useState(false)
   const [copied, setCopied] = useState<string>()
+  const [menu, setMenu] = useState<{ readonly at: DOMRect; readonly href: string; readonly text: string }>()
   if (links.length === 0) return null
   const shown = all ? links : links.slice(0, LINKS_SHOWN)
   return (
@@ -538,7 +540,7 @@ export function ConversationLinks({ links }: { readonly links: readonly Link[] }
           const { name, site, github } = linkName(link)
           return (
             <li key={link.url}>
-              <button type="button" className="conversation-link" title={link.url} onClick={() => window.geckit.chat.openLink(link.url)}>
+              <button type="button" className="conversation-link" title={link.url} onClick={() => window.geckit.chat.openLink(link.url)} onContextMenu={(event) => { event.preventDefault(); setMenu({ at: menuAt(event), href: link.url, text: name }) }}>
                 <Icon name={github ? 'github' : 'globe'} size={13} />
                 <span>{name}</span>
                 {site === '' || site === name ? null : <small>{site}</small>}
@@ -553,6 +555,7 @@ export function ConversationLinks({ links }: { readonly links: readonly Link[] }
       {links.length <= LINKS_SHOWN ? null : (
         <button type="button" className="task-links-more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${String(links.length)}`}</button>
       )}
+      {menu === undefined ? null : <LinkMenu at={menu.at} href={menu.href} text={menu.text} onClose={() => setMenu(undefined)} />}
     </section>
   )
 }
