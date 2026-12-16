@@ -780,6 +780,7 @@ function goalNote(entry: Json): Extract<SessionItem, { kind: 'note' }> | undefin
 
 /** Where a goal set with /goal stands after a conversation's lines. */
 export interface GoalRead {
+  readonly checkedAt?: number
   readonly goal?: SessionGoal
   /** How the last one ended, where it ended by itself. */
   readonly ended?: Extract<SessionItem, { kind: 'note' }>
@@ -797,10 +798,12 @@ export function goalOf(entries: readonly Json[]): GoalRead {
   let goal: SessionGoal | undefined
   let ended: GoalRead['ended']
   let met = false
+  let checkedAt: number | undefined
   for (const entry of entries) {
     const said = goalStatus(entry)
     if (said === undefined) continue
     const reason = string(said['reason'])
+    checkedAt = undefined
     if (said['met'] === true || said['failed'] === true) {
       goal = undefined
       ended = goalNote(entry)
@@ -809,10 +812,11 @@ export function goalOf(entries: readonly Json[]): GoalRead {
       goal = { condition: string(said['condition']), checks: 0 }
       ended = undefined
     } else if (goal !== undefined) {
+      checkedAt = stamped(entry).at
       goal = { condition: goal.condition, checks: goal.checks + 1, ...(reason === '' ? {} : { reason }) }
     }
   }
-  return { ...(goal === undefined ? {} : { goal }), ...(ended === undefined ? {} : { ended, met }) }
+  return { ...(checkedAt === undefined ? {} : { checkedAt }), ...(goal === undefined ? {} : { goal }), ...(ended === undefined ? {} : { ended, met }) }
 }
 
 /**

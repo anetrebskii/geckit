@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { holdClaude } from '../src/main/sessions/claude'
 import { llmProvider } from '../src/main/sessions/provider'
 import type { LlmProvider } from '../src/main/sessions/provider'
-import { claudeState, readClaude } from '../src/main/sessions/claude-read'
+import { claudeState, goalOf, readClaude } from '../src/main/sessions/claude-read'
 import type { GoalRead } from '../src/main/sessions/claude-read'
 import type { Found } from '../src/main/sessions/disk'
 import type { Ran, runShell } from '../src/main/sessions/shell'
@@ -195,6 +195,29 @@ describe('per-task goal safeguards', () => {
     expect(of(built.rows, id)?.goalPause).toBeUndefined()
     held('The first check after resuming')
     expect(of(built.rows, id)?.goalWarning).toBeUndefined()
+    built.sessions.dispose()
+  })
+
+  it('ignores old CI history, then counts five fresh failures on the current head', async () => {
+    const entry = { type: 'attachment', timestamp: new Date(500).toISOString(), attachment: { type: 'goal_status', condition, met: false, reason: 'Verify Pull Request fails at https://github.com/org/project/actions/runs/1/job/2' } }
+    const read = goalOf([{ ...entry, attachment: { ...entry.attachment, sentinel: true } }, entry, entry, entry, entry, entry])
+    const built = build({ disk: { list: async () => [], read: async () => undefined, has: async () => false, goal: async () => read } })
+    const id = await goalTask(built)
+    built.fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
+    await vi.waitFor(() => expect(of(built.rows, id)?.goal?.checks).toBe(5))
+    expect(of(built.rows, id)?.goalPause).toBeUndefined()
+    await built.sessions.send({ session: id, root: ROOT, mode: 'manual', text: 'Check the new head' })
+    built.fake.hear({ signals: [{ kind: 'task', task: { id: 'ci', kind: 'monitor', what: 'PR CI checks on d7aae8462', status: 'running', started: 1000 } }] })
+    const check = (reason: string) => built.fake.hear({ signals: [{ kind: 'said', text: reason }, { kind: 'held', hook: condition, reason }] })
+    for (let i = 0; i < 5; i++) check(entry.attachment.reason)
+    for (let i = 0; i < 6; i++) check('The build job is still running')
+    for (let i = 0; i < 5; i++) check('CI failed on commit 9c7a6b417')
+    expect(of(built.rows, id)?.goalWarning).toBeUndefined()
+    expect(of(built.rows, id)?.goalPause).toBeUndefined()
+    for (let i = 1; i <= 4; i++) check(`CI failed on commit d7aae8462, attempt ${String(i)}`)
+    expect(of(built.rows, id)?.goalPause).toBeUndefined()
+    check('CI failed on commit d7aae8462, attempt 5')
+    expect(of(built.rows, id)?.goalPause).toContain('Five checks')
     built.sessions.dispose()
   })
 
@@ -5109,6 +5132,25 @@ describe('idle compaction', () => {
     built.fake.hear({ signals: [{ kind: 'spend', used }, { kind: 'ended', how: 'done' }] })
     return { ...built, id }
   }
+
+  it('refreshes the cache estimate on dispatch and accepted guidance, not on enqueue', async () => {
+    const { sessions, rows, fake } = build({ now: () => Date.now() }, async () => undefined)
+    const id = await sessions.send({ root: ROOT, mode: 'manual', text: 'Review' })
+    fake.hear({ signals: [{ kind: 'spend', used: 150_000 }, { kind: 'ended', how: 'done' }] })
+    await vi.advanceTimersByTimeAsync(24 * minute)
+    const sent = Date.now()
+    await sessions.send({ session: id, root: ROOT, mode: 'manual', text: 'Continue' })
+    expect(of(rows, id)?.lastMessageAt).toBe(sent)
+    fake.hear({ signals: [{ kind: 'spend', used: 151_000 }] })
+    await vi.advanceTimersByTimeAsync(minute)
+    await sessions.send({ session: id, root: ROOT, mode: 'manual', text: 'Also check tests' })
+    expect(of(rows, id)?.lastMessageAt).toBe(sent)
+    await sessions.injectQueued(id, of(rows, id)?.queued?.[0]?.id ?? '')
+    expect(of(rows, id)?.lastMessageAt).toBe(Date.now())
+    fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
+    expect(of(rows, id)?.lastMessageAt).toBe(Date.now())
+    sessions.dispose()
+  })
 
   it('warns for two minutes, then compacts once even if the summary remains large', async () => {
     const { sessions, rows, fake, id } = await idle()
