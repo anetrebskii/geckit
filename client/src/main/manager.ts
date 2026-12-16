@@ -74,6 +74,7 @@ interface PendingDecision extends ManagerDecision, Pick<Message, 'commandScope'>
 interface WorkerEvent {
   readonly id: ChatSession['id']
   readonly signature: string
+  readonly blocker?: string
 }
 
 type AppReceipt = Omit<ManagerRequestReceipt, 'state'> & Required<Pick<Operation, 'fingerprint'>>
@@ -868,7 +869,7 @@ export class Manager {
     if (!this.#record.inbox.some((one) => this.#threadOf(one) === thread && one.completed === true) || this.#record.inbox.some((one) => this.#threadOf(one) === thread && one.completed !== true)) return false
     if (this.#record.decisions.some((one) => (one.thread ?? MAIN) === thread) || this.#record.operations.some((one) => (one.thread ?? MAIN) === thread && (one.state === 'running' || one.state === 'uncertain'))) return false
     const owned = this.#sessions.filter((one) => one.id === this.#state(thread).sessionId || this.manages(one.id) && this.#ownerThread(one.id) === thread)
-    return owned.length > 0 && owned.every((one) => !this.#deps.sessions.busy(one.id) && !['working', 'asks', 'failed', 'limit'].includes(one.state) && one.status !== 'blocked' && one.goal === undefined && !one.queued?.length && !one.runs && !one.heldSend && !one.waits && !(one.tasks ?? []).some((task) => ['running', 'asks', 'unknown'].includes(task.status)))
+    return owned.length > 0 && owned.every((one) => !this.#deps.notes.all()[one.id]?.fileDeliveries?.some((file) => file.thread === thread && file.state !== 'accepted') && !this.#deps.sessions.busy(one.id) && !['working', 'asks', 'failed', 'limit'].includes(one.state) && one.status !== 'blocked' && one.goal === undefined && !one.queued?.length && !one.runs && !one.heldSend && !one.waits && !(one.tasks ?? []).some((task) => ['running', 'asks', 'unknown'].includes(task.status)))
   }
 
   async runShortcut(shortcut: Pick<Shortcut, 'id' | 'root' | 'prompt' | 'name'>, request: string, thread: string = MAIN): Promise<string> {
@@ -1199,13 +1200,18 @@ export class Manager {
       const goals = this.#deps.sessions.goalsCarryOn(worker.id)
       const signature = JSON.stringify(['v2', worker.state, worker.status, worker.goalMet ?? null, worker.queued?.length ?? 0, worker.delivery ?? null, tasks, carriesOn(worker, goals), ...(paused ? [true] : [])])
       const old = positions.find((one) => one.id === worker.id)
-      if (old?.signature === signature) continue
+      const waiting = worker.state !== 'asks' && worker.state !== 'working' && (worker.status === 'blocked' || worker.state === 'failed' || /^(?:still )?(?:waiting for|waiting on|blocked by|blocked on)\b/i.test(worker.stands))
+      const blocker = paused || waiting
+        ? createHash('sha256').update(JSON.stringify([this.#ownerThread(worker.id), worker.goalPause ?? worker.stands.trim(), worker.goalMet, paused ? undefined : worker.delivery?.reason])).digest('hex')
+        : undefined
+      if (old?.signature === signature && old.blocker === blocker) continue
       if (old !== undefined) positions.splice(positions.indexOf(old), 1)
-      positions.push({ id: worker.id, signature })
+      positions.push({ id: worker.id, signature, ...(blocker === undefined ? {} : { blocker }) })
+      if (blocker !== undefined && blocker === old?.blocker) continue
       const parsed: unknown = old === undefined ? undefined : JSON.parse(old.signature)
       const before = Array.isArray(parsed) && parsed[0] === 'v2' ? parsed : undefined
       if (!paused && old !== undefined && before === undefined) continue
-      const was = before === undefined ? undefined : { state: before[1], goalMet: before[3], tasks: new Map((before[6] as [string, string][] | undefined) ?? []), carried: before[7] === true, paused: before[8] === true }
+      const was = before === undefined ? undefined : { state: before[1], goalMet: before[3], tasks: new Map((before[6] as [string, string][] | undefined) ?? []), carried: before[7] === true, paused: before[8] === true && old?.blocker === undefined }
       if (isMilestone(worker, was, worker.state === 'asks' ? this.#deps.sessions.pendingForManager(worker.id).length : 0, goals)) {
         const line = updateLine(worker, Date.now())
         for (const thread of [this.#ownerThread(worker.id)].filter((one) => one !== undefined)) {

@@ -2518,6 +2518,63 @@ describe('Manager explicit Telegram file operations', () => {
 describe('worker delivery receipts and explicit recovery', () => {
   const operationsFor = (f: Awaited<ReturnType<typeof fixture>>): ManagerOperations => new ManagerOperations({ sessions: f.sessions, notes: f.notes, settings: f.settings, saveSettings: () => f.settings(), owner: 'manager', managed: () => true, managerSession: () => 'manager' })
 
+  it('requires a unique paused task in the current request and resumes only that worker', async () => {
+    const f = await fixture()
+    const ops = operationsFor(f)
+    const pause = async (number: number) => {
+      const id = await f.sessions.startManaged({ root: f.root, mode: 'manual', text: 'CI' }, 'manager', String(number))
+      f.notes.set(id, { ...f.notes.all()[id], number })
+      f.hear(id, { items: [], gone: [], signals: [{ kind: 'goal', goal: { condition: 'CI', checks: 5, reason: 'Build failed' }, status: 'active' }] })
+      return id
+    }
+    const first = await pause(112)
+    const second = await pause(114)
+    const resume = (request: string) => ops.run(['sessions', 'resume', '--id', second, '--request', 'resume', '--text', 'continue'], request, request)
+    for (const request of ['resume', 'resume T-112', 'resume T-112 and T-114']) await expect(resume(request)).rejects.toThrow(/Multiple paused tasks.*T-112.*T-114/)
+    expect(f.notes.all()[second]?.goalSafeguard?.pause).toBeDefined()
+    await resume('resume T-114')
+    expect(f.notes.all()[second]?.goalSafeguard?.pause).toBeUndefined()
+    expect(f.notes.all()[first]?.goalSafeguard?.pause).toBeDefined()
+  })
+
+  it('keeps a prepared packet waiting for a route, then records acceptance without repeating uploads', async () => {
+    const f = await fixture()
+    const id = await f.sessions.startManaged({ root: f.root, mode: 'manual', text: 'Packet' }, 'manager', 'packet')
+    await writeFile(join(f.root, 'packet.txt'), 'prepared')
+    let bound = false
+    const sent = vi.fn(async () => ({ channel: 'channel:telegram' as const, destination: 'chat', fileId: 'file' }))
+    const ops = new ManagerOperations({ sessions: f.sessions, notes: f.notes, settings: f.settings, saveSettings: () => f.settings(), owner: 'manager', managed: () => true, managerSession: () => 'manager', ownerThread: () => true, managerThread: () => bound ? 'owner' : 'main', channelFile: () => {
+      if (!bound) throw new Error('Missing destination')
+      return sent
+    } })
+    const send = ['channels', 'send-file', '--id', id, '--path', 'packet.txt']
+    await expect(ops.run(send, 'missing')).rejects.toThrow('Missing destination')
+    expect(await ops.run(['sessions', 'show', '--id', id], 'inspect')).toContain('"state":"waiting"')
+    await expect(ops.run(['sessions', 'mark', '--id', id, '--status', 'done'], 'done')).rejects.toThrow('File delivery is outstanding')
+    bound = true
+    await writeFile(join(f.root, 'packet.txt'), 'changed')
+    await expect(ops.run(send, 'changed')).rejects.toThrow('prepared file changed')
+    await writeFile(join(f.root, 'packet.txt'), 'prepared')
+    await ops.run(send, 'retry')
+    expect(f.notes.all()[id]?.fileDeliveries).toMatchObject([{ thread: 'owner', state: 'accepted' }])
+    await expect(ops.run(send, 'duplicate')).rejects.toThrow('already accepted')
+    expect(sent).toHaveBeenCalledTimes(1)
+  })
+
+  it('suppresses queue-only changes while blocked but reports a new reason', async () => {
+    const f = await fixture()
+    await f.manager.configure({ enabled: true })
+    const id = await f.sessions.startManaged({ root: f.root, mode: 'manual', text: 'Check' }, 'manager', 'block')
+    const all = await f.sessions.allForManager([f.root])
+    const send = vi.spyOn(f.manager, 'send').mockResolvedValue('')
+    const update = (stands: string, queued = false) => f.manager.observeSessions(all.map((one) => one.id !== id ? one : { ...one, state: 'idle' as const, status: 'blocked' as const, stands, queued: queued ? [{ id: 'q', text: 'next', images: 0 }] : [] }))
+    update('Waiting for review')
+    update('Waiting for review', true)
+    expect(send).toHaveBeenCalledTimes(1)
+    update('Waiting for access', true)
+    expect(send).toHaveBeenCalledTimes(2)
+  })
+
   it('reports idle-parent helper activity consistently through sessions list/show without claiming injection or a confirmed stop', async () => {
     const f = await fixture()
     const worker = await f.sessions.startManaged({ root: f.root, mode: 'manual', text: 'Initial' }, 'manager', 'helper-worker')
@@ -3626,6 +3683,20 @@ it('does not settle a scheduled context while an observed goal, queue, approval 
 })
 
 describe('Manager and a running task checklist', () => {
+  it('replaces an obsolete review step while retaining the pause and person approval', async () => {
+    const f = await fixture()
+    const checklist = { items: [{ id: 'r', title: 'Request review', check: 'none' as const }, { id: 'a', title: 'Approve', check: 'person' as const }] }
+    const id = await f.sessions.startManaged({ root: f.root, mode: 'manual', text: 'Review', checklist }, 'manager', 'review')
+    f.hear(id, { items: [], gone: [], signals: [{ kind: 'goal', goal: { condition: 'Request review', checks: 5, reason: 'No review' }, status: 'active' }] })
+    const ops = new ManagerOperations({ sessions: f.sessions, notes: f.notes, settings: f.settings, saveSettings: () => f.settings(), owner: 'manager', managed: () => true, managerSession: () => 'manager' })
+    const edit = ['sessions', 'checklist', '--id', id, '--items']
+    await expect(ops.run([...edit, '["Verify merge"]'], 'remove')).rejects.toThrow('person approvals')
+    const result = await ops.run([...edit, JSON.stringify(['Verify merge', { title: 'Approve', check: 'person' }])], 'replace')
+    expect(result).toContain('still paused')
+    expect(f.notes.all()[id]?.goalSafeguard?.pause).toContain('checklist changed')
+    expect(f.notes.all()[id]?.checklist?.items[1]?.id).toBe('a')
+  })
+
   it('sees progress and edits the task copy, keeping what passed, without approving for the person', async () => {
     const f = await fixture()
     const managerId = (await f.manager.configure({ enabled: true })).session?.id

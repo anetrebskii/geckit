@@ -12,6 +12,7 @@ import { AGENT_SETTINGS_SCHEMA } from '../shared/agent-settings'
 import { MANAGER_TEAM_EDITS } from './employees'
 import type { Employees } from './employees'
 import type { Json } from '../shared/elicitation'
+import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, normalize, relative, resolve, sep } from 'node:path'
@@ -338,6 +339,12 @@ export class ManagerOperations {
     this.#deps.notes.set(id, { ...note, managerThread: thread, ...(request === undefined ? {} : { managerRequestSource: request }), ...(Object.keys(labels).length === 0 ? {} : { labels: { ...labels, ...note.labels } }) })
   }
 
+  #files(id: string) {
+    const thread = this.#deps.managerThread?.() ?? MANAGER_MAIN_THREAD
+    const owner = this.#deps.ownerThread?.(thread) === true && !this.#deps.sharedThread?.(thread)
+    return this.#deps.notes.all()[id]?.fileDeliveries?.filter((one) => one.thread === thread || (owner && one.thread === MANAGER_MAIN_THREAD && one.state === 'waiting'))
+  }
+
   async run(args: readonly string[], operation: string, userRequest?: string): Promise<string> {
     const parsed = computerArg(args)
     const selected = typeof parsed === 'string' ? parsed : { ...parsed, args: parsed.args.includes('--help') || parsed.args[0] === 'help' ? ['capabilities'] : parsed.args }
@@ -497,18 +504,17 @@ export class ManagerOperations {
     if (domain === 'attachments' || domain === 'channels' && command === 'send-file') {
       const managerSession = this.#deps.managerSession()
       const thread = this.#deps.managerThread?.() ?? 'main'
-      const sender = domain === 'channels' ? this.#deps.channelFile?.(thread) : undefined
       const place = 'Channel'
       const owner = this.#deps.ownerThread?.(thread) === true
       const worker = await this.#worker(required(flags, '--id'))
       await this.#currentWorker(worker, managerSession)
-      if (domain === 'channels' && !owner && this.#deps.notes.all()[worker.id]?.managerThread !== thread) throw new Error('This deliverable belongs to another Manager thread. Send it from the thread that tracks its worker.')
+      if (domain === 'channels' && !owner && (this.#deps.notes.all()[worker.id]?.managerThread ?? MANAGER_MAIN_THREAD) !== thread) throw new Error('This deliverable belongs to another Manager thread. Send it from the thread that tracks its worker.')
       if (isRemote(worker.root)) throw new Error('Channel file transfer to or from SSH workers is unavailable. Use a local worker or an explicitly authorized host transfer; no local fallback was used.')
       if (!settings.chatProviders.includes(providerOf(worker.id))) throw new Error('This worker provider is disabled. Enable it in GeckIt before handing off files.')
       let isolated = domain === 'channels' && !owner || team
       const currentFileWorker = async (): Promise<void> => {
         await this.#currentWorker(worker, managerSession)
-        if (isolated && this.#deps.notes.all()[worker.id]?.managerThread !== thread) throw new Error('The worker belongs to another Manager thread.')
+        if (isolated && (this.#deps.notes.all()[worker.id]?.managerThread ?? (domain === 'channels' ? MANAGER_MAIN_THREAD : undefined)) !== thread) throw new Error('The worker belongs to another Manager thread.')
       }
       if (domain === 'attachments') {
         if (this.#deps.attachments === undefined) throw new Error('Attachment storage is unavailable.')
@@ -534,7 +540,6 @@ export class ManagerOperations {
         const delivery = await this.#deps.sessions.sendWithReceipt({ session: worker.id, root: worker.root, provider: providerOf(worker.id), mode: worker.mode, timeSource: { source: 'cli', via: 'geckit', id: operation }, text, ...(input.attachment.image ? { images: [{ media: input.attachment.media, data: input.bytes.toString('base64') }] } : {}), ...(worker.chosen === undefined ? {} : { model: worker.chosen }) }, operation)
         return JSON.stringify({ ...delivery, attachment: input.attachment.id, path: destination, projectCopy: 'Permanent explicit copy; retained until user/project cleanup. Remove this exact input path when no longer needed.' })
       }
-      if (sender === undefined) throw new Error(`${place} file delivery is unavailable. Connect its bot first.`)
       const format = flags.get('--as') ?? 'document'
       if (format !== 'photo' && format !== 'document') throw new Error('--as must be document or photo.')
       const caption = flags.get('--caption') ?? ''
@@ -569,7 +574,32 @@ export class ManagerOperations {
       if (manager === undefined) throw new Error('The originating Manager session is unavailable.')
       await currentFileWorker()
       const request = this.#deps.managerRequest?.()
+      const selected = relative(worker.root, path)
+      const digest = createHash('sha256').update(bytes).digest('hex')
+      const prior = this.#files(worker.id)?.find((one) => one.path === selected)
+      if (prior?.state === 'uncertain') throw new Error('Delivery is uncertain. Check the destination before any further upload.')
+      if (prior?.state === 'accepted' && prior.digest === digest) throw new Error('The channel already accepted this file. Do not repeat the upload.')
+      if (prior?.state === 'waiting' && prior.digest !== digest && !userRequest?.includes(selected)) throw new Error('The prepared file changed. Ask the person to confirm the new version by path before sending it.')
+      const record = (state: 'waiting' | 'uncertain' | 'accepted') => {
+        const note = this.#deps.notes.all()[worker.id]
+        if (!note) return
+        const others = (note.fileDeliveries ?? []).filter((one) => (one.thread !== thread || one.path !== selected) && (state === 'waiting' || one !== prior))
+        this.#deps.notes.set(worker.id, { ...note, fileDeliveries: [...others, { thread, path: selected, digest, state }] })
+      }
+      let sender: ChannelFileSender
+      try {
+        const route = this.#deps.channelFile?.(thread)
+        if (!route) throw new Error(`${place} file delivery is unavailable. Connect its bot first.`)
+        sender = route
+      } catch (error) {
+        record('waiting')
+        throw error
+      }
+      await currentFileWorker()
+      if (this.#files(worker.id)?.find((one) => one.path === selected) !== prior) throw new Error('Delivery changed. Check the latest receipt before retrying.')
+      record('uncertain')
       const receipt = await sender(bytes, basename(path), image ?? 'application/octet-stream', caption, format, { session: manager, workers: [worker.id], ...(request === undefined ? {} : { request }), thread }, currentFileWorker)
+      record('accepted')
       return JSON.stringify({ id: worker.id, ...receipt, path, sent: true, as: format, bytes: bytes.length, notice: `${place} accepted the selected file; user download is not confirmed.` })
     }
     if (domain === 'sessions') {
@@ -578,7 +608,7 @@ export class ManagerOperations {
         const tag = asked === undefined ? undefined : findTag(settings.taskTags, asked)
         if (asked !== undefined && tag === undefined) throw new Error(`No tag named "${asked.trim()}".`)
         const all = (await this.#deps.sessions.kept(managerProjects(settings))).filter((one) => one.question !== true && (!flags.has('--managed') || this.#deps.managed(one.id)) && (tag === undefined || one.tags?.includes(tag.id) === true) && (!team || this.#deps.notes.all()[one.id]?.managerThread === this.#deps.managerThread?.()))
-        return JSON.stringify(all.map((one) => ({ observedAt: Date.now(), id: one.id, root: one.root, title: one.title, state: one.state, status: one.status, provider: providerOf(one.id), summary: one.stands, goalPause: one.goalPause, employeeId: one.employeeId, tags: knownTags(one.tags, settings.taskTags).map((tag) => tag.name), delivery: one.delivery, tasks: one.tasks, canStopTasks: one.canStopTasks === true, canInject: one.canInject === true, managed: this.#deps.managed(one.id), queued: one.queued?.length ?? 0, ...(one.checklist === undefined ? {} : { checklist: checklistSummary(one.checklist, false) }) })))
+        return JSON.stringify(all.map((one) => ({ observedAt: Date.now(), id: one.id, root: one.root, title: one.title, state: one.state, status: one.status, provider: providerOf(one.id), summary: one.stands, number: one.number, fileDeliveries: this.#files(one.id), goalPause: one.goalPause, employeeId: one.employeeId, tags: knownTags(one.tags, settings.taskTags).map((tag) => tag.name), delivery: one.delivery, tasks: one.tasks, canStopTasks: one.canStopTasks === true, canInject: one.canInject === true, managed: this.#deps.managed(one.id), queued: one.queued?.length ?? 0, ...(one.checklist === undefined ? {} : { checklist: checklistSummary(one.checklist, false) }) })))
       }
       if (command === 'start') {
         const root = this.#project(required(flags, '--project'))
@@ -663,16 +693,21 @@ export class ManagerOperations {
       if (command === 'show') {
         const count = Number(flags.get('--last') ?? 10)
         if (!Number.isInteger(count) || count < 1 || count > 30) throw new Error('--last must be an integer from 1 to 30.')
-        return JSON.stringify({ observedAt: Date.now(), id, employeeId: worker.employeeId, tags: knownTags(worker.tags, settings.taskTags).map((tag) => tag.name), state: worker.state, status: worker.status, goalPause: worker.goalPause, history: (worker.moves ?? []).map(formatStatusMove), moves: worker.moves ?? [], delivery: worker.delivery, tasks: worker.tasks, canStopTasks: worker.canStopTasks === true, canInject: worker.canInject === true, ...(worker.checklist === undefined ? {} : { checklist: checklistSummary(worker.checklist, true) }), items: (await this.#deps.sessions.items(id)).filter((item) => item.kind === 'mine' || item.kind === 'theirs' || item.kind === 'card' || item.kind === 'note').slice(-count) })
+        return JSON.stringify({ observedAt: Date.now(), id, employeeId: worker.employeeId, tags: knownTags(worker.tags, settings.taskTags).map((tag) => tag.name), state: worker.state, status: worker.status, number: worker.number, fileDeliveries: this.#files(id), goalPause: worker.goalPause, history: (worker.moves ?? []).map(formatStatusMove), moves: worker.moves ?? [], delivery: worker.delivery, tasks: worker.tasks, canStopTasks: worker.canStopTasks === true, canInject: worker.canInject === true, ...(worker.checklist === undefined ? {} : { checklist: checklistSummary(worker.checklist, true) }), items: (await this.#deps.sessions.items(id)).filter((item) => item.kind === 'mine' || item.kind === 'theirs' || item.kind === 'card' || item.kind === 'note').slice(-count) })
       }
       if (command === 'checklist') {
         const was = worker.checklist?.items ?? []
+        const remaining = [...was]
         const items = checklistItems(required(flags, '--items')).map((one) => {
-          const same = was.find((old) => old.title.trim() === one.title && old.check === one.check)
-          return same?.state === undefined ? one : { ...one, id: same.id, state: same.state }
+          const index = remaining.findIndex((old) => old.title.trim() === one.title && old.check === one.check)
+          const same = index < 0 ? undefined : remaining.splice(index, 1)[0]
+          return same === undefined ? one : { ...one, id: same.id, ...(same.state === undefined || itemCondition({ ...one, id: same.id }) !== itemCondition(same) ? {} : { state: same.state }) }
         })
+        if (was.some((old) => old.check === 'person' && old.state !== 'passed' && !items.some((one) => one.id === old.id && itemCondition(one) === itemCondition(old)))) throw new Error('Keep outstanding person approvals in the checklist. Only the person can resolve them.')
         const next: TaskChecklist = { ...(worker.checklist ?? {}), items }
         this.#deps.sessions.setChecklist(id, next)
+        const pause = this.#deps.notes.all()[id]?.goalSafeguard?.pause
+        if (pause !== undefined) return JSON.stringify({ id, checklist: checklistSummary(next, true), goalPause: pause, notice: 'Saved. The worker is still paused. Ask for a resume or correction before it can verify the revised checklist.' })
         return JSON.stringify({ id, checklist: checklistSummary(next, true), notice: 'Saved. If the current item changed, its goal is set once the worker rests.' })
       }
       if (command === 'retry' || command === 'steer') {
@@ -687,12 +722,25 @@ export class ManagerOperations {
           if (team) this.#own(id)
           return JSON.stringify(await this.#deps.sessions.sendWithReceipt(message, operation))
         }
-        if (!userRequest?.includes(required(flags, '--request'))) throw new Error('Resume requires a current user request or correction in this thread.')
+        const quote = required(flags, '--request')
+        if (!userRequest?.includes(quote)) throw new Error('Resume requires a current user request or correction in this thread.')
         const authorized = () => {
           const note = this.#deps.notes.all()[id]
-          return this.#deps.authorized?.() !== false && managerSession === this.#deps.managerSession() && this.#deps.managed(id) &&
+          if (!(this.#deps.authorized?.() !== false && managerSession === this.#deps.managerSession() && this.#deps.managed(id) &&
             !note?.managerUntracked && (note?.managerThread ?? MANAGER_MAIN_THREAD) === (this.#deps.managerThread?.() ?? MANAGER_MAIN_THREAD) &&
-            this.#deps.settings().chatProviders.includes(provider)
+            this.#deps.settings().chatProviders.includes(provider))) return false
+          const paused = Object.entries(this.#deps.notes.all()).filter(([key, note]) =>
+            note.goalSafeguard?.pause !== undefined && !note.hidden && !note.managerUntracked && note.status !== 'done' && note.status !== 'archived' &&
+            this.#deps.managed(key) && (note.managerThread ?? MANAGER_MAIN_THREAD) === (this.#deps.managerThread?.() ?? MANAGER_MAIN_THREAD))
+          if (paused.length > 1) {
+            const numbers = new Set(Array.from(userRequest.matchAll(/\bT-(\d+)\b/gi), (match) => Number(match[1])))
+            const named = paused.filter(([key, note]) => userRequest.includes(key) || (note.number !== undefined && numbers.has(note.number)))
+            if (named.length !== 1 || named[0]?.[0] !== id) {
+              const choices = paused.map(([key, note]) => `${note.number === undefined ? key : 'T-' + String(note.number)} ${note.title ?? ''}`)
+              throw new Error(`Multiple paused tasks. Ask which task to resume by number or ID. Nothing was sent. ${choices.join(' | ')}`)
+            }
+          }
+          return true
         }
         if (!authorized()) throw new Error('Only the tracking Manager thread can resume this worker.')
         if (team) this.#own(id)
@@ -723,6 +771,7 @@ export class ManagerOperations {
         if (status === 'done') {
           const tasks = this.#deps.sessions.backgroundTasksPending(id) ? await this.#deps.sessions.checkedBackgroundTasks(id) : worker.tasks
           if (managerSession !== this.#deps.managerSession() || this.#deps.authorized?.() === false) throw new Error('The originating Manager session is no longer authorized.')
+          if (this.#files(id)?.some((file) => file.state !== 'accepted')) throw new Error('File delivery is outstanding. Inspect sessions show. Do not regenerate the prepared file.')
           if (tasks?.some((task) => !taskTerminal(task))) throw new Error('Background work has not finished. Check the worker before marking it Done.')
           if ((worker.goal !== undefined && !goalMet(worker)) || (worker.checklist !== undefined && !checklistDone(worker.checklist))) throw new Error("The worker's goal or checklist is incomplete. Check its progress before marking it Done.")
         }

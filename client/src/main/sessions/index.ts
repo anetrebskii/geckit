@@ -139,6 +139,7 @@ export interface SessionNote extends KeptLinks {
   readonly managerBegun?: true
   /** Which instructions an assistant without a system prompt was last given in the conversation, and the most context it has held since: less means it was compacted and needs them again. */
   readonly managerPromptSent?: { readonly hash: string; readonly used: number }
+  readonly fileDeliveries?: readonly { readonly thread: string; readonly path: string; readonly digest: string; readonly state: 'waiting' | 'uncertain' | 'accepted' }[]
   readonly managerOwner?: string
   /** The one Manager thread that tracks it and gets its updates, GeckIt's own when absent. */
   readonly managerThread?: string
@@ -1077,7 +1078,11 @@ export class Sessions {
     this.#note(id, {
       checklist: kept.items.length === 0 ? undefined : kept,
       ...(note?.prepared === undefined ? {} : { goal }),
-      ...(safeguard === undefined || safeguard.pause !== undefined || !changedItem ? {} : { goalSafeguard: { elapsed: safeguard.elapsed } }),
+      ...(safeguard === undefined || !changedItem || safeguard.browserSignIn ? {} : { goalSafeguard: {
+        elapsed: safeguard.elapsed,
+        ...(safeguard.resumeNative ? { resumeNative: true as const } : {}),
+        ...(safeguard.pause === undefined ? {} : { pause: 'The checklist changed while paused. Resume to verify the revised result.' }),
+      } }),
     })
     if (kept.items.length > 0 && checklistDone(kept) && (before === undefined || !checklistDone(before))) this.#goalsMet(id)
     if (before !== undefined && currentItem(before)?.state === 'approval' && (kept.items.length === 0 || currentItem(kept)?.state !== 'approval')) this.#deps.notify({ session: id, title: '', subtitle: '', body: '', asks: false })
