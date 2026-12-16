@@ -1595,12 +1595,6 @@ export class Sessions {
     this.#changed()
   }
 
-  #turnCacheAt(live: Live): number | undefined {
-    const message = live.last === undefined ? undefined : live.items.get(live.last)
-    const sent = message?.kind === 'mine' ? message.at : undefined
-    return sent === undefined ? live.contextMeasuredAt : Math.max(sent, live.contextMeasuredAt ?? sent)
-  }
-
   #listed(roots?: readonly string[]): ChatSession[] {
     const ids = new Set([...this.#rows.keys(), ...this.#live.keys()])
     const sessions: ChatSession[] = []
@@ -1638,7 +1632,6 @@ export class Sessions {
         continue
       }
       const quiet = live === undefined || live.state === 'idle'
-      const lastMessageAt = (live && note?.cut ? this.#turnCacheAt(live) : undefined) ?? note?.lastMessage?.at
       const model = live?.model ?? row?.model
       const used = live?.used ?? row?.used
       const window = live?.window ?? row?.window ?? (model === undefined || isRemote(where) ? undefined : this.#measurements.window(providerOf(id), model))
@@ -1752,7 +1745,7 @@ export class Sessions {
         ...(note?.created === undefined ? {} : { created: note.created }),
         ...(live?.driver && !live.driver.compact ? { idleCompactUnavailable: true as const } : {}),
         ...(live?.idleCompact?.deadline === undefined ? {} : { idleCompactAt: live.idleCompact.deadline }),
-        ...(lastMessageAt === undefined ? {} : { lastMessageAt }),
+        ...(note?.lastMessage === undefined ? {} : { lastMessageAt: note.lastMessage.at }),
         ...(used === undefined && cost === undefined && window === undefined
           ? {}
           : {
@@ -5094,16 +5087,16 @@ export class Sessions {
     }
     // Its own queued messages wait for the look at the queue like any other's, so a card higher up goes first; an ending nobody asked for leaves them for the window to put back in the field.
     // Before the rows go out, so they carry it.
-    const cacheAt = this.#turnCacheAt(live) ?? now
     if (live.contextMeasuredAt !== undefined) {
       this.#note(live.id, { lastMessage: {
-        at: cacheAt, root: live.root,
+        at: live.contextMeasuredAt, root: live.root,
         ...(live.used === undefined ? {} : { used: live.used }),
         ...(live.driver?.compact === undefined ? {} : { compact: true }),
       } })
     } else if (completedTurn) {
       // Providers can finish a turn without reporting its context size.
-      this.#note(live.id, { lastMessage: { at: cacheAt, root: live.root } })
+      const message = live.last === undefined ? undefined : live.items.get(live.last)
+      this.#note(live.id, { lastMessage: { at: message?.kind === 'mine' ? message.at ?? now : now, root: live.root } })
     }
     live.parked = signal.how !== 'done' && signal.how !== 'stopped'
     this.#changed()
@@ -5115,7 +5108,7 @@ export class Sessions {
     }
 
     if (signal.how === 'done' && !live.summarising && live.contextMeasuredAt !== undefined && this.#eligible(live)) {
-      this.#scheduleCompact(live, cacheAt)
+      this.#scheduleCompact(live, live.contextMeasuredAt)
     }
     delete live.contextMeasuredAt
     delete live.summarising
