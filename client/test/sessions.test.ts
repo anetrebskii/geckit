@@ -5133,6 +5133,25 @@ describe('idle compaction', () => {
     return { ...built, id }
   }
 
+  it('refreshes the cache estimate on dispatch and accepted guidance, not on enqueue', async () => {
+    const { sessions, rows, fake } = build({ now: () => Date.now() }, async () => undefined)
+    const id = await sessions.send({ root: ROOT, mode: 'manual', text: 'Review' })
+    fake.hear({ signals: [{ kind: 'spend', used: 150_000 }, { kind: 'ended', how: 'done' }] })
+    await vi.advanceTimersByTimeAsync(24 * minute)
+    const sent = Date.now()
+    await sessions.send({ session: id, root: ROOT, mode: 'manual', text: 'Continue' })
+    expect(of(rows, id)?.lastMessageAt).toBe(sent)
+    fake.hear({ signals: [{ kind: 'spend', used: 151_000 }] })
+    await vi.advanceTimersByTimeAsync(minute)
+    await sessions.send({ session: id, root: ROOT, mode: 'manual', text: 'Also check tests' })
+    expect(of(rows, id)?.lastMessageAt).toBe(sent)
+    await sessions.injectQueued(id, of(rows, id)?.queued?.[0]?.id ?? '')
+    expect(of(rows, id)?.lastMessageAt).toBe(Date.now())
+    fake.hear({ signals: [{ kind: 'ended', how: 'done' }] })
+    expect(of(rows, id)?.lastMessageAt).toBe(Date.now())
+    sessions.dispose()
+  })
+
   it('warns for two minutes, then compacts once even if the summary remains large', async () => {
     const { sessions, rows, fake, id } = await idle()
     await vi.advanceTimersByTimeAsync(50 * minute - 1)
