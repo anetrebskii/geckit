@@ -33,6 +33,7 @@ const TASKS = 3
 
 function workerSaid(worker: ChatSession, speech?: Speech): { readonly said: string; readonly active: boolean } {
   const said = say(speech).worker
+  if (worker.goalPause !== undefined) return { said: said.paused, active: false }
   if (worker.state === 'working') return { said: said.working, active: true }
   if (worker.state === 'asks') return { said: said.asks, active: false }
   const approve = awaitingApproval(worker.checklist)
@@ -52,7 +53,7 @@ const titled = (title: string, speech?: Speech): string => containsSecret(title)
 
 function workerLine(worker: ChatSession, title: ChatSession['title'], employeeName: Employee['name'] | undefined, speech?: Speech): string {
   const words = say(speech)
-  const doing = worker.state === 'working' ? workerDoing(worker.stands.split('\n')[0] ?? '', speech) : undefined
+  const doing = worker.goalPause === undefined && worker.state === 'working' ? workerDoing(worker.stands.split('\n')[0] ?? '', speech) : undefined
   const said = doing === undefined || containsSecret(doing) ? workerSaid(worker, speech).said : clip(doing, STANDS)
   const name = employeeName === undefined || containsSecret(employeeName) ? '' : clip(oneLine(employeeName), TITLE)
   const lines = [`• ${title} - ${name === '' ? said : words.namedWorker(name, said)}`]
@@ -74,14 +75,16 @@ export function threadActivity(view: ManagerView, id: ManagerThread['id'], now =
   const speech = thread.language
   const words = say(speech)
   const manager = failed ? words.stopped(reason) : asks ? words.asks : words.progress
-  const ending = failed ? words.stopped(reason) : asks ? words.asks : words.done
+  let paused = false
   const workers = thread.owns.flatMap((worker) => {
     const found = view.workers.find((one) => one.id === worker)
     if (found === undefined) return []
+    if (found.goalPause !== undefined) paused = true
     const title = titled(found.title, speech)
     const name = found.employeeId === undefined ? undefined : employees.find((one) => one.id === found.employeeId)?.name
     return [{ id: worker, title, line: workerLine(found, title, name, speech), active: workerSaid(found).active }]
   })
+  const ending = failed ? words.stopped(reason) : asks ? words.asks : paused ? words.goalPaused : words.done
   const active = !failed && thread.manager !== undefined
   const doing = thread.manager === 'received' ? words.doing.starting : thread.note ?? workerDoing(thread.conversation?.stands.split('\n')[0] ?? '', speech) ?? words.doing.thinking
   const line = containsSecret(doing) ? words.doing.thinking : clip(doing, STANDS)

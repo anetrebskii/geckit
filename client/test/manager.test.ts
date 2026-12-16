@@ -2911,6 +2911,28 @@ describe('Manager threads', () => {
   const settle = async (): Promise<void> => { for (let turn = 0; turn < 8; turn++) await new Promise<void>((resolve) => setImmediate(resolve)) }
   const slack = { channel: 'channel:slack', place: 'Slack', key: 'C1:1730.1', title: 'Fix login', from: 'Maria Ivanova', labels: { thread: '1730.1', starter: 'Maria Ivanova' } }
 
+  it('reports a paused goal once to its Slack thread even with queued work', async () => {
+    const f = await fixture()
+    await f.manager.configure({ enabled: true })
+    const thread = f.manager.thread(slack)
+    const worker = await f.sessions.startManaged({ root: f.root, mode: 'manual', text: 'Watch CI' }, 'manager', 'ci', thread, () => true, { managerThread: thread })
+    await f.sessions.send({ session: worker, root: f.root, mode: 'manual', text: 'Follow up' })
+    f.hear(worker, { items: [], gone: [], signals: [{ kind: 'goal', goal: { condition: 'Green CI', checks: 5, reason: 'Build failed' }, status: 'active' }] })
+    const view = await f.manager.view()
+    expect(view.workers[0]?.goalPause).toContain('Five checks')
+    const updates = () => f.sent.filter((one) => one.text.includes('[Worker update'))
+    await vi.waitFor(() => expect(updates()).toHaveLength(1))
+    const session = (await f.manager.view()).threads?.find((one) => one.id === thread)?.session
+    expect(updates()[0]?.id).toBe(session)
+    expect(updates()[0]?.text).toContain('"goalPause":"Five checks could not verify this result. Build failed"')
+    const answers: ManagerReplyOrigin[] = []
+    f.manager.onResponse((_text, origin) => answers.push(origin))
+    f.finish(session ?? '', 'CI paused. Resume the goal in GeckIt.')
+    await vi.waitFor(() => expect(answers).toContainEqual(expect.objectContaining({ thread, workers: [worker] })))
+    await settle()
+    expect(updates()).toHaveLength(1)
+  })
+
   it('keeps one conversation per place, answers each in its own thread, and lets one fail alone', async () => {
     const f = await fixture()
     const configured = await f.manager.configure({ enabled: true })

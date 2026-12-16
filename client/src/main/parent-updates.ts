@@ -24,8 +24,8 @@ export class ParentUpdates {
       const parent = byId.get(parentOf(child) ?? '')
       if (parent === undefined || child.parentFollowed !== true || this.deps.isManager(parent.id) || this.deps.isManager(child.id)) continue
       const tasks = (child.tasks ?? []).map((task): [string, string] => [task.id, task.status])
-      const before: Before = { state: child.state, goalMet: child.goalMet ?? null, tasks: new Map(tasks), carried: carriesOn(child) }
-      const signature = JSON.stringify([child.state, child.status, before.goalMet, child.queued?.length ?? 0, tasks, before.carried])
+      const before: Before = { state: child.state, goalMet: child.goalMet ?? null, tasks: new Map(tasks), carried: carriesOn(child), paused: child.goalPause !== undefined }
+      const signature = JSON.stringify([child.state, child.status, before.goalMet, child.queued?.length ?? 0, tasks, before.carried, before.paused])
       const was = this.#seen.get(child.id)
       this.#seen.set(child.id, { signature, before })
       // The first sight is the baseline; what changes after it is reported. Asking counts whatever asks, since the parent answers nothing itself.

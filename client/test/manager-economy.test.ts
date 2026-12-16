@@ -8,6 +8,13 @@ const worker = (change: Partial<Observed> = {}): Observed => ({ id: 'w1', title:
 const before = (state: string, tasks: readonly [string, string][] = [], goalMet: unknown = null): Before => ({ state, goalMet, tasks: new Map(tasks) })
 
 describe('isMilestone', () => {
+  it('reports the pause even if the worker stays idle and a background task is still stopping', () => {
+    const paused = worker({ state: 'idle', goalPause: 'Checks failed', tasks: [task('watch', 'running')] })
+    expect(carriesOn(paused)).toBe(false)
+    expect(isMilestone(paused, before('idle'), 0)).toBe(true)
+    expect(isMilestone({ ...paused, tasks: [] }, { ...before('idle'), paused: true }, 0)).toBe(false)
+  })
+
   it('does not wake Manager when a turn ends and the worker carries on by itself', () => {
     expect(isMilestone(worker({ state: 'unread', tasks: [task('t1', 'running')] }), before('working', [['t1', 'running']]), 0)).toBe(false)
     expect(isMilestone(worker({ state: 'unread', goal: { condition: 'Video rendered', checks: 1 } }), before('working'), 0)).toBe(false)

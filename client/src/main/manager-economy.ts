@@ -8,11 +8,11 @@ export function taskLabel(task: Pick<BackgroundTask, 'what' | 'command'>): strin
   return said.length > 120 ? `${said.slice(0, 117)}...` : said
 }
 
-export type Observed = Pick<ChatSession, 'id' | 'title' | 'root' | 'state' | 'status' | 'stands' | 'delivery' | 'tasks' | 'goalMet' | 'goal' | 'queued'>
+export type Observed = Pick<ChatSession, 'id' | 'title' | 'root' | 'state' | 'status' | 'stands' | 'delivery' | 'tasks' | 'goalMet' | 'goal' | 'goalPause' | 'queued'>
 
 /** The line one worker update carries: state and a short label per background command, never its command or output. */
 export function updateLine(worker: Observed, now: number): string {
-  return JSON.stringify({ observedAt: now, id: worker.id, title: worker.title, root: worker.root, state: worker.state, status: worker.status, summary: worker.stands, delivery: worker.delivery, tasks: (worker.tasks ?? []).map((task) => ({ id: task.id, status: task.status, label: taskLabel(task) })) })
+  return JSON.stringify({ observedAt: now, id: worker.id, title: worker.title, root: worker.root, state: worker.state, status: worker.status, summary: worker.stands, goalPause: worker.goalPause, delivery: worker.delivery, tasks: (worker.tasks ?? []).map((task) => ({ id: task.id, status: task.status, label: taskLabel(task) })) })
 }
 
 /** What the worker looked like the last time Manager was told, as kept in its signature. */
@@ -22,6 +22,7 @@ export interface Before {
   readonly tasks: ReadonlyMap<string, string>
   /** It was carrying on by itself, so its turn ending did not wake Manager. */
   readonly carried?: boolean
+  readonly paused?: boolean
 }
 
 /**
@@ -29,11 +30,13 @@ export interface Before {
  * An unmet goal counts only where `goals` says the assistant keeps working toward it after a turn ends (Codex's thread goals); Claude Code's /goal holds only inside a turn, so a turn that ended with it unmet has stopped.
  */
 export function carriesOn(worker: Observed, goals = true): boolean {
+  if (worker.goalPause !== undefined) return false
   return (worker.tasks ?? []).some((task) => task.status === 'running') || (worker.queued?.length ?? 0) > 0 || goals && worker.goal !== undefined && !goalMet(worker)
 }
 
 /** A change Manager must act on. A background command ending while the worker keeps working is not one, nor a turn ending when the worker carries on by itself. */
 export function isMilestone(worker: Observed, before: Before | undefined, pendingForManager: number, goals = true): boolean {
+  if (worker.goalPause !== undefined) return !before?.paused
   const tasks = (worker.tasks ?? []).map((task): [string, string] => [task.id, task.status])
   const taskSettled = tasks.some(([id, status]) => status !== 'running' && status !== 'unknown' && before?.tasks.get(id) !== status && (status === 'asks' || before !== undefined && worker.state !== 'working'))
   return worker.state === 'asks' && pendingForManager === 0

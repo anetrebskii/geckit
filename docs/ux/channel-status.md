@@ -70,6 +70,7 @@ A working worker with no known activity says "working" / "в работе". The 
 | Worker state | Russian | When |
 |---|---|---|
 | "waiting for an answer in GeckIt" | "ждёт ответа в GeckIt" | It asks a question or a permission |
+| "paused until you resume the goal in GeckIt" | "цель на паузе, возобновите её в GeckIt" | The goal is paused, even if messages are queued |
 | "waiting for a free slot" | "ждёт свободного слота" | Its message waits for a working slot |
 | "message sent, not started yet" | "сообщение передано, ещё не начато" | Its last delivery is pending at the host |
 | "paused by the plan's usage limit" | "на паузе: лимит плана" | It hit the plan limit |
@@ -92,7 +93,9 @@ A background job shows by its description; a command job with no description of 
 - **Следить за CI #71** - работает в фоне
   - CI run 42: идёт
 
-The final edit, when nothing is active: the first line becomes "Done." / "Готово." (or the "I can't go on" line, or "Waiting for your answer above."), and the worker blocks keep their last state. It stays until Manager sends something into the conversation or the person writes, and then it is deleted.
+When a worker’s goal pauses, Manager gets one update in the tracking thread. Manager checks whether the pause still applies, summarizes the blocker and tells the person how to resume in GeckIt. The status message omits the check output. If work stops with a goal paused and no Manager error or open decision, the heading reads "Goal paused. Resume it in GeckIt." / "Цель на паузе. Возобновите её в GeckIt."
+
+Otherwise, when nothing is active, the first line becomes "Done." / "Готово." (or the "I can't go on" line, or "Waiting for your answer above."), and the worker blocks keep their last state. It stays until Manager sends something into the conversation or the person writes, and then it is deleted.
 
 ## 5. States
 

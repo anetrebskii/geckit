@@ -1191,18 +1191,19 @@ export class Manager {
     const events = new Map<string, { readonly thread: string; readonly request?: ManagerRequestSource; readonly lines: string[]; readonly workers: string[] }>()
     const positions = [...this.#record.workerEvents]
     for (const worker of sessions.filter((one) => this.manages(one.id))) {
-      if (this.#deps.sessions.backgroundTasksPending(worker.id)) continue
+      const paused = worker.goalPause !== undefined
+      if (!paused && (worker.delivery?.status === 'pending' || this.#deps.sessions.backgroundTasksPending(worker.id))) continue
       const tasks = (worker.tasks ?? []).map((task): [string, string] => [task.id, task.status])
       const goals = this.#deps.sessions.goalsCarryOn(worker.id)
-      const signature = JSON.stringify(['v2', worker.state, worker.status, worker.goalMet ?? null, worker.queued?.length ?? 0, worker.delivery ?? null, tasks, carriesOn(worker, goals)])
+      const signature = JSON.stringify(['v2', worker.state, worker.status, worker.goalMet ?? null, worker.queued?.length ?? 0, worker.delivery ?? null, tasks, carriesOn(worker, goals), ...(paused ? [true] : [])])
       const old = positions.find((one) => one.id === worker.id)
-      if (old?.signature === signature || worker.delivery?.status === 'pending') continue
+      if (old?.signature === signature) continue
       if (old !== undefined) positions.splice(positions.indexOf(old), 1)
       positions.push({ id: worker.id, signature })
       const parsed: unknown = old === undefined ? undefined : JSON.parse(old.signature)
       const before = Array.isArray(parsed) && parsed[0] === 'v2' ? parsed : undefined
-      if (old !== undefined && before === undefined) continue
-      const was = before === undefined ? undefined : { state: before[1], goalMet: before[3], tasks: new Map((before[6] as [string, string][] | undefined) ?? []), carried: before[7] === true }
+      if (!paused && old !== undefined && before === undefined) continue
+      const was = before === undefined ? undefined : { state: before[1], goalMet: before[3], tasks: new Map((before[6] as [string, string][] | undefined) ?? []), carried: before[7] === true, paused: before[8] === true }
       if (isMilestone(worker, was, worker.state === 'asks' ? this.#deps.sessions.pendingForManager(worker.id).length : 0, goals)) {
         const line = updateLine(worker, Date.now())
         for (const thread of [this.#ownerThread(worker.id)].filter((one) => one !== undefined)) {

@@ -18,6 +18,13 @@ describe('threadActivity', () => {
     expect(threadActivity(view([thread()]), 'slack:C1:3.0')).toMatchObject({ manager: 'In progress', ending: 'Done.', active: false })
   })
 
+  it('shows a held queue as paused without publishing the check output', () => {
+    const paused = worker('w', 'CI', { goalPause: 'Private build output', waits: true })
+    const activity = threadActivity(view([thread({ owns: ['w'] })], [paused]), 'slack:C1:3.0')
+    expect(activity?.ending).toBe('Goal paused. Resume it in GeckIt.')
+    expect(activity?.workers).toMatchObject([{ line: '• CI - paused until you resume the goal in GeckIt', active: false }])
+  })
+
   it('lists only the workers this thread tracks, with states, what they are doing and no secrets', () => {
     const workers = [
       worker('w1', 'Fix login', { state: 'working', stands: 'Working - running npx vitest run test/redirect.test.ts\nmore' }),

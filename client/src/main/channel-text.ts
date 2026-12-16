@@ -29,7 +29,7 @@ export function managerStatus(view: ManagerView, speech?: Speech): string {
   if (view.workers.length === 0) lines.push(words.noWorkers)
   else {
     lines.push(`**${words.workers}** (${String(view.workers.length)})`)
-    for (const worker of view.workers.slice(0, SHOWN)) lines.push(`- ${worker.title} - ${words.workerState[worker.state]}`)
+    for (const worker of view.workers.slice(0, SHOWN)) lines.push(`- ${worker.title} - ${worker.goalPause === undefined ? words.workerState[worker.state] : words.worker.paused}`)
     if (view.workers.length > SHOWN) lines.push(`- ${words.more(view.workers.length - SHOWN)}`)
   }
   if (view.decisions.length > 0) lines.push('', `**${words.waiting}:** ${String(view.decisions.length)}`)
