@@ -5701,6 +5701,29 @@ html:not(.phone) .composer-bar > .composer-hint {
   overflow-x: auto;
 }
 
+/* As wide as its table, so the copy button sits on the table's corner. */
+.prose-table-box {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.prose-table-box .copy-table {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 24px;
+  height: 24px;
+  background: var(--code-bg);
+  opacity: 0;
+  transition: opacity var(--quick) var(--ease);
+}
+
+.prose-table-box:hover .copy-table,
+.prose-table-box .copy-table:focus-visible {
+  opacity: 1;
+}
+
 .prose table {
   font-size: 13.5px;
   line-height: 1.45;

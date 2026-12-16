@@ -5,7 +5,7 @@ import type { Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 
 import { Code } from './Code'
-import { WebLink, isWebLink } from './ContextMenus'
+import { TableBox, WebLink, isWebLink } from './ContextMenus'
 import { ProsePicture } from './ProsePicture'
 import { pictureData, picturePath } from '../../../shared/pictures'
 import { issuesIn } from '../../../shared/issues'
@@ -265,11 +265,7 @@ const COMPONENTS: Components = {
     if (className === TASK && typeof children === 'string') return <TaskLink said={children} />
     return <span className={className}>{children}</span>
   },
-  table: ({ children }) => (
-    <div className="prose-table">
-      <table>{children}</table>
-    </div>
-  ),
+  table: ({ children }) => <TableBox>{children}</TableBox>,
 }
 
 const PLUGINS = [remarkGfm, tagsAsText, pathsAsMentions, issuesAsLinks, tasksAsLinks]

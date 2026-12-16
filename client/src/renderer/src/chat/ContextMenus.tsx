@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { JSX } from 'react'
 
 import { Menu } from '../ui/Menu'
 import type { Choice } from '../ui/Menu'
 import { ON_PHONE } from '../on-phone'
+import { CopyButton } from './Code'
 
 /** Where a right click opened a menu: the pointer, or the element itself when the keyboard opened it. */
 export const menuAt = (event: React.MouseEvent): DOMRect =>
@@ -122,4 +123,83 @@ export function usePictureMenu(whole: () => Promise<string>): { readonly onConte
     },
     menu: at === undefined ? null : <PictureMenu at={at} whole={whole} onClose={() => setAt(undefined)} />,
   }
+}
+
+/** A table's cells as text, a row each, the header row first. */
+export const tableRows = (table: HTMLTableElement): string[][] =>
+  Array.from(table.rows, (row) => Array.from(row.cells, (cell) => (cell.textContent ?? '').replace(/\s+/g, ' ').trim()))
+
+/** Tab-separated, which every spreadsheet splits into cells on paste. */
+export const asTsv = (rows: readonly (readonly string[])[]): string => rows.map((row) => row.join('\t')).join('\n')
+
+export const asCsv = (rows: readonly (readonly string[])[]): string =>
+  rows.map((row) => row.map((cell) => (/[",\n]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell)).join(',')).join('\n')
+
+export function asMarkdown(rows: readonly (readonly string[])[]): string {
+  const line = (row: readonly string[]): string => `| ${row.map((cell) => cell.replace(/\|/g, '\\|')).join(' | ')} |`
+  const [head = [], ...body] = rows
+  return [line(head), line(head.map(() => '---')), ...body.map(line)].join('\n')
+}
+
+/** The table as HTML styled inline: Google Docs and mail read no stylesheet, and draw a bare table borderless and squeezed. */
+export function pastedTable(table: HTMLTableElement): string {
+  const copy = table.cloneNode(true) as HTMLTableElement
+  copy.setAttribute('style', 'border-collapse: collapse; width: 100%')
+  for (const cell of copy.querySelectorAll('th, td')) {
+    cell.removeAttribute('class')
+    cell.setAttribute('style', `border: 1px solid #c8c8c8; padding: 4px 8px; text-align: left; vertical-align: top${cell.tagName === 'TH' ? '; font-weight: bold; background: #f3f3f3' : ''}`)
+  }
+  return copy.outerHTML
+}
+
+/** Formatted for docs and mail, tab-separated for spreadsheets: each app takes the one it reads. */
+function copyTable(table: HTMLTableElement): Promise<void> {
+  return navigator.clipboard.write([
+    new ClipboardItem({
+      'text/html': new Blob([pastedTable(table)], { type: 'text/html' }),
+      'text/plain': new Blob([asTsv(tableRows(table))], { type: 'text/plain' }),
+    }),
+  ])
+}
+
+const TABLE_CHOICES: readonly Choice[] = [
+  { value: 'table', label: 'Copy Table' },
+  { value: 'markdown', label: 'Copy as Markdown', divided: true },
+  { value: 'csv', label: 'Copy as CSV' },
+]
+
+/** A table in an answer, with a button that copies it and a right click for the other formats. */
+export function TableBox({ children }: { readonly children: React.ReactNode }): JSX.Element {
+  const table = useRef<HTMLTableElement>(null)
+  const [at, setAt] = useState<DOMRect>()
+  return (
+    <div
+      className="prose-table-box"
+      onContextMenu={(event) => {
+        // A right click on a link in a cell keeps the link's own menu.
+        if (event.defaultPrevented) return
+        event.preventDefault()
+        setAt(menuAt(event))
+      }}
+    >
+      <div className="prose-table">
+        <table ref={table}>{children}</table>
+      </div>
+      <CopyButton className="copy-table" title="Copy Table" copy={() => (table.current === null ? undefined : copyTable(table.current))} />
+      {at === undefined ? null : (
+        <Menu
+          anchor={at}
+          choices={TABLE_CHOICES}
+          onClose={() => setAt(undefined)}
+          onPick={(value) => {
+            setAt(undefined)
+            const shown = table.current
+            if (shown === null) return
+            if (value === 'table') void copyTable(shown)
+            else void navigator.clipboard.writeText(value === 'csv' ? asCsv(tableRows(shown)) : asMarkdown(tableRows(shown)))
+          }}
+        />
+      )}
+    </div>
+  )
 }
