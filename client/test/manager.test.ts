@@ -2933,6 +2933,30 @@ describe('Manager threads', () => {
     expect(updates()).toHaveLength(1)
   })
 
+  it('resumes only on a quoted user correction in the tracking thread, never on the pause event', async () => {
+    const f = await fixture()
+    await f.manager.configure({ enabled: true })
+    const thread = f.manager.thread(slack)
+    const session = await f.manager.open(thread)
+    const worker = await f.sessions.startManaged({ root: f.root, mode: 'manual', text: 'Watch CI' }, 'manager', 'watch', thread, () => true, { managerThread: thread })
+    f.hear(worker, { items: [], gone: [], signals: [{ kind: 'goal', goal: { condition: 'Green CI', checks: 5, reason: 'Fix lint' }, status: 'active' }] })
+    const resume = ['sessions', 'resume', '--id', worker, '--request', 'Fix lint', '--text', 'Fix lint and recheck CI']
+    await vi.waitFor(() => expect(f.sent.at(-1)?.text).toContain('[Worker update'))
+    f.finish(session, f.command('automatic', resume))
+    await vi.waitFor(() => expect(f.sent.at(-1)?.text).toContain('Resume requires a current user request'))
+    expect(f.notes.all()[worker]?.goalSafeguard?.pause).toBeDefined()
+    f.finish(session, 'Paused.')
+    await settle()
+    await f.manager.send('Fix lint and continue', 'channel', 'slack:resume', [], () => true, [], [], thread)
+    await vi.waitFor(() => expect(f.sent.at(-1)?.text).toContain('Fix lint and continue'))
+    f.finish(session, f.command('inspect', ['sessions', 'show', '--id', worker]))
+    await vi.waitFor(() => expect(f.sent.at(-1)?.text).toContain('[GeckIt CLI result]'))
+    f.finish(session, f.command('correction', resume))
+    await vi.waitFor(() => expect(f.sent.some((one) => one.id === worker && one.message === 'Fix lint and recheck CI')).toBe(true))
+    expect(f.notes.all()[worker]?.goalSafeguard?.pause).toBeUndefined()
+    expect(f.notes.all()[worker]?.delivery?.status).toBe('accepted')
+  })
+
   it('keeps one conversation per place, answers each in its own thread, and lets one fail alone', async () => {
     const f = await fixture()
     const configured = await f.manager.configure({ enabled: true })

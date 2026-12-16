@@ -1151,7 +1151,9 @@ export class Manager {
         const currentOperation = (one: Operation): boolean => one.executionId === asked.operation
         const keepDecision = (one: PendingDecision): boolean => one.uncertain !== true || one.command.id !== operation.id || !this.#sameCommandScope(one, thread, operation.commandScope ?? null)
         const resultId = `result:${asked.operation}`
-        running = this.#acting.run({ thread, session: asked.session, ...(operation.request === undefined ? {} : { request: operation.request }), attribution: operation.attribution ?? { executor: 'manager', origin: 'unknown', session: asked.session, thread, operation: operation.id } }, () => this.#operations.run(asked.args, asked.operation)).then(async (result) => {
+        const input = this.#record.inbox.findLast((one) => this.#threadOf(one) === thread && one.state === 'sent' && one.source !== 'cli')
+        const userRequest = input !== undefined && input.id === operation.commandScope && (input.source === 'channel' || input.source === 'desktop' || input.source === 'phone') ? input.text : undefined
+        running = this.#acting.run({ thread, session: asked.session, ...(operation.request === undefined ? {} : { request: operation.request }), attribution: operation.attribution ?? { executor: 'manager', origin: 'unknown', session: asked.session, thread, operation: operation.id } }, () => this.#operations.run(asked.args, asked.operation, userRequest)).then(async (result) => {
           if (!this.#stopped && this.#state(thread).sessionId === asked.session) {
             const late = this.#record.operations.find(currentOperation)?.state === 'uncertain'
             this.#save({ operations: this.#record.operations.map((one) => currentOperation(one) ? { ...one, state: 'done', result: result.slice(0, 20_000) } : one), decisions: this.#record.decisions.filter(keepDecision) })

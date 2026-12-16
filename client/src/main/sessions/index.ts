@@ -3876,6 +3876,7 @@ export class Sessions {
       return
     }
     live.driver.stop()
+    if (live.state !== 'working' && live.state !== 'asks') return
     // A tool that does not answer Stop is stopped the other way.
     if (live.stopping !== undefined) return
     live.stopping = setTimeout(() => {
@@ -5258,14 +5259,16 @@ export class Sessions {
   }
 
   /** A message the person sends from the composer is a deliberate Resume and goes in place of "continue". */
-  async resumeGoalSafeguard(id: string, said?: SessionMessage): Promise<void> {
+  async resumeGoalSafeguard(id: string, said?: SessionMessage, manager?: { readonly operation: string; readonly authorized: () => boolean }): Promise<void> {
     const message = said === undefined ? undefined : { ...said, session: id }
     const note = this.#deps.notes.all()[id]
     const stopped = note?.goalSafeguard
     if (stopped?.pause === undefined || checklistStopped(note?.status) || note?.hidden || this.#closingSessions.has(id)) {
+      if (manager !== undefined) throw new Error('This worker has no paused goal to resume.')
       if (message !== undefined) await this.send(message)
       return
     }
+    if (manager !== undefined && stopped.browserSignIn) throw new Error('Browser sign-in requires the person in GeckIt.')
     if (!this.#live.has(id) && !this.#rows.has(id) && note?.cut !== undefined) await this.list([note.cut.root])
     const live = this.#live.get(id) ?? this.#adopt(id)
     if (message !== undefined && live?.stopping !== undefined && live.goalStopDone === undefined) {
@@ -5286,6 +5289,7 @@ export class Sessions {
       if (message !== undefined) throw new Error('The paused goal changed. Nothing was sent.')
       return
     }
+    if (manager !== undefined && !manager.authorized()) throw new Error('Worker ownership or authorization changed. Nothing was sent.')
     const { pause: _pause, warning: _warning, browserSignIn: _signIn, ...previous } = stopped
     this.#note(id, { goalSafeguard: { ...previous, elapsed: 0, failures: 0 } })
     delete live.goalSignIn
@@ -5296,7 +5300,10 @@ export class Sessions {
     if (next !== undefined && next !== live.goal?.condition) {
       try {
         await this.#sendGoal(id, next)
-        if (message !== undefined) await this.send(message)
+        if (message !== undefined && manager !== undefined) {
+          if (!manager.authorized()) throw new Error('Worker ownership or authorization changed.')
+          await this.sendWithReceipt(message, manager.operation)
+        } else if (message !== undefined) await this.send(message)
       } catch (error) {
         if (this.#goalSafeguard(live).pause === undefined) this.#note(id, { goalSafeguard: stopped })
         this.#changed()
@@ -5304,7 +5311,7 @@ export class Sessions {
       }
     } else {
       const resumed = message === undefined ? returned : undefined
-      const delivery = this.#beginDelivery(id, 'send')
+      const delivery = this.#beginDelivery(id, 'send', manager?.operation)
       try {
         await this.send(message ?? resumed?.message ?? {
           session: id, root: live.root, mode: live.mode, text: 'continue', ...(live.chosen === undefined ? {} : { model: live.chosen }), ...(live.reasoning === undefined ? {} : { reasoning: live.reasoning }),

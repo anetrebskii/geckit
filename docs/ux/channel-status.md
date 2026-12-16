@@ -93,7 +93,7 @@ A background job shows by its description; a command job with no description of 
 - **Следить за CI #71** - работает в фоне
   - CI run 42: идёт
 
-When a worker’s goal pauses, Manager gets one update in the tracking thread. Manager checks whether the pause still applies, summarizes the blocker and tells the person how to resume in GeckIt. The status message omits the check output. If work stops with a goal paused and no Manager error or open decision, the heading reads "Goal paused. Resume it in GeckIt." / "Цель на паузе. Возобновите её в GeckIt."
+When a worker’s goal pauses, Manager gets one update in the tracking thread. Manager checks whether the pause still applies, summarizes the blocker and asks the person to reply with corrections or a request to resume. Only the tracking thread can resume a paused worker. Manager quotes the current request and sends the correction or “continue” through the same resume flow as the composer. A status inquiry or worker update never asks for a resume. Browser sign-in still requires the person in GeckIt. The status message omits the check output. If work stops with a goal paused and no Manager error or open decision, the heading reads "Goal paused. Resume it in GeckIt." / "Цель на паузе. Возобновите её в GeckIt."
 
 Otherwise, when nothing is active, the first line becomes "Done." / "Готово." (or the "I can't go on" line, or "Waiting for your answer above."), and the worker blocks keep their last state. It stays until Manager sends something into the conversation or the person writes, and then it is deleted.
 

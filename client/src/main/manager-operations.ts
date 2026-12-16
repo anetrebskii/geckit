@@ -117,6 +117,7 @@ export const MANAGER_CAPABILITIES = {
     'sessions checklist --id <managed-worker-id> --items <JSON array> (replaces the task\'s own checklist copy; an item whose title is unchanged keeps whether it passed; items with check person are approved only by the person, never by Manager)',
     'sessions start --project <project> --text <self-contained-assignment> (--goal <completion-condition>|--checklist <saved-checklist-id-or-name>|--items <JSON array of results>; one of them, or the folder default checklist applies) [--title <title>] [--provider <enabled-provider-id>] [--employee <active-employee-id>] [--model <available-model-id>]',
     'sessions send --id <managed-worker-id> --text <follow-up> (ordinary queue semantics; host receipt, not model consumption)',
+    'sessions resume --id <paused-worker-id> --request <exact quote of the current user request to resume or correct this task> --text <correction or continue> (tracking thread only)',
     'sessions retry --id <managed-worker-id> (same deliberate Try again as GeckIt; rechecks VPN)',
     'sessions steer --id <managed-worker-id> --text <correction> (active native runtime only; never queues or restarts)',
     'sessions stop --id <managed-worker-id>',
@@ -152,7 +153,7 @@ export const MANAGER_CAPABILITIES = {
   ],
 } as const
 
-const THREAD_WORKER_COMMANDS = ['list', 'show', 'start', 'assign', 'tag', 'after', 'send', 'retry', 'steer', 'stop', 'mark', 'answer']
+const THREAD_WORKER_COMMANDS = ['list', 'show', 'start', 'assign', 'tag', 'after', 'send', 'resume', 'retry', 'steer', 'stop', 'mark', 'answer']
 
 interface CommandShape {
   readonly domain: string
@@ -178,6 +179,7 @@ const SHAPES: readonly CommandShape[] = [
   { domain: 'sessions', command: 'tag', flags: ['--id', '--add', '--remove'] },
   { domain: 'sessions', command: 'after', flags: ['--id', '--on'] },
   { domain: 'sessions', command: 'send', flags: ['--id', '--text'] },
+  { domain: 'sessions', command: 'resume', flags: ['--id', '--request', '--text'] },
   { domain: 'sessions', command: 'retry', flags: ['--id'] },
   { domain: 'sessions', command: 'steer', flags: ['--id', '--text'] },
   { domain: 'sessions', command: 'stop', flags: ['--id'] },
@@ -336,7 +338,7 @@ export class ManagerOperations {
     this.#deps.notes.set(id, { ...note, managerThread: thread, ...(request === undefined ? {} : { managerRequestSource: request }), ...(Object.keys(labels).length === 0 ? {} : { labels: { ...labels, ...note.labels } }) })
   }
 
-  async run(args: readonly string[], operation: string): Promise<string> {
+  async run(args: readonly string[], operation: string, userRequest?: string): Promise<string> {
     const parsed = computerArg(args)
     const selected = typeof parsed === 'string' ? parsed : { ...parsed, args: parsed.args.includes('--help') || parsed.args[0] === 'help' ? ['capabilities'] : parsed.args }
     if (typeof selected === 'string') throw new Error(selected)
@@ -677,11 +679,27 @@ export class ManagerOperations {
         if (!settings.chatProviders.includes(providerOf(id))) throw new Error('This worker provider is disabled. No replacement was selected.')
         return JSON.stringify(command === 'retry' ? await this.#deps.sessions.retryWithReceipt(id, operation) : await this.#deps.sessions.steer(id, required(flags, '--text'), operation))
       }
-      if (command === 'send' && team) this.#own(id)
-      if (command === 'send') {
+      if (command === 'send' || command === 'resume') {
         const provider = providerOf(id)
         if (!settings.chatProviders.includes(provider)) throw new Error(`Worker provider ${provider} is disabled. No replacement was selected.`)
-        return JSON.stringify(await this.#deps.sessions.sendWithReceipt({ session: id, root: worker.root, provider, mode: worker.mode, timeSource: { source: 'cli', via: 'geckit', id: operation }, text: required(flags, '--text'), ...(worker.chosen === undefined ? {} : { model: worker.chosen }) }, operation))
+        const message: SessionMessage = { session: id, root: worker.root, provider, mode: worker.mode, timeSource: { source: 'cli', via: 'geckit', id: operation }, text: required(flags, '--text'), ...(worker.chosen === undefined ? {} : { model: worker.chosen }) }
+        if (command === 'send') {
+          if (team) this.#own(id)
+          return JSON.stringify(await this.#deps.sessions.sendWithReceipt(message, operation))
+        }
+        if (!userRequest?.includes(required(flags, '--request'))) throw new Error('Resume requires a current user request or correction in this thread.')
+        const authorized = () => {
+          const note = this.#deps.notes.all()[id]
+          return this.#deps.authorized?.() !== false && managerSession === this.#deps.managerSession() && this.#deps.managed(id) &&
+            !note?.managerUntracked && (note?.managerThread ?? MANAGER_MAIN_THREAD) === (this.#deps.managerThread?.() ?? MANAGER_MAIN_THREAD) &&
+            this.#deps.settings().chatProviders.includes(provider)
+        }
+        if (!authorized()) throw new Error('Only the tracking Manager thread can resume this worker.')
+        if (team) this.#own(id)
+        await this.#deps.sessions.resumeGoalSafeguard(id, message, { operation, authorized })
+        const receipt = this.#deps.notes.all()[id]?.delivery
+        if (receipt?.attempt !== operation) throw new Error('Resume delivery is uncertain. Inspect the worker before continuing.')
+        return JSON.stringify(receipt)
       }
       if (command === 'stop') { this.#deps.sessions.stop(id); return JSON.stringify({ id, stopRequested: true }) }
       if (command === 'delete') {
