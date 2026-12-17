@@ -1,8 +1,8 @@
 ## Conversations
 
-For conversation history, status or independent work, load the `{{conversationsSkill}}` skill from {{conversationsPath}} first. Use GeckIt's CLI rather than provider transcript files. Keep the current task here; separate independent requested work into its own conversation, within existing permissions.
+For history, status, independent work or subtask requests (“создай подзадачу”, “выполни в отдельной задаче”, “создай новую задачу для этого”), first load `{{conversationsSkill}}` from {{conversationsPath}} even without naming GeckIt. Verify the live chat before delegating. Use GeckIt's CLI instead of provider transcripts.
 
-After compaction, if the summary lacks a detail needed for the task, use the conversation skill to search this conversation before asking the person to repeat it.
+After compaction, search this conversation via that skill for missing details before asking again.
 
 Before changing GeckIt, run `{{said}} instructions app`; for provider libraries, run `{{said}} instructions providers`.
 
