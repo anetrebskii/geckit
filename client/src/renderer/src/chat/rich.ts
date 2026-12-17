@@ -11,6 +11,8 @@
 export interface Rich {
   readonly html: string
   readonly text: string
+  /** The same structure written back as Markdown, for Export; worked out only when asked. */
+  readonly markdown: () => string
 }
 
 const KEEP = new Set([
@@ -84,10 +86,59 @@ function readText(box: HTMLElement): string {
   return text
 }
 
+/** Bold, italic or struck words, the marks kept off the spaces at either end, as Markdown requires. */
+function marked(mark: string, words: string): string {
+  const [, before = '', inner = '', after = ''] = /^(\s*)([\s\S]*?)(\s*)$/.exec(words) ?? []
+  return inner === '' ? words : `${before}${mark}${inner}${mark}${after}`
+}
+
+const block = (text: string): string => `\n\n${text}\n\n`
+const settled = (text: string): string => text.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+
+function listOf(list: Element): string {
+  const from = Number(list.getAttribute('start') ?? 1)
+  return [...list.children].filter((item) => item.tagName === 'LI').map((item, at) => {
+    const marker = list.tagName === 'OL' ? `${String(from + at)}.` : '-'
+    // A nested list follows its item's words directly, so the list stays tight.
+    const lines = settled(markdownOf(item)).replace(/\n\n(?=(?:-|\d+\.) )/g, '\n').split('\n')
+    return `${marker} ${lines.map((line, n) => (n === 0 || line === '' ? line : `${' '.repeat(marker.length + 1)}${line}`)).join('\n')}`
+  }).join('\n')
+}
+
+function tableOf(table: Element): string {
+  const rows = [...table.querySelectorAll('tr')].map((row) => [...row.children].map((cell) => settled(markdownOf(cell)).replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|')))
+  const width = Math.max(0, ...rows.map((row) => row.length))
+  const line = (cells: readonly string[]): string => `| ${Array.from({ length: width }, (_, at) => cells[at] ?? '').join(' | ')} |`
+  const [head, ...rest] = rows
+  return head === undefined ? '' : [line(head), line(Array<string>(width).fill('---')), ...rest.map(line)].join('\n')
+}
+
+/** Markdown of the tidied structure: only the elements KEEP lets through reach here. */
+function markdownOf(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) return (node.textContent ?? '').replace(/\s+/g, ' ')
+  if (!(node instanceof Element)) return [...node.childNodes].map(markdownOf).join('')
+  const inner = (): string => [...node.childNodes].map(markdownOf).join('')
+  const tag = node.tagName
+  if (tag === 'BR') return '\n'
+  if (tag === 'STRONG' || tag === 'B') return marked('**', inner())
+  if (tag === 'EM' || tag === 'I') return marked('*', inner())
+  if (tag === 'DEL' || tag === 'S') return marked('~~', inner())
+  if (tag === 'CODE') return `\`${node.textContent ?? ''}\``
+  if (tag === 'PRE') return block(`\`\`\`\n${(node.textContent ?? '').replace(/\n$/, '')}\n\`\`\``)
+  if (tag === 'A') return node.hasAttribute('href') ? `[${inner()}](${node.getAttribute('href') ?? ''})` : inner()
+  if (/^H[1-6]$/.test(tag)) return block(`${'#'.repeat(Number(tag[1]))} ${settled(inner())}`)
+  if (tag === 'HR') return block('---')
+  if (tag === 'BLOCKQUOTE') return block(settled(inner()).split('\n').map((line) => (line === '' ? '>' : `> ${line}`)).join('\n'))
+  if (tag === 'UL' || tag === 'OL') return block(listOf(node))
+  if (tag === 'TABLE') return block(tableOf(node))
+  if (tag === 'P' || tag === 'DIV') return block(inner())
+  return inner()
+}
+
 function rich(box: HTMLElement): Rich {
   tidy(box)
   const text = readText(box)
-  return { html: box.innerHTML, text }
+  return { html: box.innerHTML, text, markdown: () => settled(markdownOf(box)) }
 }
 
 /**

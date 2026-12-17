@@ -64,6 +64,7 @@ const PATHS: Record<string, string> = {
   sidebar: 'M2.5 3.5h11v9h-11zM9.5 3.5v9',
   spinner: 'M8 2.5a5.5 5.5 0 1 0 5.5 5.5',
   refresh: 'M13.4 8a5.4 5.4 0 1 1-5.4-5.4c1.51 0 2.96.6 4.04 1.64L13.4 5.6M13.4 2.6v3h-3',
+  download: 'M8 2.5v7.5M4.5 6.5 8 10l3.5-3.5M3 13.5h10',
   quote: 'M3 11.5c1.7-.5 2.6-1.8 2.6-3.7V4.5H3v3.3h2.6M9.4 11.5c1.7-.5 2.6-1.8 2.6-3.7V4.5H9.4v3.3H12',
   branch: 'M4.4 2.6v7.2M11.6 6.2a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6ZM4.4 13.4a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6ZM11.6 6.2a5.4 5.4 0 0 1-5.4 5.4',
   // A child task: an arrow going under, and a plus for making one; branch stays git's.

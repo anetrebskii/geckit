@@ -25,7 +25,7 @@ Reading a long answer, Alex spots one line that is its own piece of work: "Jay i
 
 | Surface | What appears | When seen |
 |---|---|---|
-| Transcript, new: selection bar | A pill over the end of the selection with three icon buttons: New task (branch icon, accent), Copy and Quote (quotation mark) | A selection of at least 2 visible characters inside the transcript, mouse or keyboard released |
+| Transcript, new: selection bar | A pill over the end of the selection with four icon buttons: New task (branch icon, accent), Copy, Quote (quotation mark) and Export (download arrow) | A selection of at least 2 visible characters inside the transcript, mouse or keyboard released |
 | New task form, existing | Sub-line "Follows up <source title>"; prompt = an empty first line with the cursor, a blank line, then the selection as a Markdown quote (`> `); Name placeholder = the first line written, or the quote's first line while nothing is | Opened from the bar |
 | Composer, existing | Quote puts the selection as `> ` lines at the cursor, then a blank line, and focuses it | Quote pressed |
 
@@ -41,6 +41,7 @@ The bar is the only new surface. It shows at half opacity and turns solid while 
 | Form open | New task pressed | The follow-up form, the cursor on the first line, the quote below it | Write, Start or Cancel |
 | Copied | Copy pressed | The check on Copy for 1.2 s, the bar and the selection kept; the clipboard holds the selection formatted (bold, lists, headings, links, code, tables) and as plain text, as Cmd+C gives | Paste in Slack, Docs, mail, or go on to New task |
 | Quoted | Quote pressed | The quote in the composer, focused, the selection cleared | Write and send |
+| Exporting | Export pressed | The system Save dialog, offering `<conversation title>.md`; the file holds the selection as Markdown (bold, italics, lists, headings, links, code blocks, quotes, tables); the bar and the selection kept | Save or Cancel |
 
 The rest (Starting, Queued, Start failed) is the follow-up form's own, `follow-up-task.md` section 3.
 
@@ -86,6 +87,7 @@ stateDiagram-v2
 | Primary button | Child-task icon (an arrow going under with a plus), name "Create child task from the selection", tooltip "Create child task from the selection (Cmd+N)"; Cmd+N (Ctrl+N) is New task's own shortcut, and while the bar shows it takes the selection |
 | Copy button | Copy icon, name "Copy with formatting", tooltip "Copy with formatting (Cmd+C)"; a check and "Copied" for 1.2 s after it copied; the bar stays |
 | Quote button | Quotation-mark icon, name and tooltip "Quote in your reply" |
+| Export button | Download-arrow icon, name and tooltip "Export as Markdown" |
 | Form sub-line | "Follows up <source title>" (unchanged) |
 | Prompt | The cursor on an empty first line, a blank line, then `> <selection, each line prefixed>`; what Alex writes comes first and names the task; then the follow-up link block on Start, as `follow-up-task.md` section 7 |
 
@@ -115,7 +117,7 @@ stateDiagram-v2
 | Floating bar on selection | yes |
 | Only an item in the context menu | no |
 
-**Why:** the bar is seen the first time text is selected, so the feature teaches itself; a context-menu item stays unknown. Cost: something appears on every selection, which is why it holds three buttons at most and Esc dismisses it. Copy is there although Cmd+C does the same: few would guess Cmd+C keeps the formatting for Slack, and the bar is where it is found.
+**Why:** the bar is seen the first time text is selected, so the feature teaches itself; a context-menu item stays unknown. Cost: something appears on every selection, which is why it holds four buttons at most (Export was added on request, 2026-12-16) and Esc dismisses it. Copy is there although Cmd+C does the same: few would guess Cmd+C keeps the formatting for Slack, and the bar is where it is found.
 
 ### Where the bar sits and what it says (Alex, 2026-12-04)
 

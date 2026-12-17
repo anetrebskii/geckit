@@ -2,6 +2,10 @@
 
 This is the supporting audit. The concise, user-approved feature list is [docs/features.md](features.md).
 
+## Export selected text as Markdown - 2026-12-16 (working tree, not released)
+
+Alex approved the feature list entry in Claude session https://claude.ai/code/session_012rPUxWqBogse2yJT4ePoDx. Export button in the selection bar: `client/src/renderer/src/chat/SelectionBar.tsx` (`exportMarkdown`, file named after the conversation title passed from `Chat.tsx`); the Markdown comes from the tidied selection in `client/src/renderer/src/chat/rich.ts` (`markdownOf`, worked out only on Export); `download` icon in `ui/Icon.tsx`; design `docs/ux/selection-task.md`. Verified: typecheck, lint, and an exported file of a heading, link, nested list, quote, code block and table in the queue preview in Camoufox. Unverified: the Save dialog in the running Electron app; a code block's language is not kept.
+
 ## Delete a conversation - 2026-12-05 (main, not released)
 
 Alex approved the feature list entry in Claude session https://claude.ai/code/session_012rPUxWFSnY8SjwDQPwMjK1. Board card menu and multi-select Delete: `client/src/renderer/src/chat/Board.tsx` with `DeleteChats`; phone row menu: `PhoneBoard.tsx`; conversation More menu: `Chat.tsx`, commit `d373247d` (confirmation drawn at the window root, Escape closes only it). All go through `useChat.remove` and `window.geckit.chat.remove`. Verified: typecheck and lint. Unverified: the final More menu dialog and Escape behavior in the running app.

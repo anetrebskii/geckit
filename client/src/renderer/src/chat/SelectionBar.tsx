@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../ui/Icon'
 import { MOD } from '../ui/Shortcuts'
 import { quoteOf } from './quote'
-import { richSelection } from './rich'
+import { type Rich, richSelection } from './rich'
 
 interface Shown {
   readonly quote: string
@@ -23,10 +23,13 @@ function transcriptOf(range: Range): HTMLElement | null {
 
 /**
  * A bar over text selected in the conversation: New task follows this chat up
- * with the words quoted, Quote puts them in the reply. Desktop only; the
+ * with the words quoted, Quote puts them in the reply, Export saves them as
+ * a Markdown file. Desktop only; the
  * design is docs/ux/selection-task.md.
  */
-export function SelectionBar({ onTask, onQuote }: {
+export function SelectionBar({ name, onTask, onQuote }: {
+  /** What an exported file is called: the conversation's title. */
+  readonly name: string
   readonly onTask: (quote: string) => void
   readonly onQuote: (quote: string) => void
 }): React.JSX.Element | null {
@@ -96,12 +99,16 @@ export function SelectionBar({ onTask, onQuote }: {
     }
   }, [])
 
-  // The same copy as Cmd+C, formatted and plain. The copy event goes to the bar, not the transcript, so its handler is not reached.
-  const copy = (): void => {
+  const selected = (): Rich | undefined => {
     const selection = document.getSelection()
     const range = shown?.on !== true || selection === null || selection.rangeCount === 0 ? undefined : selection.getRangeAt(0)
     const box = range === undefined ? null : transcriptOf(range)
-    const rich = box === null ? undefined : richSelection(selection, box)
+    return box === null ? undefined : richSelection(selection, box)
+  }
+
+  // The same copy as Cmd+C, formatted and plain. The copy event goes to the bar, not the transcript, so its handler is not reached.
+  const copy = (): void => {
+    const rich = selected()
     if (rich === undefined) return
     const put = (event: ClipboardEvent): void => {
       event.preventDefault()
@@ -114,6 +121,17 @@ export function SelectionBar({ onTask, onQuote }: {
     if (!done) return
     setCopied(true)
     window.setTimeout(() => setCopied(false), 1200)
+  }
+
+  // A .md file through the window's own Save dialog, named after the conversation.
+  const exportMarkdown = (): void => {
+    const rich = selected()
+    if (rich === undefined) return
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(new Blob([`${rich.markdown()}\n`], { type: 'text/markdown' }))
+    link.download = `${name.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Selection'}.md`
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
   }
 
   const take = (act: (quote: string) => void): void => {
@@ -160,6 +178,9 @@ export function SelectionBar({ onTask, onQuote }: {
       </button>
       <button type="button" className="selection-bar-icon" tabIndex={shown?.on === true ? 0 : -1} title="Quote in your reply" aria-label="Quote in your reply" onClick={() => take(onQuote)}>
         <Icon name="quote" size={14} />
+      </button>
+      <button type="button" className="selection-bar-icon" tabIndex={shown?.on === true ? 0 : -1} title="Export as Markdown" aria-label="Export as Markdown" onClick={exportMarkdown}>
+        <Icon name="download" size={14} />
       </button>
     </div>
   )

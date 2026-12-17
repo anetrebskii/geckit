@@ -1001,6 +1001,7 @@ export function Chat(): React.JSX.Element {
           )}
           {ON_PHONE || chat.session === undefined || making ? null : (
             <SelectionBar
+              name={chat.session.title}
               onTask={(quote) => followUp(undefined, quote)}
               onQuote={(quote) => {
                 chat.setDraft([chat.draft.trimEnd(), `${quote}\n\n`].filter((part) => part !== '').join('\n\n'))

@@ -91,7 +91,7 @@ function Preview(): React.JSX.Element {
     <div className="talk talk-column" style={{ flex: 1, minHeight: 0, minWidth: 0, width: '100%' }}>
       <header className="talk-head" style={{ flexWrap: 'wrap', minWidth: 0, height: 'auto', minHeight: 'var(--topbar)', paddingBlock: 8 }}><strong style={{ minWidth: 0, flexShrink: 1, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{session.title}</strong>{scenario === 'helpers' ? <span className={cardSays(session)?.tone} style={{ minWidth: 0, flexShrink: 1, whiteSpace: 'normal' }}>{cardSays(session)?.words}</span> : null}<span className="place">geckit / client</span></header>
       <Transcript at={session.id} items={items} working={chat.working} onAnswer={noop} onAgain={noop} onFile={noop} onStopShell={noop} onTypeShell={noop} onBackground={noop} onContinue={noop} onRetry={noop} tasks={undefined} onTasks={noop} />
-      <SelectionBar onTask={(quote) => { document.body.dataset.took = `task:${quote}` }} onQuote={(quote) => { document.body.dataset.took = `quote:${quote}` }} />
+      <SelectionBar name="Preview" onTask={(quote) => { document.body.dataset.took = `task:${quote}` }} onQuote={(quote) => { document.body.dataset.took = `quote:${quote}` }} />
       <Composer chat={chat} />
     </div>
   </main>
