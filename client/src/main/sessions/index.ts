@@ -2256,7 +2256,7 @@ export class Sessions {
         }).filter((one) => this.#deps.notes.all()[one.to]?.deleted !== true && !(LINK_KINDS[one.kind].waits && checklistStopped(this.#deps.notes.all()[one.to]?.status)))
         const waiting = linked.filter((one) => LINK_KINDS[one.kind].waits)
         const checklist = task.checklist ?? (task.goal?.trim() ? goalChecklist(task.goal) : undefined)
-        const id = await this.send({ root, mode: pending.mode, text, provider: task.provider ?? providerOf(live.id), ...(checklist === undefined ? {} : { checklist }), ...(waiting.length === 0 ? {} : { linked: waiting }) })
+        const id = await this.send({ root, mode: pending.mode, text, provider: task.provider ?? providerOf(live.id), ...(task.model === undefined ? {} : { model: task.model }), ...(task.reasoning === undefined ? {} : { reasoning: task.reasoning }), ...(checklist === undefined ? {} : { checklist }), ...(waiting.length === 0 ? {} : { linked: waiting }) })
         this.rename(id, task.title)
         // Kinds that hold nothing are set once it is there; those that wait went with its message, so it waits from the start.
         for (const kind of new Set(linked.filter((one) => !LINK_KINDS[one.kind].waits).map((one) => one.kind))) this.#setLinks(id, kind, linked.filter((one) => one.kind === kind).map((one) => one.to))

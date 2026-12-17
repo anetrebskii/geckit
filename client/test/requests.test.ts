@@ -27,13 +27,16 @@ function build(limit = 0, providers: readonly SessionProvider[] = [], beforeSend
   readonly notices: SessionNotice[]
   readonly answered: [string, string][]
   readonly pauses: number[]
+  readonly opened: Parameters<typeof holdClaude>[0][]
   hear: (ask: string, command: string) => void
 } {
   const sent: string[] = []
   const answered: [string, string][] = []
   const pauses: number[] = []
+  const opened: Parameters<typeof holdClaude>[0][] = []
   let heard: Parameters<typeof holdClaude>[1] | undefined
-  const claude: typeof holdClaude = (_options, hear) => {
+  const claude: typeof holdClaude = (options, hear) => {
+    opened.push(options)
     heard = hear
     const driver: Driver = {
       send: (text) => sent.push(text),
@@ -90,7 +93,7 @@ function build(limit = 0, providers: readonly SessionProvider[] = [], beforeSend
   })
   const hear = (ask: string, command: string): void =>
     heard?.({ items: [], gone: [], signals: [{ kind: 'asks', ask, wanted: { kind: 'command', command } }] })
-  return { sessions, sent, rows, fanned, notices, answered, pauses, hear }
+  return { sessions, sent, rows, fanned, notices, answered, pauses, opened, hear }
 }
 
 const TASKS: Asking[] = [
@@ -220,6 +223,15 @@ describe('a request to start conversations', () => {
     const child = (await answer)?.tasks[0]?.id ?? ''
     expect(child.includes(':')).toBe(false)
     expect(row(built.rows, child)).toMatchObject({ title: 'Honour Retry-After', root: OTHER, parent: asker })
+  })
+
+  it('starts a child on the model and reasoning it was asked for', async () => {
+    const built = build()
+    const asker = await built.sessions.send({ provider: 'claude', root: ROOT, mode: 'manual', text: 'look around' })
+    const answer = built.sessions.request(asker, [{ ...TASKS[1]!, model: 'opus', reasoning: 'high' }], 'auto', new AbortController().signal)
+    await built.sessions.startAll(request(built.fanned)?.id ?? '', 'mac')
+    await answer
+    expect(built.opened.at(-1)).toMatchObject({ model: 'opus', reasoning: 'high' })
   })
 
   it('rejects unavailable providers instead of falling back to Claude', async () => {

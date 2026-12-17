@@ -90,6 +90,8 @@ describe('checklists from the command line', () => {
     expect(tasksFrom(['--project', 'app', '--checklist', 'Release', 'Ship it'], () => '')).toEqual([{ project: 'app', text: 'Ship it', checklist: 'Release' }])
     expect(tasksFrom(['--project', 'app', '--items', '["a", "b"]', 'Do it'], () => '')).toEqual([{ project: 'app', text: 'Do it', items: ['a', 'b'] }])
     expect(tasksFrom(['--project', 'app', '--items', 'nope', 'Do it'], () => '')).toBe('--items is not a JSON array of items.')
+    expect(tasksFrom(['--project', 'app', '--provider', 'codex', '--model', 'gpt-6.2-sol', '--reasoning', 'High', 'Do it'], () => '')).toEqual([{ project: 'app', text: 'Do it', provider: 'codex', model: 'gpt-6.2-sol', reasoning: 'high' }])
+    expect(tasksFrom(['--project', 'app', '--reasoning', 'huge', 'Do it'], () => '')).toMatch(/reasoning is one of/)
     expect(tasksFrom(['--project', 'app', '--goal', 'g', '--checklist', 'Release', 'Do it'], () => '')).toMatch(/one of goal, checklist or items/)
   })
 })

@@ -191,6 +191,9 @@ export type SessionItem =
 
 export interface RequestTask {
   readonly provider?: SessionProvider
+  /** The model the task starts on, as `providers models` names it; absent is the assistant's own default. */
+  readonly model?: string
+  readonly reasoning?: ReasoningEffort
   /** The project as `geckit sessions` names it. */
   readonly project: string
   readonly title: string

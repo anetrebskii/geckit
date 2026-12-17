@@ -35,7 +35,7 @@ Do not do that work here, and do not only mention it at the end of an answer: a 
 
 {{send}}
 
-{{exactForm}}For one conversation, `{{said}} start --project <name> [--title <title>] [--goal <condition>|--checklist <name>|--items <JSON array>] {{startLinkFlags}} <text>` does the same, provided the text has no quotes, `$`, `;` or `&` in it.
+{{exactForm}}For one conversation, `{{said}} start --project <name> [--title <title>] [--goal <condition>|--checklist <name>|--items <JSON array>] [--provider <id>] [--model <value>] [--reasoning <level>] {{startLinkFlags}} <text>` does the same, provided the text has no quotes, `$`, `;` or `&` in it.
 
 - `project` is the folder's name as `sessions` prints it. At most 20 at once.
 - `title` is what the person reads on the card to decide, so say the work in a few words.
@@ -43,6 +43,7 @@ Do not do that work here, and do not only mention it at the end of an answer: a 
 - `goal` is optional. It creates a one-item checklist for a result that can be checked, such as tests passing. When its item passes, GeckIt moves the task to Done unless a manual status is set.
 - `checklist` names a saved checklist instead: results to reach in order, the folder's own first, then shared ones. `{{said}} checklists list --project <name>` shows what there is. Use one that fits the job rather than writing the same steps again.
 - `items` gives this conversation its own checklist when none fits and the job has more than one result to reach: `["Failing test reproduces the bug", {"title": "npm test passes", "command": "npm test"}]`. Each item is a result, not a step.
+- `provider`, `model` and `reasoning` are optional; without them it runs on this conversation's assistant with its defaults. Give them only when the person asked for an assistant, model or level. `{{said}} providers list` prints the enabled assistants and `{{said}} providers models --provider <id>` each model's `value` with its `reasoning` levels and `defaultReasoning`; send a model's `value` and one of its levels. GeckIt applies them itself. Leave them out of `text`: the new conversation cannot see its own model or level, so never ask it to check or confirm them, or to stop when it cannot.
 - Give one of `goal`, `checklist` or `items`. With none, the folder's default checklist applies, if it has one.
 - Links are optional, a field per kind, each a list such as `["T-140", 1]`: `T-140` is a task on the board by its number, `1` an earlier conversation in the same request, counted from 1. For one conversation, each kind is a flag of its name with board tasks, such as `--after T-140,T-141`. The kinds: {{startLinks}} Use `after` when work has an order, so each step starts once the one before is Done. If the person refuses an earlier conversation, a later one is not linked to it and starts without it.
 

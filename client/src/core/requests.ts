@@ -9,6 +9,7 @@ import { projectSaid } from '../main/orders'
 import { getSettings } from '../main/store'
 import type { TaskChecklist } from '../shared/checklists'
 import { taskPlan } from '../shared/checklists'
+import { isClaudeEffort } from '../shared/providers'
 
 /** From this many tasks in one request, a conversation's request waits for the person; fewer start at once. */
 const ASK_FROM = 5
@@ -48,9 +49,10 @@ export async function requestTasks(held: Sessions, ask: StartAsked, gone: AbortS
     const enabled = assistantsIn(getSettings())
     const provider = task.provider ?? (from === undefined ? enabled[0] ?? 'claude' : providerOf(from))
     if (!enabled.includes(provider)) return { ok: false, error: `Task ${String(index + 1)}: provider ${provider} is not enabled.` }
+    if (task.reasoning !== undefined && (provider === 'claude' || provider === 'plugin:claude-tmux') && !isClaudeEffort(task.reasoning)) return { ok: false, error: `Task ${String(index + 1)}: Claude Code takes reasoning low, medium, high, xhigh or max.` }
     const linked = requestLinks(held, listed, task, index)
     if (typeof linked === 'string') return { ok: false, error: `Task ${String(index + 1)}: ${linked}` }
-    asking.push({ provider, project: task.project, root, title: firstLine(title, 100), text, ...(checklist === undefined ? {} : { checklist }), ...(linked.length === 0 ? {} : { linked }) })
+    asking.push({ provider, ...(task.model === undefined ? {} : { model: task.model }), ...(task.reasoning === undefined ? {} : { reasoning: task.reasoning }), project: task.project, root, title: firstLine(title, 100), text, ...(checklist === undefined ? {} : { checklist }), ...(linked.length === 0 ? {} : { linked }) })
   }
   const mode = getSettings().chatMode
   const answered = from === undefined ? await held.requestFromApp(app, asking, mode, gone) : await held.request(from, asking, mode, gone, asking.length < ASK_FROM)

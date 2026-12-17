@@ -5,7 +5,7 @@ import { connectService } from './service-start'
 import { RpcDisconnectedError } from '../core/rpc'
 
 export async function product(args: readonly string[], directory: string, host?: string): Promise<{ readonly ok: boolean; readonly said: string }> {
-  if ((requestingSession() !== undefined || process.env['GECKIT_MANAGER_SESSION'] || process.env['CLAUDECODE']) && !(args[0] === 'sessions' && ['list', 'show'].includes(args[1] ?? ''))) return { ok: false, said: 'Operator access denied. Use authenticated Manager commands for product changes; native permissions remain user-controlled.' }
+  if ((requestingSession() !== undefined || process.env['GECKIT_MANAGER_SESSION'] || process.env['CLAUDECODE']) && !(args[0] === 'sessions' && ['list', 'show'].includes(args[1] ?? '')) && !(args[0] === 'providers' && ['list', 'models'].includes(args[1] ?? ''))) return { ok: false, said: 'Operator access denied. Use authenticated Manager commands for product changes; native permissions remain user-controlled.' }
   let client: Awaited<ReturnType<typeof connectService>> | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   let dispatched = false

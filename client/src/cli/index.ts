@@ -202,10 +202,13 @@ const HELP = `geckit service - control a running headless service (run service h
       When it was created and moved between columns, then what the person and assistant said, without what the tools printed.
       The id is the one sessions prints; the first few characters are enough. --last keeps only the last n things said.
 
-  geckit start --project <name> [--title <title>] [--goal <condition>|--checklist <id-or-name>|--items <JSON array>] [--provider <provider>] ${LINK_USAGE} <text>
+  geckit start --project <name> [--title <title>] [--goal <condition>|--checklist <id-or-name>|--items <JSON array>] [--provider <provider>] [--model <id>] [--reasoning <level>] ${LINK_USAGE} <text>
   geckit start --conversations <file> [--json]
       Asks GeckIt to start conversations, one or a batch of up to 20, and waits for the answer.
-      The file, or - for stdin, is an array of { "project", "title", "text", "goal", "provider"${START_LINK_KINDS.map((kind) => `, "${kind}"`).join('')} }.
+      The file, or - for stdin, is an array of { "project", "title", "text", "goal", "provider", "model", "reasoning"${START_LINK_KINDS.map((kind) => `, "${kind}"`).join('')} }.
+      Without provider, model or reasoning a conversation gets this conversation's assistant and its defaults.
+      geckit providers list and geckit providers models --provider <id> print what is enabled, each model's value and its reasoning levels.
+      GeckIt applies model and reasoning; do not ask the new conversation to check them, it cannot see them.
       Links, each a list of "T-140" for a task on the board or 1 for an earlier conversation in the same request: ${START_LINKS_SAID}
       GeckIt shows the request in this conversation; nothing starts until the person answers there.
       Another program asks with --app <its name>: the request is a card of its own on the board, in the first project, gone once answered.

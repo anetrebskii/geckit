@@ -1,10 +1,10 @@
 /** What `geckit start` sends and prints, apart from the socket, so it can be tested. */
 
-import type { RequestTask, SessionProvider } from '../shared/api'
+import type { ReasoningEffort, RequestTask, SessionProvider } from '../shared/api'
 import { LINK_KINDS, LINK_USAGE, START_LINK_KINDS, linkFlag } from '../shared/task-links'
 import type { RefusedLink, StartLinksAnswered, StartLinksSaid } from '../shared/task-links'
 
-export type Task = Pick<RequestTask, 'project' | 'text' | 'goal' | 'provider'> & Partial<Pick<RequestTask, 'title'>> & {
+export type Task = Pick<RequestTask, 'project' | 'text' | 'goal' | 'provider' | 'model' | 'reasoning'> & Partial<Pick<RequestTask, 'title'>> & {
   /** A saved checklist's id or name, turned into the goal by GeckIt. */
   readonly checklist?: string
   /** Items typed for this task alone. */
@@ -27,6 +27,8 @@ export function appNamed(args: readonly string[]): string | undefined {
   return name.startsWith('--') ? '' : name
 }
 
+const EFFORTS: readonly ReasoningEffort[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']
+
 export const requestedProvider = (value: string): SessionProvider | undefined =>
   value === 'codex' || value === 'claude' || /^plugin:[^:]+$/.test(value) ? value as SessionProvider : undefined
 
@@ -43,7 +45,7 @@ export function tasksFrom(args: readonly string[], read: (file: string) => strin
   const words: string[] = []
   for (let at = 0; at < args.length; at++) {
     const one = args[at] ?? ''
-    if (['--project', '--goal', '--checklist', '--items', '--title', '--conversations', '--tasks', '--provider', '--app', ...START_LINK_KINDS.map(linkFlag)].includes(one)) {
+    if (['--project', '--goal', '--checklist', '--items', '--title', '--conversations', '--tasks', '--provider', '--model', '--reasoning', '--app', ...START_LINK_KINDS.map(linkFlag)].includes(one)) {
       flags.set(one, args[at + 1] ?? '')
       at++
     } else if (one !== '--json') words.push(one)
@@ -70,7 +72,7 @@ export function tasksFrom(args: readonly string[], read: (file: string) => strin
       const said = flags.get(linkFlag(kind))?.split(',').map((one) => one.trim()).filter((one) => one !== '')
       return said === undefined ? [] : [[kind, said]]
     })) as StartLinksSaid
-    tasks = [{ project, text: words.join(' '), title: flags.get('--title'), goal: flags.get('--goal'), checklist: flags.get('--checklist'), items, provider: flags.get('--provider'), ...linksSaid }]
+    tasks = [{ project, text: words.join(' '), title: flags.get('--title'), goal: flags.get('--goal'), checklist: flags.get('--checklist'), items, provider: flags.get('--provider'), model: flags.get('--model'), reasoning: flags.get('--reasoning'), ...linksSaid }]
   }
   const list = tasks as readonly Task[]
   if (list.length === 0) return 'Conversation 1 has no text.'
@@ -85,6 +87,9 @@ export function tasksFrom(args: readonly string[], read: (file: string) => strin
     const choice = said(task.provider)
     const provider = choice === undefined ? undefined : requestedProvider(choice)
     if (choice !== undefined && provider === undefined) return `Conversation ${String(index + 1)}: unsupported provider ${choice}.`
+    const model = said(task.model)
+    const reasoning = said(task.reasoning)?.toLowerCase()
+    if (reasoning !== undefined && !EFFORTS.includes(reasoning as ReasoningEffort)) return `Conversation ${String(index + 1)}: reasoning is one of ${EFFORTS.join(', ')}; leave it out for the model's default.`
     const checklist = said(task.checklist)
     if ([goal, checklist, task.items].filter((one) => one !== undefined).length > 1) return `Conversation ${String(index + 1)}: give one of goal, checklist or items.`
     const links: { -readonly [Kind in keyof StartLinksSaid]: StartLinksSaid[Kind] } = {}
@@ -96,7 +101,7 @@ export function tasksFrom(args: readonly string[], read: (file: string) => strin
       if (earlier !== undefined) return `Conversation ${String(index + 1)}: ${kind} ${String(earlier)} must name an earlier conversation.`
       links[kind] = linked as readonly (string | number)[]
     }
-    out.push({ project: said(task.project) ?? '', text, ...(title === undefined ? {} : { title }), ...(goal === undefined ? {} : { goal }), ...(checklist === undefined ? {} : { checklist }), ...(task.items === undefined ? {} : { items: task.items }), ...(provider === undefined ? {} : { provider }), ...links })
+    out.push({ project: said(task.project) ?? '', text, ...(title === undefined ? {} : { title }), ...(goal === undefined ? {} : { goal }), ...(checklist === undefined ? {} : { checklist }), ...(task.items === undefined ? {} : { items: task.items }), ...(provider === undefined ? {} : { provider }), ...(model === undefined ? {} : { model }), ...(reasoning === undefined ? {} : { reasoning: reasoning as ReasoningEffort }), ...links })
   }
   return out
 }
