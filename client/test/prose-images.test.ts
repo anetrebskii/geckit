@@ -15,6 +15,11 @@ describe('links in answers', () => {
     expect(html).not.toContain('href="geckit://pair')
     expect(html).not.toContain('href="geckit://signin?profile=')
   })
+  it('opens a file:// link as a file instead of emptying it', () => {
+    const html = renderToStaticMarkup(createElement(Prose, { text: '**[Report](file:///Users/a/report%20one.html)**' }))
+    expect(html).not.toContain('<a')
+    expect(html).toContain('<span>Report</span>')
+  })
 })
 
 describe('pictures in answers', () => {

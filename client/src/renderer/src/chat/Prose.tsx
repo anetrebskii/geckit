@@ -289,6 +289,8 @@ export function Prose({ text }: { readonly text: string }): JSX.Element {
     components: COMPONENTS,
     urlTransform: (url, key) => {
       if (key === 'href' && url.startsWith('geckit:') && readSignIn(url) !== undefined) return url
+      // A file:// link is opened as a file below, never navigated, so it is kept rather than emptied.
+      if (key === 'href' && url.startsWith('file://')) return url
       if (key === 'src' && (picturePath(url) !== undefined || pictureData(url))) return url
       return defaultUrlTransform(url)
     },
