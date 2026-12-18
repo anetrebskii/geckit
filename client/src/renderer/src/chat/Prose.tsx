@@ -51,7 +51,7 @@ export const Files = createContext<
   | undefined
 >(undefined)
 
-// Found once, a path stays found; one not there is asked again when it is next drawn, as it may be written by then.
+// Found once, a path stays found; one not there is asked again when it is next drawn or the window comes back to the front, as it may be written (or pulled) by then.
 const there = new Set<string>()
 
 function useThere(root: string | undefined, path: string): boolean {
@@ -60,13 +60,19 @@ function useThere(root: string | undefined, path: string): boolean {
   useEffect(() => {
     if (root === undefined || there.has(key)) return
     let live = true
-    void window.geckit.chat.exists(root, path).then((is) => {
-      if (!is) return
-      there.add(key)
-      if (live) setFound(key)
-    })
+    const ask = (): void => {
+      void window.geckit.chat.exists(root, path).then((is) => {
+        if (!is) return
+        there.add(key)
+        window.removeEventListener('focus', ask)
+        if (live) setFound(key)
+      })
+    }
+    ask()
+    window.addEventListener('focus', ask)
     return () => {
       live = false
+      window.removeEventListener('focus', ask)
     }
   }, [root, path, key])
   return root !== undefined && (found === key || there.has(key))
