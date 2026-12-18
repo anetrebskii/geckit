@@ -1307,7 +1307,10 @@ export class Sessions {
       const family = providerOf(id)
       if (enabled !== undefined && !enabled.includes(family)) continue
       if (family !== 'claude' && family !== 'codex' && !this.#providers.plugins.has(family)) continue
-      this.#rows.set(id, { ...row, id, stands: '' })
+      const restored = { ...row, id, stands: '' }
+      this.#rows.set(id, restored)
+      // Cached cards omit tasks. Keep Manager's last observation until discovery finishes.
+      if (this.#providers.plugins.get(family)?.listBackgroundTasks !== undefined) this.#backgroundPending.set(id, restored)
     }
   }
 

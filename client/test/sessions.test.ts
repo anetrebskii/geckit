@@ -5007,6 +5007,28 @@ it('reports direct native steering failure without retaining or replaying the co
 describe('discovered helper activity', () => {
   const id = 'plugin:claude-tmux:parent'
   const first: BackgroundTask = { id: 'child-a', kind: 'local_agent', what: 'Browser checks', started: 500, observedAt: 900, status: 'running', activity: 'browser', activityTool: 'mcp__claude-in-chrome__navigate' }
+  it('keeps restored Manager workers pending through a failed list until background tasks load', async () => {
+    const boardRow = { root: ROOT, title: 'Parent', driven: false, at: 900 }
+    const notes = memoryNotes()
+    notes.set(id, { here: true, managerOwner: 'manager', status: 'done', boardRow })
+    const list = vi.fn<LlmProvider['list']>().mockRejectedValueOnce(new Error('Offline')).mockResolvedValue([{ ...boardRow, id, stands: 'Done' }])
+    const completed = { ...first, status: 'completed' as const }
+    const provider: LlmProvider = {
+      ...llmProvider({}, 'claude'), id: 'plugin:claude-tmux', family: 'plugin:claude-tmux', list,
+      listBackgroundTasks: async () => [{ id, tasks: [completed] }],
+    }
+    const { sessions } = build({ notes, plugins: [provider] })
+    try {
+      const loading = sessions.allForManager([ROOT])
+      expect(sessions.backgroundTasksPending(id)).toBe(true)
+      expect(await loading).toMatchObject([{ id, status: 'done' }])
+      expect(sessions.backgroundTasksPending(id)).toBe(true)
+      await sessions.refresh([ROOT])
+      await expect(sessions.checkedBackgroundTasks(id)).resolves.toEqual([completed])
+      expect(sessions.backgroundTasksPending(id)).toBe(false)
+    } finally { sessions.dispose() }
+  })
+
   it('lists owned summaries before background discovery and keeps the previous tasks while refreshing', async () => {
     const owned = { id, root: ROOT, title: 'Parent', stands: 'Answer ended', driven: false, at: 900 }
     const external = { ...owned, id: 'plugin:claude-tmux:external' }
