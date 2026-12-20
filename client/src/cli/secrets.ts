@@ -11,7 +11,7 @@ export const SECRETS_HELP = `geckit secrets: keys and passwords a conversation u
 
   request <name> --use website|http|command|ssh --for <places> --note "<what for>" [--user <account>] [--field "<element>"] [--replace]
                                 sends the person a link to enter the secret; give the link to them as it is printed.
-                                places: website https://github.com; http api.openai.com or *.stripe.com; command psql; ssh github.com
+                                places (subdomains included): website https://github.com; http api.openai.com; command psql; ssh github.com
                                 --user: for website, the username or email it signs in as; not secret, shown in list.
                                 Without it the same page asks for the username beside the password: one link per sign-in, never a second one for the username.
   wait <name>                   waits up to 15 minutes until the person has saved it

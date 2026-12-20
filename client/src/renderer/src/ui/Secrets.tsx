@@ -27,7 +27,7 @@ const message = (error: unknown): string => {
   return said.startsWith('No such call') ? 'the GeckIt on your computer is older than this app. Update it there' : said
 }
 const KINDS: readonly SecretKind[] = ['http', 'website', 'command', 'ssh']
-const WHERE: Readonly<Record<SecretKind, string>> = { website: 'Sites, such as https://github.com', http: 'Hosts, such as api.openai.com or *.stripe.com', command: 'Programs, such as psql', ssh: 'Hosts, such as github.com' }
+const WHERE: Readonly<Record<SecretKind, string>> = { website: 'Sites, such as https://github.com, subdomains included', http: 'Hosts, such as api.openai.com, subdomains included', command: 'Programs, such as psql', ssh: 'Hosts, such as github.com' }
 const EXAMPLE: Readonly<Record<SecretKind, string>> = { website: 'https://github.com', http: 'api.openai.com', command: 'psql', ssh: 'github.com' }
 const LIFETIMES: readonly { readonly value: SecretLifetime; readonly label: string }[] = [{ value: 'once', label: 'One use' }, { value: '15m', label: '15 minutes' }, { value: '1h', label: '1 hour' }, { value: '1d', label: '1 day' }, { value: 'keep', label: 'Keep' }]
 const placesOf = (kind: SecretKind, text: string): string[] => text.split(',').map((one) => one.trim()).filter((one) => one !== '').map((one) => {

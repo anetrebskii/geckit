@@ -16,8 +16,8 @@ Get a credential the work needs from the person and use it only where it is allo
 - What the work needs: which credential, for which site, host, program or SSH server.
 - `{{said}} secrets list` shows saved secrets with their use, places and retention period. Match an existing secret before requesting a new one.
 - A new secret gets a name in lowercase and hyphens naming the service and account, such as `github-work` or `openai-key`, and one use:
-  - `website`: username and password. Request or use it only after opt-in for the site and account. Places are origins, such as `https://github.com`.
-  - `http`: an API key or token sent in requests; places are hosts, such as `api.openai.com` or `*.stripe.com`;
+  - `website`: username and password. Request or use it only after opt-in for the site and account. Places are origins, such as `https://github.com`; subdomains are included, so no `*.` is needed.
+  - `http`: an API key or token sent in requests; places are hosts, such as `api.openai.com`, subdomains included;
   - `command`: a value a program reads from its environment; places are program names, such as `psql`;
   - `ssh`: a private key; places are hosts, such as `github.com`.
 - When the service, the account or the places cannot be told from the request, ask before requesting.
