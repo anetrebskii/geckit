@@ -3058,6 +3058,9 @@ describe('Manager threads', () => {
     expect(managerMessage(malformed)).toBe('')
     expect(managerMessage(`${fence}\ngeckit>\n${body}\n${fence}`)).toBe('')
     expect(managerMessage(`${fence}geckit>\n${body}`)).toBe('')
+    expect(managerMessage(`${fence}geckit">\n${body}\n${fence}`)).toBe('')
+    expect(managerOutput(`${fence}geckit">\n${body}\n${fence}`)).toEqual({ commands: [], visible: '', malformed: true })
+    expect(managerMessage(`${fence}geckit.json\n{}\n${fence}`)).toContain('{}')
 
     f.finish(id, `${malformed}\n\n${f.command('skip-mixed-command', ['capabilities'])}`)
     await vi.waitFor(() => expect(f.sent.at(-1)?.text).toContain('No commands from the last turn ran'))

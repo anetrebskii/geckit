@@ -20,7 +20,8 @@ function splitManagerOutput(text: string) {
     const match = /^[ \t]{0,3}(`{3,}|~{3,})(.*)$/.exec(line)
     const marker = match?.[1]
     const label = match?.[2]?.trim()
-    const control = marker?.startsWith('`') === true && (label === 'geckit' || label === 'status' || label === 'geckit>') ? label : undefined
+    // A misspelt command label (`geckit>`, `geckit">`) ran nothing, so it is hidden and the turn retried, never shown.
+    const control = marker?.startsWith('`') !== true ? undefined : label === 'geckit' || label === 'status' ? label : /^geckit[^\w.-]/.test(label ?? '') ? 'geckit>' : undefined
     if (fence?.kind === 'markdown' && fence.marker.startsWith('`') && line.trim() === 'geckit>' && visible.at(-1)?.trim() === fence.marker) {
       visible.pop()
       fence.kind = 'geckit>'
