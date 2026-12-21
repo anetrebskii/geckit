@@ -1,0 +1,1 @@
+Run the focused Vitest suite from client. With an existing repeating job, compare `geckit shortcuts history --id <id>` before and after an unchanged save, an edit and a restart. Only the edit adds an entry. Use mocked channel publications to check that a pending run retains its number.

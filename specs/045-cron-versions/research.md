@@ -1,0 +1,1 @@
+The host separates portable shortcuts from local run state. Keep previous prompts local so they never travel with configuration exports or window snapshots. Counting runs misses edits between runs. Formatting in ShortcutRuns covers both channels before chunking.

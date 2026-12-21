@@ -1,0 +1,18 @@
+# Feature specification — Repeating job versions
+
+2026-12-21 · 045-cron-versions · Requested for GeckIt
+
+## User scenarios and testing
+
+1. US1 (P1). As an operator I can inspect successive definitions of a repeating job. Save a schedule, run it, edit it twice, restart and see three ordered definitions. A failed edit leaves the last version intact.
+2. US2 (P1). As a channel reader I can tell which definition produced a result. Edit a running job and see the earlier number on that result and the next number on a subsequent result.
+
+## Functional requirements
+
+- FR1. Track each repeating job independently from v1, including existing jobs. Retain prompt, timetable, destination and execution settings through restart for the life of the job.
+- FR2. Advance once per changed definition, including pauses. Ignore identical saves and run bookkeeping.
+- FR3. Start each channel announcement and result with the version captured when the run began. Preserve original result content and unversioned manual-only and one-time jobs.
+
+## Success criteria and assumptions
+
+All saved revisions of an active job are retrievable in order. Two runs of one definition show the same version even across restarts. Coverage includes cron expressions and calendar recurrence, manual launches of repeating jobs, workers and Manager. No reconstruction of edits before tracking began.

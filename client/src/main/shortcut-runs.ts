@@ -3,11 +3,12 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ChatSession, SessionItem, Shortcut } from '../shared/api'
 import type { ShortcutRun } from '../shared/shortcut-runs'
+import { kindOf } from '../shared/prompt-kinds'
 import type { ChannelShortcutPublication } from './channels/channel-api'
 import { ChannelShortcutError } from './channels/channel-api'
 import type { ShortcutDestinationReceipt } from '../shared/shortcut-destinations'
 import type { Manager } from './manager'
-import { writeJson } from '../core/configuration'
+import { shortcutVersions, writeJson } from '../core/configuration'
 import { cleanText } from '../core/clean'
 
 interface ShortcutRunsDeps {
@@ -53,8 +54,9 @@ export class ShortcutRuns {
 
   async start(shortcut: Shortcut & Required<Pick<Shortcut, 'destination'>>, start: () => Promise<string>): Promise<string> {
     const id = randomUUID()
+    const version = kindOf(shortcut) === 'repeating' ? shortcutVersions(this.#deps.directory, shortcut.id).at(-1)?.version ?? 1 : undefined
     const managerThread = this.#deps.manager.thread({ channel: shortcut.destination.channel, key: `shortcut-run:${id}`, place: shortcut.name, title: shortcut.name, labels: { shortcut: shortcut.id, run: id } }, true)
-    const run: ShortcutRun = { id, shortcut: structuredClone(shortcut), admitted: Date.now(), managerThread, state: 'running', delivery: 'waiting' }
+    const run: ShortcutRun = { id, shortcut: structuredClone(shortcut), ...(version === undefined ? {} : { version }), admitted: Date.now(), managerThread, state: 'running', delivery: 'waiting' }
     this.#runs = [...this.#runs, run]
     this.#save()
     this.#deps.onRun?.(run)
@@ -108,10 +110,11 @@ export class ShortcutRuns {
     const text = await cleanText(answer?.kind === 'theirs' ? answer.text : current.result)
     this.#put(run.id, { state: 'completed', completed: Date.now(), result: text, delivery: 'sending' })
     try {
+      const prefix = kindOf(run.shortcut) === 'repeating' ? `[v${String(run.version ?? 1)}] ` : ''
       const receipt = await this.#deps.publish(run.shortcut.destination, {
         runId: run.id,
-        title: run.shortcut.name,
-        text,
+        title: prefix + run.shortcut.name,
+        text: prefix + text,
         bind: (place) => {
           if (run.shortcut.target !== 'manager' && !this.#deps.manager.shortcutOwns(run.managerThread, run.session!)) throw new Error('The original worker ownership changed before delivery.')
           return this.#deps.manager.bindShortcutThread(run.managerThread, { ...place, channel: run.shortcut.destination.channel, place: run.shortcut.name, labels: { shortcut: run.shortcut.id, run: run.id } })

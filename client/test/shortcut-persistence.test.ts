@@ -1,5 +1,5 @@
-import { readPreferences } from '../src/core/configuration'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { readPreferences, shortcutVersions } from '../src/core/configuration'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -42,6 +42,7 @@ it('acknowledges and persists custom recurrence through the actual main save and
     const edited = await checkedSave({ save: async (next) => saveShortcut(next) }, getSettings(), { ...saved, recurrence: editedRule })
     const editedDisk = readPreferences(state.folder, false) as Settings
     expect(sameRecurrence(editedRule, edited.recurrence)).toBe(true)
+    expect(shortcutVersions(state.folder, saved.id).map((entry) => entry.shortcut.recurrence)).toEqual([recurrence, editedRule])
     expect(editedDisk.shortcuts).toEqual([edited])
 
     vi.resetModules()
@@ -139,5 +140,49 @@ it('persists stable destinations without retiming an existing random start windo
     const nextMain = await import('../src/main/shortcuts')
     expect(nextMain.saveShortcut(without).destination).toBeUndefined()
     expect(() => nextMain.saveShortcut({ ...saved, destination: { channel: 'channel:discord', destination: '' } })).toThrow('valid result channel')
+  } finally { rmSync(state.folder, { recursive: true, force: true }) }
+})
+
+it('keeps repeating job revisions local across edits, runtime updates and restart', async () => {
+  state.folder = mkdtempSync(join(tmpdir(), 'geckit-versions-'))
+  const original = { id: 'job', name: 'Review', root: '/fixture', prompt: 'First', mode: 'auto', on: true, since: 1, cron: '0 9 * * *' } as const
+  writeFileSync(join(state.folder, 'settings.json'), JSON.stringify({ ...DEFAULT_SETTINGS, shortcuts: [original] }))
+  vi.resetModules()
+  try {
+    const { getSettings, setSettings } = await import('../src/main/store')
+    const { saveShortcut: save, removeShortcut, postponeShortcut, runShortcut } = await import('../src/main/shortcuts')
+    const { productShortcuts } = await import('../src/core/product-shortcuts')
+    const history = (id: string) => productShortcuts({
+      'shortcuts:save': save, 'shortcuts:remove': removeShortcut, 'shortcuts:postpone': postponeShortcut,
+      'shortcuts:run': (key) => runShortcut(key, 'hand'), 'shortcuts:destinations': async () => [], 'shortcuts:runs': () => [],
+    }, ['history', '--id', id])
+    expect(getSettings().shortcuts).toEqual([original])
+    save(original)
+    const blocked = join(state.folder, 'shortcut-versions.json.new')
+    mkdirSync(blocked)
+    expect(() => save({ ...original, prompt: 'Rejected' })).toThrow()
+    expect(readPreferences(state.folder, false)?.shortcuts?.[0]?.prompt).toBe('First')
+    rmSync(blocked, { recursive: true })
+    const edited = save({ ...original, prompt: 'Second' })
+    save(edited)
+    setSettings({ shortcuts: [{ ...edited, since: 5, lastRun: 5, lastSession: 'session', runSessions: [{ session: 'session', at: 5 }] }] })
+    expect(() => save({ ...edited, at: Date.now() })).toThrow('Choose one timetable.')
+    save({ ...edited, on: false })
+    const manual = save({ name: 'Manual', root: '/fixture', prompt: 'Manual', mode: 'auto', on: false })
+    expect(await history(manual.id)).toBe('[]')
+    const result = await history(original.id)
+    expect(JSON.parse(result)).toMatchObject([
+      { version: 1, recordedAt: expect.any(Number), shortcut: { prompt: 'First', on: true } },
+      { version: 2, shortcut: { prompt: 'Second', on: true } },
+      { version: 3, shortcut: { prompt: 'Second', on: false } },
+    ])
+    expect(result).not.toMatch(/lastRun|runSessions|lastSession|since/)
+    vi.resetModules()
+    const reloaded = await import('../src/main/store')
+    expect(JSON.stringify(reloaded.getSettings())).not.toContain('First')
+    expect(await history(original.id)).toBe(result)
+    removeShortcut(original.id)
+    expect(shortcutVersions(state.folder, original.id)).toEqual([])
+    await expect(history(original.id)).rejects.toThrow('Unknown shortcut ID.')
   } finally { rmSync(state.folder, { recursive: true, force: true }) }
 })

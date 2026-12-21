@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 
 import { dataDirectory } from '../core/platform'
-import { readPreferences, writePreferences } from '../core/configuration'
+import { readPreferences, syncShortcutVersions, writePreferences } from '../core/configuration'
 import { normalTags } from '../core/tags'
 
 import { DEFAULT_SETTINGS, sessionMode } from '../shared/api'
@@ -102,6 +102,9 @@ export function getSettings(): Settings {
     // A build from before the welcome kept no answer, and anyone with a project has already set up.
     const welcomed = persisted?.welcomed
     const chromeChosen = persisted?.chromeBridgeDefault === 1
+    // A start window of any minutes is Vary start time on, 30 minutes either side.
+    const shortcuts = found.shortcuts.map(variedStart)
+    syncShortcutVersions(folder(), shortcuts)
     settings = {
       ...found,
       chromeBridge: chromeChosen ? found.chromeBridge : true,
@@ -124,8 +127,7 @@ export function getSettings(): Settings {
       // One column chosen on its own by an earlier build is that column ticked; In review, gone now, is every column.
       boardColumns: found.boardColumns.length === 0 && (_boardColumn === 'progress' || _boardColumn === 'done') ? [_boardColumn] : found.boardColumns,
       scheduledView: found.scheduledView === 'month' || found.scheduledView === 'list' ? found.scheduledView : 'week',
-      // A start window of any minutes is Vary start time on, 30 minutes either side.
-      shortcuts: found.shortcuts.map(variedStart),
+      shortcuts,
     }
     // Projects listed before colours were, and the phone's key, given once and for all.
     if (

@@ -1,0 +1,1 @@
+Each repeating ID has ordered entries with a positive integer version, recordedAt in epoch milliseconds and a configured shortcut snapshot. Runtime cursors and sessions are excluded. A channel run stores only its own number alongside its existing frozen shortcut. Legacy repeating runs default to v1.

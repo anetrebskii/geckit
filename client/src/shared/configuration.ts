@@ -15,6 +15,11 @@ export const LOCAL_SETTINGS = ['audioDevices', 'client', 'transcriptions', 'favo
 
 type ShortcutHistory = Pick<Shortcut, 'id' | 'since' | 'lastRun' | 'lastSession' | 'runSessions'>
 export type ConfiguredShortcut = Omit<Shortcut, Exclude<keyof ShortcutHistory, 'id'>>
+export interface ShortcutVersion {
+  readonly version: number
+  readonly recordedAt: number
+  readonly shortcut: ConfiguredShortcut
+}
 export type LocalSettings = Partial<Pick<Settings, typeof LOCAL_SETTINGS[number]>> & { readonly shortcutHistory?: readonly ShortcutHistory[] }
 type PreferenceSections = { readonly [Section in keyof typeof PREFERENCE_SECTIONS]?: Partial<Pick<Settings, typeof PREFERENCE_SECTIONS[Section][number]>> }
 

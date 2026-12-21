@@ -2,6 +2,8 @@ import { shortcutDestinationError } from '../shared/shortcut-destination-validat
 import { isDeepStrictEqual } from 'node:util'
 import type { Shortcut, ShortcutDraft } from '../shared/api'
 import type { CoreMethods } from './application'
+import { shortcutVersions } from './configuration'
+import { dataDirectory } from './platform'
 import { getSettings } from '../main/store'
 import { requestedProvider } from '../cli/start'
 import { isCron } from '../shared/schedule'
@@ -50,11 +52,12 @@ export async function productShortcuts(api: Pick<CoreMethods, 'shortcuts:save' |
   }
   const id = required(flagsFrom(rest, ['--id']), '--id')
   if (!getSettings().shortcuts.some((one) => one.id === id)) throw new Error('Unknown shortcut ID.')
+  if (command === 'history') return json(shortcutVersions(dataDirectory(), id))
   if (command === 'remove') return json(api['shortcuts:remove'](id))
   if (command === 'run') {
     const session = await api['shortcuts:run'](id)
     if (session === undefined) throw new Error('Could not run this shortcut. Read its provider, employee and Manager readiness before retrying.')
     return json({ id: session })
   }
-  throw new Error('Use shortcuts list|save|postpone|remove|run|destinations|runs.')
+  throw new Error('Use shortcuts list|save|postpone|remove|run|destinations|runs|history.')
 }

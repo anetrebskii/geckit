@@ -2,14 +2,17 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSyn
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 
-import type { Settings } from '../shared/api'
-import type { Configuration, LocalSettings } from '../shared/configuration'
+import type { Settings, Shortcut } from '../shared/api'
+import { shortcutChecklist } from '../shared/checklists'
+import { kindOf } from '../shared/prompt-kinds'
+import type { Configuration, ConfiguredShortcut, LocalSettings, ShortcutVersion } from '../shared/configuration'
 import { LOCAL_SETTINGS, PREFERENCE_SECTIONS } from '../shared/configuration'
 import type { Employee } from '../shared/employees'
 import type { ManagerConfig } from '../shared/manager'
 
 const FILE = 'settings.json'
 const LOCAL = 'local-state.json'
+const VERSIONS = 'shortcut-versions.json'
 const ERROR = 'GeckIt configuration could not be read. Repair settings.json or restore its backup.'
 const object = (value: object | null): boolean => value !== null && typeof value === 'object' && !Array.isArray(value)
 
@@ -27,6 +30,44 @@ export function writeJson<T>(path: string, value: T): void {
   renameSync(`${path}.new`, path)
 }
 
+function configuredShortcut({ since: _since, lastRun: _lastRun, lastSession: _lastSession, runSessions: _runSessions, ...shortcut }: Shortcut): ConfiguredShortcut {
+  return shortcut
+}
+
+export function shortcutVersions(directory: string, id: string): readonly ShortcutVersion[] {
+  return (read<readonly ShortcutVersion[]>(join(directory, VERSIONS)) ?? []).filter((entry) => entry.shortcut.id === id)
+}
+
+// Saving an older job makes its default assistant and legacy goal explicit.
+function definition(shortcut: ConfiguredShortcut) {
+  const { goal: _goal, ...rest } = shortcut
+  return { ...rest, provider: shortcut.target === 'manager' ? undefined : shortcut.provider ?? 'claude', checklist: shortcutChecklist(shortcut) }
+}
+
+/** Only portable definitions belong in a revision. Keep old prompts out of settings exports and window snapshots. */
+function prepareVersions(directory: string, shortcuts: Configuration['shortcuts']): (() => void) | undefined {
+  const path = join(directory, VERSIONS)
+  const previous = read<readonly ShortcutVersion[]>(path) ?? []
+  const repeating = shortcuts?.filter((one) => kindOf(one) === 'repeating') ?? []
+  const ids = new Set(repeating.map((one) => one.id))
+  const kept = previous.filter((entry) => ids.has(entry.shortcut.id))
+  const removed = kept.length !== previous.length
+  for (const shortcut of repeating) {
+    const last = kept.findLast((entry) => entry.shortcut.id === shortcut.id)
+    if (last === undefined || !isDeepStrictEqual(definition(last.shortcut), definition(shortcut))) {
+      kept.push({ version: (last?.version ?? 0) + 1, recordedAt: Date.now(), shortcut })
+    }
+  }
+  if (!removed && kept.length === previous.length) return undefined
+  prepareJson(path, kept)
+  return () => renameSync(`${path}.new`, path)
+}
+
+/** Reconcile existing and imported jobs once the host has migrated older shortcut formats. */
+export function syncShortcutVersions(directory: string, shortcuts: Settings['shortcuts']): void {
+  prepareVersions(directory, shortcuts.map(configuredShortcut))?.()
+}
+
 function pick<Key extends keyof Settings>(settings: Partial<Settings>, keys: readonly Key[]): Partial<Pick<Settings, Key>> {
   return Object.fromEntries(keys.filter((key) => Object.hasOwn(settings, key)).map((key) => [key, settings[key]])) as Partial<Pick<Settings, Key>>
 }
@@ -39,7 +80,7 @@ function sections(settings: Partial<Settings>): Configuration {
     ...Object.fromEntries(Object.entries(PREFERENCE_SECTIONS).map(([section, keys]) => [section, pick(settings, keys)])),
     conversation: { ...pick(settings, PREFERENCE_SECTIONS.conversation), ...board },
     ...(settings.hosts === undefined ? {} : { hosts: settings.hosts }),
-    ...(settings.shortcuts === undefined ? {} : { shortcuts: settings.shortcuts.map(({ since: _since, lastRun: _lastRun, lastSession: _lastSession, runSessions: _runSessions, ...shortcut }) => shortcut) }),
+    ...(settings.shortcuts === undefined ? {} : { shortcuts: settings.shortcuts.map(configuredShortcut) }),
     ...(settings.phrases === undefined ? {} : { phrases: settings.phrases }),
     ...(settings.checklists === undefined ? {} : { checklists: settings.checklists }),
   }
@@ -147,9 +188,11 @@ export function writePreferences(directory: string, settings: Partial<Settings>)
   const state = { ...local, ...localSettings(settings) }
   const next = { ...before, ...grouped, ...merged }
   const changed = !isDeepStrictEqual(before, next)
+  const commitVersions = isDeepStrictEqual(before.shortcuts, next.shortcuts) ? undefined : prepareVersions(directory, next.shortcuts)
   if (changed) prepareJson(join(directory, FILE), next)
   if (!isDeepStrictEqual(local, state)) writeJson(join(directory, LOCAL), state)
   if (changed) renameSync(join(directory, `${FILE}.new`), join(directory, FILE))
+  commitVersions?.()
 }
 
 export function copyConfiguration(source: string, destination: string): void {
