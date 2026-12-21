@@ -211,7 +211,7 @@ export function PromptRow({
           </span>
         ) : null}
         <WhoMark chat={chat} prompt={prompt} />
-        <button type="button" className="shortcut-text" title={prompt.prompt} ref={rowRef} onClick={onEdit}>
+        <button type="button" className="shortcut-text" ref={rowRef} onClick={onEdit}>
           <span className="shortcut-title-line">
             <span className="shortcut-name">{prompt.name}</span>
             {drafted ? <span className="shortcut-chip draft" title="Has changes not saved yet. Runs use the saved version.">Unsaved changes</span> : null}
