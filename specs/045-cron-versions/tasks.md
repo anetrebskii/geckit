@@ -17,3 +17,4 @@
 - [x] T007 [P] [US3] Compare saved fields in client/src/shared/shortcut-changes.ts with tests.
 - [x] T008 [US3] Build the dialog in client/src/renderer/src/chat/ShortcutHistory.tsx and exercise it in the desktop and phone fixture.
 - [x] T009 [US3] Show inline edits in client/src/renderer/src/chat/ShortcutHistory.tsx and test exact reconstruction and rendering.
+- [x] T010 [US1–3] Extend storage, history, CLI guidance and channel version labels to manual shortcuts. Verify one-time prompts stay unversioned.

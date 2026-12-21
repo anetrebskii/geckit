@@ -74,7 +74,7 @@ it('snapshots each run before dispatch, cleans the full result, binds independen
   await vi.waitFor(() => expect(f.runs.all()[0]?.delivery).toBe('sent'))
   expect(f.emitted.map((run) => run.delivery)).toEqual(expect.arrayContaining(['waiting', 'sending', 'sent']))
   expect(f.emitted.at(-1)?.receipt?.thread).toBe('native-1')
-  expect(f.published[0]).toMatchObject({ title: 'Review', text: 'Full original result [secret:fixture]' })
+  expect(f.published[0]).toMatchObject({ title: '[v1] Review', text: '[v1] Full original result [secret:fixture]' })
   await f.runs.start({ ...f.shortcut, destination: { ...f.shortcut.destination, destination: 'another-id' } }, async () => 'source')
   f.response('Next result')
   await vi.waitFor(() => expect(f.runs.all()[1]?.delivery).toBe('sent'))
@@ -88,9 +88,9 @@ it('snapshots each run before dispatch, cleans the full result, binds independen
   expect(f.publish).toHaveBeenCalledTimes(2)
 })
 
-it('publishes the admitted cron version after an edit and restart, then uses the new version', async () => {
+it.each(['manual', 'cron'])('publishes the admitted %s version after an edit and restart, then uses the new version', async (kind) => {
   const f = fixture()
-  const job = { ...f.shortcut, cron: '0 9 * * *', on: true }
+  const job = kind === 'manual' ? f.shortcut : { ...f.shortcut, cron: '0 9 * * *', on: true }
   writePreferences(f.directory, { shortcuts: [job] })
   const second = { ...job, prompt: 'Changed prompt' }
   writePreferences(f.directory, { shortcuts: [second] })
@@ -108,6 +108,19 @@ it('publishes the admitted cron version after an edit and restart, then uses the
   f.response('Acknowledged')
   await vi.waitFor(() => expect(runs.all()[1]?.delivery).toBe('sent'))
   expect(f.published[1]).toMatchObject({ title: '[v3] Summary', text: '[v3] Full original result [secret:fixture]' })
+})
+
+it('leaves an in-flight manual result unlabelled when its launch predates tracking', async () => {
+  const f = fixture()
+  await f.runs.start(f.shortcut, async () => 'source')
+  const { version, ...legacy } = f.runs.all()[0]!
+  expect(version).toBe(1)
+  writeFileSync(join(f.directory, 'shortcut-runs.json'), JSON.stringify([legacy]))
+  const runs = f.reload()
+  f.response('Acknowledged')
+  f.settle()
+  await vi.waitFor(() => expect(runs.all()[0]?.delivery).toBe('sent'))
+  expect(f.published[0]).toMatchObject({ title: 'Review', text: 'Full original result [secret:fixture]' })
 })
 
 it('defaults a legacy repeating Manager run to v1 and leaves one-time results unchanged', async () => {

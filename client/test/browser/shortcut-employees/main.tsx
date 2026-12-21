@@ -23,7 +23,7 @@ const employees: Employee[] = [
   { id: 'long', name: 'Alexandra A Very Long Employee Name That Must Remain Readable', role: 'Editor', description: '', avatar: 'employee-04', archived: false, revision: 1 },
 ]
 const base: Pick<Shortcut, 'root' | 'mode' | 'on' | 'since' | 'provider'> = { root: project, mode: 'auto', on: true, since: Date.now(), provider: 'claude' }
-let settings: ShortcutChat['settings'] = { ...DEFAULT_SETTINGS, projects: [project], ...(destinationMode === 'legacy' ? {} : { shortcutVersions: { 'manager-paused': 3, archived: 1, 'unassigned-two': 12 } }), chatProviders: ['claude'], calendarRecurrenceVersion: 1, cronStartWindowVersion: 1, managerShortcutsVersion: 1, ...(destinationMode === 'legacy' ? {} : { shortcutDestinationsVersion: 1 }), shortcuts: [
+let settings: ShortcutChat['settings'] = { ...DEFAULT_SETTINGS, projects: [project], ...(destinationMode === 'legacy' ? {} : { shortcutVersions: { review: 2, 'manager-manual': 1, writing: 1, unknown: 1, unassigned: 1, long: 1, 'manager-paused': 3, archived: 1, 'unassigned-two': 12 } }), chatProviders: ['claude'], calendarRecurrenceVersion: 1, cronStartWindowVersion: 1, managerShortcutsVersion: 1, ...(destinationMode === 'legacy' ? {} : { shortcutDestinationsVersion: 1 }), shortcuts: [
   { ...base, target: 'manager', id: 'manager-manual', name: 'Check recordings with Manager', prompt: 'Check new recordings and create tasks; preserve recordings and avoid duplicate tasks.' },
   { ...base, target: 'manager', id: 'manager-paused', name: 'Paused Manager cron', prompt: 'Check recordings and create tasks.\nInclude links.', cron: '0 9 * * 1-5', on: false },
   { ...base, destination: { channel: 'channel:discord', destination: destinationMode === 'unavailable' ? 'deleted' : 'general', label: destinationMode === 'unavailable' ? '#removed-channel' : '#general · GeckIt' }, id: 'review', name: 'Review pending pull requests', prompt: 'Review pending pull requests and report actionable findings.', employeeId: 'engineer' },
@@ -63,7 +63,9 @@ const shortcuts: Geckit['shortcuts'] = {
     return Array.from({ length: count }, (_, index) => ({
       version: index + 1,
       recordedAt: Date.UTC(2026, 11, 9 + index, 15, 30),
-      shortcut: index === count - 1 ? saved : {
+      shortcut: index === count - 1 ? saved : id === 'review' ? {
+        ...saved, prompt: saved.prompt.replace('pending', 'open'),
+      } : {
         ...saved, on: true, cron: index === 0 ? '0 8 * * *' : '0 9 * * 1-5',
         prompt: index === 0 ? 'Check incoming voice memos.' : 'Check new recordings and create reminders.\nInclude links.',
         name: index < 2 ? saved.name : `Daily plan for team ${String(index)}`,

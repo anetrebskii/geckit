@@ -3636,7 +3636,7 @@ it('publishes through the durable run only after real Manager and owned work set
   await vi.waitFor(() => expect(f.sent.filter((one) => one.id === source).length).toBeGreaterThan(1))
   f.finish(source, 'Completed scheduled result')
   await vi.waitFor(() => expect(runs.all()[0]?.delivery).toBe('sent'))
-  expect(receipts).toEqual([{ run: runs.all()[0]?.id, thread, text: 'Completed scheduled result' }])
+  expect(receipts).toEqual([{ run: runs.all()[0]?.id, thread, text: '[v1] Completed scheduled result' }])
   expect(f.manager.thread({ channel: 'channel:discord', key: 'native-1', place: 'Discord' })).toBe(thread)
   expect(f.manager.shared(thread)).toBe(false)
   const answers: string[] = []

@@ -9,3 +9,5 @@ Host owns persistence. No provider, dependency, style, credential or portable co
 ## History UI
 
 Expose shortcutVersions by job ID through the desktop and phone service transports. Request it only when History opens. Compare adjacent definitions in a pure function. Keep old prompts within the selected history dialog. Reuse shared design tokens. Use parallel implementation for independent transport and comparison work.
+
+Use the existing version store, renderer and run capture for manual shortcuts. Test a manual edit across restart, plus the one-time exclusion and legacy results. Keep previously admitted manual runs without a recorded version unlabelled.

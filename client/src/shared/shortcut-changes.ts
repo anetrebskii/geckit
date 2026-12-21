@@ -1,6 +1,7 @@
 import { CHECK_LABELS, shortcutChecklist } from './checklists'
 import type { ConfiguredShortcut } from './configuration'
 import type { Employee } from './employees'
+import { kindOf } from './prompt-kinds'
 import { llmProviderInfo } from './providers'
 import { describeRecurrence } from './recurrence'
 import { describeCron } from './schedule'
@@ -42,11 +43,13 @@ export function shortcutChanges(current: ConfiguredShortcut, previous?: Configur
   field('Name', (job) => job.name)
   field('Prompt', (job) => job.prompt)
   field('Checklist', checklistText)
-  field('Repeats', ({ recurrence, cron }) => recurrence !== undefined
-    ? `${describeRecurrence(recurrence)}, starting ${recurrence.start}`
-    : cron === undefined ? undefined : describeCron(cron))
-  field('Vary start time', (job) => job.vary ? 'On' : 'Off')
-  field('Status', (job) => job.on ? 'Active' : 'Paused')
+  if (kindOf(current) === 'repeating') {
+    field('Repeats', ({ recurrence, cron }) => recurrence !== undefined
+      ? `${describeRecurrence(recurrence)}, starting ${recurrence.start}`
+      : cron === undefined ? undefined : describeCron(cron))
+    field('Vary start time', (job) => job.vary ? 'On' : 'Off')
+    field('Status', (job) => job.on ? 'Active' : 'Paused')
+  }
   field('Send result', destinationText)
   field('Target', (job) => job.target === 'manager' ? 'Manager' : 'New task')
   field('Employee', ({ employeeId }) => employees.find((one) => one.id === employeeId)?.name ?? employeeId)

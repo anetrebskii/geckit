@@ -54,7 +54,7 @@ export class ShortcutRuns {
 
   async start(shortcut: Shortcut & Required<Pick<Shortcut, 'destination'>>, start: () => Promise<string>): Promise<string> {
     const id = randomUUID()
-    const version = kindOf(shortcut) === 'repeating' ? shortcutVersions(this.#deps.directory, shortcut.id).at(-1)?.version ?? 1 : undefined
+    const version = kindOf(shortcut) !== 'scheduled' ? shortcutVersions(this.#deps.directory, shortcut.id).at(-1)?.version ?? 1 : undefined
     const managerThread = this.#deps.manager.thread({ channel: shortcut.destination.channel, key: `shortcut-run:${id}`, place: shortcut.name, title: shortcut.name, labels: { shortcut: shortcut.id, run: id } }, true)
     const run: ShortcutRun = { id, shortcut: structuredClone(shortcut), ...(version === undefined ? {} : { version }), admitted: Date.now(), managerThread, state: 'running', delivery: 'waiting' }
     this.#runs = [...this.#runs, run]
@@ -110,7 +110,8 @@ export class ShortcutRuns {
     const text = await cleanText(answer?.kind === 'theirs' ? answer.text : current.result)
     this.#put(run.id, { state: 'completed', completed: Date.now(), result: text, delivery: 'sending' })
     try {
-      const prefix = kindOf(run.shortcut) === 'repeating' ? `[v${String(run.version ?? 1)}] ` : ''
+      const version = run.version ?? (kindOf(run.shortcut) === 'repeating' ? 1 : undefined)
+      const prefix = version === undefined ? '' : `[v${String(version)}] `
       const receipt = await this.#deps.publish(run.shortcut.destination, {
         runId: run.id,
         title: prefix + run.shortcut.name,

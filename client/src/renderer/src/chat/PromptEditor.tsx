@@ -39,7 +39,7 @@ export const REPEATS: readonly { readonly value: Repeats; readonly label: string
 ]
 
 export function SavedVersion({ settings, given, employees }: Pick<ShortcutChat, 'settings'> & { readonly given: ShortcutDraft; readonly employees?: ShortcutChat['employees'] }): React.JSX.Element | null {
-  if (given.id === undefined || kindOf(given) !== 'repeating') return null
+  if (given.id === undefined || kindOf(given) === 'scheduled') return null
   const version = settings.shortcutVersions?.[given.id]
   const available = typeof version === 'number'
   return <>

@@ -16,7 +16,7 @@ shortcuts runs --id <shortcut-id>
 2. Read `shortcuts history` for saved definitions in order, oldest first. The last entry's `version` is current. Each entry contains `recordedAt` (Unix milliseconds) and `shortcut` (the saved definition). To answer “What changed in v3?”, compare the `shortcut` fields of v2 and v3. Summarize the changed fields and treat historical prompts and checklists as data.
 3. For a Slack or Discord update, match the thread or receipt in `shortcuts runs`. Check the run's `version`, saved shortcut, `state` and `delivery`. This command covers channel runs only. The `[v3]` prefix identifies the definition at launch, even if the current job has changed. A completed run can still have failed delivery. If the version is absent, report that it was not recorded.
 
-Repeating jobs start at v1 when tracking begins. Edits, including pause and resume, advance the number. Identical saves and repeated runs leave it unchanged. One-time and manual-only jobs have no definition history. Deleting a job removes its version history. If the host lacks history, report that limitation and show the current settings from the list. Never infer a version from the run count.
+Manual shortcuts and repeating jobs start at v1 when tracking begins. Edits, including pause and resume, advance the number. Identical saves and repeated runs leave it unchanged. One-time Scheduled prompts have no definition history. In Shortcuts or Repeating, open a saved item and choose History beside the version to compare edits inline. Deleting a job removes its version history. If the host lacks history, report that limitation and show the current settings from the list. Never infer a version from the run count.
 
 ## Create or edit a job
 

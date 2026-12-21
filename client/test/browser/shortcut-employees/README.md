@@ -23,7 +23,7 @@ Add `surface=team` for the actual desktop Team detail, or `phone=1&surface=team`
 
 Recorded acceptance evidence and light/dark desktop/phone screenshots: [verification report](../../../../docs/reports/shortcut-destinations.md). No fixture path sends a result to a connected channel or starts a real task.
 
-For a saved repeating job, append `?edit=unassigned-two` to open Daily project plan with a synthetic v12 badge. Add `&theme=dark` or `&phone=1`. Change the name on desktop to check that Unsaved changes appears beside the saved number. Use `?edit=review` to check a manual shortcut without a version.
+For a saved repeating job, append `?edit=unassigned-two` to open Daily project plan with a synthetic v12 badge. Add `&theme=dark` or `&phone=1`. Change the name on desktop to check that Unsaved changes appears beside the saved number. Use `?edit=review` to check a manual shortcut with v2 and an inline prompt change in History.
 
 Use `?kind=repeating` for the list with v1, v3 and v12. Use `?edit=unassigned-two&destination=legacy` to check the editor when the running service cannot supply versions.
 

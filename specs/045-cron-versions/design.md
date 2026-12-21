@@ -32,3 +32,7 @@ FR5 verification. Service and phone tests cover history lookup. Static rendering
 Follow Notula’s reading view for FR5. Each changed field is one passage. Use semantic deletion and insertion marks with distinct text decorations. The initial version stays plain. Test the [shared preview](../../docs/design/cron-versions.md) with a prompt containing multiple edits, line breaks and unchanged context.
 
 Static rendering tests confirm inline replacements, one copy of unchanged text and plain initial fields. Reconstruction tests cover Unicode, whitespace and distant edits around 2,000 unchanged lines. The comparison runs only for expanded entries. After 256 token edits, the search falls back to marking the changed middle as one replacement, keeping the common beginning and end. The GeckIt Browser bridge timed out after 70 seconds during the inline preview check.
+
+Manual shortcuts reuse the [same editor and preview](../../docs/design/cron-versions.md) and [History dialog](../../docs/ux/cron-versions.md#history). Only a saved shortcut or repeating job shows the controls. Older hosts keep the existing unavailable state.
+
+Static rendering checks cover the manual list badge, editor History button, initial fields and the absence of controls on drafts and one-time prompts. A row reads one number by ID. Opening History still loads only the selected shortcut. The mobile build passed. The browser bridge timed out opening the manual preview, so visual layout and live performance remain unverified.

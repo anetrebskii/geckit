@@ -259,7 +259,7 @@ const HELP = `geckit service - control a running headless service (run service h
   geckit employees shortcut pause|resume|remove|run <shortcut-id>
   geckit employees shortcut give <shortcut-id> <employee-id|none>
       Change the team. <when> is "hour", "hour 15", "day 9:00", "weekdays 9:00" or "week monday 9:00".
-      --destination accepts {"channel":"channel:discord","destination":"stable-channel-id","label":"#general"}; none removes it. Discover IDs with shortcuts destinations; inspect delivery with shortcuts runs. Read repeating job versions with shortcuts history --id <id>.
+      --destination accepts {"channel":"channel:discord","destination":"stable-channel-id","label":"#general"}; none removes it. Discover IDs with shortcuts destinations; inspect delivery with shortcuts runs. Read manual shortcut and repeating job versions with shortcuts history --id <id>.
       --start-window-minutes picks one random start within N minutes after each CRON time (1-1440); none restores exact timing.
       --project names a folder as geckit start does. An employee or shortcut may be named by its id or its exact name.
       Archiving pauses an employee's timetables until it is restored; nothing missed meanwhile is run.

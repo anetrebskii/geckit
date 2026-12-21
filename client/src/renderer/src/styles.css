@@ -17718,7 +17718,7 @@ html.phone .phone-cell-value .employee-assignment { display: flex; justify-conte
 .talk-status .cache-status.soon { color: var(--warning-text); }
 .talk-status .cache-status .act { text-decoration: underline; }
 
-/* Repeating jobs share the same read-only history on desktop and phone. */
+/* Manual shortcuts and repeating jobs share the same read-only history on desktop and phone. */
 .shortcut-history-link {
   -webkit-app-region: no-drag;
   flex: none;

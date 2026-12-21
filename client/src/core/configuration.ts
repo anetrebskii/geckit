@@ -48,11 +48,11 @@ function definition(shortcut: ConfiguredShortcut) {
 function prepareVersions(directory: string, shortcuts: Configuration['shortcuts']) {
   const path = join(directory, VERSIONS)
   const previous = read<readonly ShortcutVersion[]>(path) ?? []
-  const repeating = shortcuts?.filter((one) => kindOf(one) === 'repeating') ?? []
-  const ids = new Set(repeating.map((one) => one.id))
+  const versioned = shortcuts?.filter((one) => kindOf(one) !== 'scheduled') ?? []
+  const ids = new Set(versioned.map((one) => one.id))
   const kept = previous.filter((entry) => ids.has(entry.shortcut.id))
   const removed = kept.length !== previous.length
-  for (const shortcut of repeating) {
+  for (const shortcut of versioned) {
     const last = kept.findLast((entry) => entry.shortcut.id === shortcut.id)
     if (last === undefined || !isDeepStrictEqual(definition(last.shortcut), definition(shortcut))) {
       kept.push({ version: (last?.version ?? 0) + 1, recordedAt: Date.now(), shortcut })

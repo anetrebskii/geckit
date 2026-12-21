@@ -143,7 +143,7 @@ it('persists stable destinations without retiming an existing random start windo
   } finally { rmSync(state.folder, { recursive: true, force: true }) }
 })
 
-it('keeps repeating job revisions local across edits, runtime updates and restart', async () => {
+it('keeps repeating job and manual shortcut revisions local across edits, runtime updates and restart', async () => {
   state.folder = mkdtempSync(join(tmpdir(), 'geckit-versions-'))
   const original = { id: 'job', name: 'Review', root: '/fixture', prompt: 'First', mode: 'auto', on: true, since: 1, cron: '0 9 * * *' } as const
   writeFileSync(join(state.folder, 'settings.json'), JSON.stringify({ ...DEFAULT_SETTINGS, shortcuts: [original] }))
@@ -171,8 +171,16 @@ it('keeps repeating job revisions local across edits, runtime updates and restar
     expect(() => save({ ...edited, at: Date.now() })).toThrow('Choose one timetable.')
     save({ ...edited, on: false })
     const manual = save({ name: 'Manual', root: '/fixture', prompt: 'Manual', mode: 'auto', on: false })
-    expect(await history(manual.id)).toBe('[]')
-    expect(getSettings().shortcutVersions).toEqual({ job: 3 })
+    const updated = save({ ...manual, prompt: 'Updated' })
+    save(updated)
+    const once = save({ name: 'Once', root: '/fixture', prompt: 'Later', mode: 'auto', on: true, at: Date.now() + 600_000 })
+    expect(await history(once.id)).toBe('[]')
+    const manualHistory = await history(manual.id)
+    expect(JSON.parse(manualHistory)).toMatchObject([
+      { version: 1, shortcut: { prompt: 'Manual' } },
+      { version: 2, shortcut: { prompt: 'Updated' } },
+    ])
+    expect(getSettings().shortcutVersions).toEqual({ job: 3, [manual.id]: 2 })
     const result = await history(original.id)
     expect(JSON.parse(result)).toMatchObject([
       { version: 1, recordedAt: expect.any(Number), shortcut: { prompt: 'First', on: true } },
@@ -182,10 +190,14 @@ it('keeps repeating job revisions local across edits, runtime updates and restar
     expect(result).not.toMatch(/lastRun|runSessions|lastSession|since/)
     vi.resetModules()
     const reloaded = await import('../src/main/store')
-    expect(reloaded.getSettings().shortcutVersions).toEqual({ job: 3 })
+    expect(reloaded.getSettings().shortcutVersions).toEqual({ job: 3, [manual.id]: 2 })
+    expect(await history(manual.id)).toBe(manualHistory)
     expect(JSON.stringify(reloaded.getSettings())).not.toContain('First')
     expect(await history(original.id)).toBe(result)
     removeShortcut(original.id)
+    expect(getSettings().shortcutVersions).toEqual({ [manual.id]: 2 })
+    removeShortcut(manual.id)
+    expect(shortcutVersions(state.folder, manual.id)).toEqual([])
     expect(getSettings().shortcutVersions).toEqual({})
     expect(shortcutVersions(state.folder, original.id)).toEqual([])
     await expect(history(original.id)).rejects.toThrow('Unknown shortcut ID.')
