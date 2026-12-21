@@ -2335,6 +2335,7 @@ describe('Manager session', () => {
     expect((await f.manager.view()).activity[0]?.result).toContain('Unsupported flag')
     expect(managerOutput('```geckit\n{"id":"literal","args":["files","write","--text","$(touch nope); echo hi ```"]}\n```')).toEqual({ commands: [{ id: 'literal', args: ['files', 'write', '--text', '$(touch nope); echo hi ```'] }], visible: '' })
     expect(() => managerOutput('```geckit\n{"id":"bad","args":[3]}\n```')).toThrow('invalid')
+    expect(managerOutput('```geckit\n{"id":"show","args":["sessions","show","--id","x"]}\n``` Time? \n')).toEqual({ commands: [], visible: '', malformed: true })
     expect(managerVisibleItem({ kind: 'theirs', id: '1', text: 'Hello\n```geckit\npartial' })).toMatchObject({ text: 'Hello' })
   })
 

@@ -45,6 +45,8 @@ function splitManagerOutput(text: string) {
       fence.lines.push(line)
     }
   }
+  // A command fence never closed (text after the closing backticks, say) ran nothing and said nothing, so the turn is retried.
+  if (fence?.kind === 'geckit') malformed = true
   return { visible: visible.join('\n'), actions, note: note || undefined, malformed }
 }
 
