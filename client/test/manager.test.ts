@@ -3892,3 +3892,4 @@ describe('Manager sees and sets task tags', () => {
     expect(await ops.run(['capabilities'], 'tag-capabilities')).toContain('sessions list [--managed] [--tag <tag name>]')
   })
 })
+    expect(f.sent[0]?.input).toMatch(/check each one's current state first.*ask every card's questions in one reply grouped by card, and dispatch only after the answers.*every instruction that covers all of them/)
