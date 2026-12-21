@@ -101,8 +101,16 @@ func TestMatchPlace(t *testing.T) {
 		want        bool
 	}{
 		{"http", "api.stripe.com:443", []string{"*.stripe.com"}, true},
-		{"http", "stripe.com", []string{"*.stripe.com"}, false},
+		{"http", "stripe.com", []string{"*.stripe.com"}, true},
 		{"http", "evilstripe.com", []string{"*.stripe.com"}, false},
+		{"http", "evilstripe.com", []string{"stripe.com"}, false},
+		{"http", "a.b.stripe.com", []string{"stripe.com"}, true},
+		{"website", "https://feature-4771.preview.az.twinsai.dev/login", []string{"https://preview.az.twinsai.dev"}, true},
+		{"website", "https://feature-4771.preview.az.twinsai.dev", []string{"*.preview.az.twinsai.dev"}, true},
+		{"website", "https://preview.az.twinsai.dev", []string{"https://*.preview.az.twinsai.dev"}, true},
+		{"website", "https://evilpreview.az.twinsai.dev", []string{"preview.az.twinsai.dev"}, false},
+		{"website", "https://x.github.com:8443", []string{"https://github.com"}, false},
+		{"website", "https://github.com.evil.io", []string{"https://github.com"}, false},
 		{"command", "/opt/bin/psql", []string{"psql"}, true},
 		{"command", "/opt/bin/psql", []string{"/usr/bin/psql"}, false},
 		{"ssh", "github.com", []string{"*.com"}, true},

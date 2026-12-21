@@ -92,7 +92,7 @@ A secret today enters only through a conversation's link. Alex cannot put in a k
 | **Value** (labelled **Password** for Website) | hidden, eye button; text area for SSH key | hidden, empty, placeholder "Leave empty to keep the current value" ("password" for Website) |
 | **Keep it** | One use, 15 minutes, 1 hour, 1 day, Keep; Keep selected | the same, the current one selected; This task is added only when the secret is already This task |
 
-Hints under **Where**, one per kind, followed by "Separate several with commas.": Website "Sites, such as https://github.com"; HTTP API "Hosts, such as api.openai.com or *.stripe.com"; Command "Programs, such as psql"; SSH key "Hosts, such as github.com". The placeholder is the first example alone.
+Hints under **Where**, one per kind, followed by "Separate several with commas.": Website "Sites, such as https://github.com, subdomains included"; HTTP API "Hosts, such as api.openai.com, subdomains included"; Command "Programs, such as psql"; SSH key "Hosts, such as github.com". The placeholder is the first example alone.
 
 Where is forgiving: for HTTP API and SSH key a scheme, user and path are dropped (`https://api.openai.com/v1` is kept as `api.openai.com`, `git@github.com` as `github.com`); for Website `https://` is added when missing and the path dropped.
 
@@ -171,7 +171,7 @@ stateDiagram-v2
 | Name taken (Add) | "A secret named openai-key already exists. Edit it instead." |
 | Where empty | Save disabled, no text |
 | Website place wrong | "github.com is not a site: give it as https://github.com." |
-| HTTP place wrong | "api openai is not a host: give it as api.example.com or *.example.com." |
+| HTTP place wrong | "api openai is not a host: give it as api.example.com." |
 | Lifetime This task on a new secret | "A secret added in Settings belongs to no conversation, so it cannot be kept until a task is done." (not reachable from the form) |
 | Command place wrong | "psql -h x is not a program: give its name, such as psql, or its full path." |
 | SSH place wrong | "git@github.com is not an SSH host pattern." |

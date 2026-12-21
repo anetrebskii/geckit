@@ -69,16 +69,18 @@ func MatchPlace(kind string, places []string, place string) bool {
 	for _, p := range places {
 		switch kind {
 		case "website":
-			if o := origin(place); o != "" && o == origin(p) {
+			// Same scheme and port; the host or any subdomain of it. "*." is the same as without it.
+			got, want := origin(place), origin(strings.Replace(strings.TrimSpace(p), "*.", "", 1))
+			if got == "" || want == "" {
+				continue
+			}
+			gu, _ := url.Parse(got)
+			wu, _ := url.Parse(want)
+			if gu.Scheme == wu.Scheme && gu.Port() == wu.Port() && withinHost(gu.Hostname(), wu.Hostname()) {
 				return true
 			}
 		case "http":
-			h, want := hostOf(place), strings.ToLower(p)
-			if strings.HasPrefix(want, "*.") {
-				if strings.HasSuffix(h, want[1:]) && len(h) > len(want)-1 {
-					return true
-				}
-			} else if h == want {
+			if withinHost(hostOf(place), strings.TrimPrefix(strings.ToLower(strings.TrimSpace(p)), "*.")) {
 				return true
 			}
 		case "command":
@@ -96,6 +98,11 @@ func MatchPlace(kind string, places []string, place string) bool {
 		}
 	}
 	return false
+}
+
+// withinHost says whether host is want or one of its subdomains.
+func withinHost(host, want string) bool {
+	return want != "" && (host == want || strings.HasSuffix(host, "."+want))
 }
 
 func MatchField(fixed, field string) bool {
