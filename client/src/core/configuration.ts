@@ -45,7 +45,7 @@ function definition(shortcut: ConfiguredShortcut) {
 }
 
 /** Only portable definitions belong in a revision. Keep old prompts out of settings exports and window snapshots. */
-function prepareVersions(directory: string, shortcuts: Configuration['shortcuts']): (() => void) | undefined {
+function prepareVersions(directory: string, shortcuts: Configuration['shortcuts']) {
   const path = join(directory, VERSIONS)
   const previous = read<readonly ShortcutVersion[]>(path) ?? []
   const repeating = shortcuts?.filter((one) => kindOf(one) === 'repeating') ?? []
@@ -58,14 +58,17 @@ function prepareVersions(directory: string, shortcuts: Configuration['shortcuts'
       kept.push({ version: (last?.version ?? 0) + 1, recordedAt: Date.now(), shortcut })
     }
   }
-  if (!removed && kept.length === previous.length) return undefined
+  const versions = Object.fromEntries(kept.map(({ shortcut, version }) => [shortcut.id, version]))
+  if (!removed && kept.length === previous.length) return { versions }
   prepareJson(path, kept)
-  return () => renameSync(`${path}.new`, path)
+  return { versions, commit: () => renameSync(`${path}.new`, path) }
 }
 
 /** Reconcile existing and imported jobs once the host has migrated older shortcut formats. */
-export function syncShortcutVersions(directory: string, shortcuts: Settings['shortcuts']): void {
-  prepareVersions(directory, shortcuts.map(configuredShortcut))?.()
+export function syncShortcutVersions(directory: string, shortcuts: Settings['shortcuts']): NonNullable<Settings['shortcutVersions']> {
+  const prepared = prepareVersions(directory, shortcuts.map(configuredShortcut))
+  prepared.commit?.()
+  return prepared.versions
 }
 
 function pick<Key extends keyof Settings>(settings: Partial<Settings>, keys: readonly Key[]): Partial<Pick<Settings, Key>> {
@@ -180,7 +183,7 @@ export function readPreferences(directory: string, migrate = true): Partial<Sett
   }
 }
 
-export function writePreferences(directory: string, settings: Partial<Settings>): void {
+export function writePreferences(directory: string, settings: Partial<Settings>): Settings['shortcutVersions'] {
   const before = configuration(directory)
   const grouped = sections(settings)
   const merged = Object.fromEntries((Object.keys(PREFERENCE_SECTIONS) as (keyof typeof PREFERENCE_SECTIONS)[]).map((section) => [section, { ...before[section], ...grouped[section] }]))
@@ -188,11 +191,12 @@ export function writePreferences(directory: string, settings: Partial<Settings>)
   const state = { ...local, ...localSettings(settings) }
   const next = { ...before, ...grouped, ...merged }
   const changed = !isDeepStrictEqual(before, next)
-  const commitVersions = isDeepStrictEqual(before.shortcuts, next.shortcuts) ? undefined : prepareVersions(directory, next.shortcuts)
+  const prepared = isDeepStrictEqual(before.shortcuts, next.shortcuts) ? undefined : prepareVersions(directory, next.shortcuts)
   if (changed) prepareJson(join(directory, FILE), next)
   if (!isDeepStrictEqual(local, state)) writeJson(join(directory, LOCAL), state)
   if (changed) renameSync(join(directory, `${FILE}.new`), join(directory, FILE))
-  commitVersions?.()
+  prepared?.commit?.()
+  return prepared?.versions
 }
 
 export function copyConfiguration(source: string, destination: string): void {

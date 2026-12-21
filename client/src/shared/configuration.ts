@@ -30,5 +30,5 @@ export type Configuration = PreferenceSections & Partial<Pick<Settings, 'hosts' 
   readonly manager?: Partial<ManagerConfig>
 }
 
-type CoveredSettings = typeof PREFERENCE_SECTIONS[keyof typeof PREFERENCE_SECTIONS][number] | typeof LOCAL_SETTINGS[number] | 'shortcuts' | 'hosts' | 'phrases' | 'checklists' | 'calendarTimeZone' | 'calendarRecurrenceVersion' | 'cronStartWindowVersion' | 'promptKindsVersion' | 'managerShortcutsVersion' | 'shortcutDestinationsVersion'
+type CoveredSettings = typeof PREFERENCE_SECTIONS[keyof typeof PREFERENCE_SECTIONS][number] | typeof LOCAL_SETTINGS[number] | 'shortcuts' | 'hosts' | 'phrases' | 'checklists' | 'calendarTimeZone' | 'calendarRecurrenceVersion' | 'cronStartWindowVersion' | 'promptKindsVersion' | 'managerShortcutsVersion' | 'shortcutDestinationsVersion' | 'shortcutVersions'
 export type UnsectionedSettings = Exclude<keyof Settings, CoveredSettings>

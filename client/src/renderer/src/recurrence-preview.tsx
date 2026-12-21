@@ -25,6 +25,7 @@ const shortcuts: Geckit['shortcuts'] = {
   onRun: () => () => undefined,
   destinations: async () => [],
   runs: async () => [],
+  history: async () => [],
   save: async (draft) => {
     countSaveCalls?.(++saveCalls)
     await new Promise((resolve) => setTimeout(resolve, 350))

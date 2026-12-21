@@ -57,6 +57,13 @@ it('bootstraps persisted projects before listing, shares events across desktop c
     expect((await desktop.call('chat:list', undefined)).map((one) => one.id)).toEqual([firstId])
     expect((await desktop.call('phone:list', undefined)).map((one) => one.id)).toEqual(expect.arrayContaining([firstId, secondId]))
     expect(await desktop.call('phone:settings')).toMatchObject({ profile: '', chatProjects: [], chatAll: true })
+    const job = await desktop.call('shortcuts:save', { name: 'Summary', root: firstProject, prompt: 'Review', mode: 'auto', cron: '0 9 * * *', on: false })
+    await desktop.call('shortcuts:save', { ...job, prompt: 'Review changes' })
+    expect(await desktop.call('shortcuts:history', job.id)).toMatchObject([
+      { version: 1, shortcut: { id: job.id, prompt: 'Review' } },
+      { version: 2, shortcut: { id: job.id, prompt: 'Review changes' } },
+    ])
+    expect(await desktop.call('shortcuts:history', 'another-job')).toEqual([])
     const initialManager = await desktop.call('manager:configure', { enabled: true, provider: 'plugin:fixture' })
     const oldManager = initialManager.session?.id ?? ''
     expect(oldManager).toBeDefined()

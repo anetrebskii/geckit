@@ -157,7 +157,9 @@ it('keeps repeating job revisions local across edits, runtime updates and restar
       'shortcuts:run': (key) => runShortcut(key, 'hand'), 'shortcuts:destinations': async () => [], 'shortcuts:runs': () => [],
     }, ['history', '--id', id])
     expect(getSettings().shortcuts).toEqual([original])
+    expect(getSettings().shortcutVersions).toEqual({ job: 1 })
     save(original)
+    expect(setSettings({ shortcutVersions: { job: 42 } }).shortcutVersions).toEqual({ job: 1 })
     const blocked = join(state.folder, 'shortcut-versions.json.new')
     mkdirSync(blocked)
     expect(() => save({ ...original, prompt: 'Rejected' })).toThrow()
@@ -170,6 +172,7 @@ it('keeps repeating job revisions local across edits, runtime updates and restar
     save({ ...edited, on: false })
     const manual = save({ name: 'Manual', root: '/fixture', prompt: 'Manual', mode: 'auto', on: false })
     expect(await history(manual.id)).toBe('[]')
+    expect(getSettings().shortcutVersions).toEqual({ job: 3 })
     const result = await history(original.id)
     expect(JSON.parse(result)).toMatchObject([
       { version: 1, recordedAt: expect.any(Number), shortcut: { prompt: 'First', on: true } },
@@ -179,9 +182,11 @@ it('keeps repeating job revisions local across edits, runtime updates and restar
     expect(result).not.toMatch(/lastRun|runSessions|lastSession|since/)
     vi.resetModules()
     const reloaded = await import('../src/main/store')
+    expect(reloaded.getSettings().shortcutVersions).toEqual({ job: 3 })
     expect(JSON.stringify(reloaded.getSettings())).not.toContain('First')
     expect(await history(original.id)).toBe(result)
     removeShortcut(original.id)
+    expect(getSettings().shortcutVersions).toEqual({})
     expect(shortcutVersions(state.folder, original.id)).toEqual([])
     await expect(history(original.id)).rejects.toThrow('Unknown shortcut ID.')
   } finally { rmSync(state.folder, { recursive: true, force: true }) }

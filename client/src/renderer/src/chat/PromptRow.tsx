@@ -18,7 +18,7 @@ import { MOD } from '../ui/Shortcuts'
 import { deliveryMessage, destinationFull, destinationSummary } from './ShortcutDestinations'
 import type { ShortcutRun } from '../../../shared/shortcut-runs'
 import { projectLabel, tint } from './project'
-import { timetableSaid, timetableShort } from './PromptEditor'
+import { SavedVersion, timetableSaid, timetableShort } from './PromptEditor'
 import type { ShortcutChat } from './PromptEditor'
 
 /** Who runs it: the employee, Manager, or the assistant itself. */
@@ -214,6 +214,7 @@ export function PromptRow({
         <button type="button" className="shortcut-text" ref={rowRef} onClick={onEdit}>
           <span className="shortcut-title-line">
             <span className="shortcut-name">{prompt.name}</span>
+            <SavedVersion settings={chat.settings} given={prompt} />
             {drafted ? <span className="shortcut-chip draft" title="Has changes not saved yet. Runs use the saved version.">Unsaved changes</span> : null}
           </span>
           <span className="shortcut-when">

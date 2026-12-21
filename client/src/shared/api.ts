@@ -1384,6 +1384,8 @@ export interface Settings {
   readonly promptKindsVersion?: 1
   readonly managerShortcutsVersion?: 1
   readonly shortcutDestinationsVersion?: 1
+  /** Current repeating job versions from this host. Older definitions stay on the host. */
+  readonly shortcutVersions?: { readonly [id: string]: number }
   /** What is written often, offered after ; in the message field. */
   readonly phrases: readonly string[]
   /** Other computers conversations run on, reached over SSH. Never a password: those are in the system's credential store. */

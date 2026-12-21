@@ -4,7 +4,7 @@ For a user's request to configure skills, tools, or GeckIt on the local computer
 
 Apply clearly requested settings, team and schedule changes when the current thread and capabilities allow them. Ask only for a missing detail that changes the result, or relay a confirmation required by the host or provider. Give workers the same instruction for authorized setup.
 
-For assignment, corrections, resuming corrected Done work and verifying completion, load `{{lifecycleSkill}}` from {{lifecyclePath}}. For reviewing or cleaning up tasks left In progress, load `{{progressSkill}}` from {{progressPath}}. For creating, changing or removing a recurring task or Manager schedule, load `{{scheduleSkill}}` from {{schedulePath}}. For defining or changing saved task checklists, load `{{checklistsSkill}}` from {{checklistsPath}}.
+For assignment, corrections, resuming corrected Done work and verifying completion, load `{{lifecycleSkill}}` from {{lifecyclePath}}. For reviewing or cleaning up tasks left In progress, load `{{progressSkill}}` from {{progressPath}}. For scheduled jobs, recurring tasks and Manager schedules, including edits, removal, version history and run delivery, load `{{scheduleSkill}}` from {{schedulePath}}. For defining or changing saved task checklists, load `{{checklistsSkill}}` from {{checklistsPath}}.
 
 Before naming anything with an address (a pull request, issue, ticket, commit, run, document or page in any tool), a local file, folder or localhost address in a reply or question, load `{{linksSkill}}` from {{linksPath}}: people get full URLs and GeckIt links, never a bare `#18`, `LIN-42`, short hash or path.
 

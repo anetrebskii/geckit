@@ -17717,3 +17717,67 @@ html.phone .phone-cell-value .employee-assignment { display: flex; justify-conte
 .talk-status .cache-status.warm { color: var(--accent); }
 .talk-status .cache-status.soon { color: var(--warning-text); }
 .talk-status .cache-status .act { text-decoration: underline; }
+
+/* Repeating jobs share the same read-only history on desktop and phone. */
+.shortcut-history-link {
+  -webkit-app-region: no-drag;
+  flex: none;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 5px;
+  border-radius: var(--radius);
+  text-transform: none;
+  letter-spacing: normal;
+}
+.shortcut-history-link:hover, .revision-list summary:hover { background: var(--bg-hover); }
+.shortcut-history {
+  width: min(640px, 94vw);
+  max-height: 84dvh;
+  padding: 0;
+  overflow: hidden;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  font-size: 14px;
+  -webkit-app-region: no-drag;
+}
+.shortcut-history[open] { display: flex; flex-direction: column; }
+.shortcut-history::backdrop { background: var(--scrim); }
+.shortcut-history header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+}
+.shortcut-history header div { min-width: 0; }
+.shortcut-history h2 { margin: 0; font-size: 17px; }
+.shortcut-history header p { color: var(--text-dim); margin: 4px 0 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.revision-list { overflow-y: auto; overscroll-behavior: contain; }
+.revision-list > p { padding: 0 20px; }
+.revision-list details { content-visibility: auto; contain-intrinsic-size: auto 70px; }
+.revision-list details + details { border-top: 1px solid var(--border); }
+.revision-list summary { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; padding: 14px 16px; cursor: pointer; list-style: none; }
+.revision-list summary::-webkit-details-marker { display: none; }
+.revision-list summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.revision-list details[open] summary svg { transform: rotate(90deg); }
+.revision-list time { margin-inline-start: auto; font-size: 12px; color: var(--text-dim); }
+.revision-fields { flex-basis: 100%; padding-inline-start: 22px; font-size: 13px; color: var(--text-dim); }
+.revision-list section { padding: 0 18px 16px; font-size: 13px; }
+.revision-list h4 { margin: 0 0 6px; font-weight: 600; }
+.revision-text {
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  line-height: 1.6;
+  user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.revision-text del { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); text-decoration: line-through; }
+.revision-text ins { color: var(--accent); background: var(--accent-soft); text-decoration: underline; text-underline-offset: 2px; }
+.revision-text del + ins { margin-inline-start: 0.25em; }

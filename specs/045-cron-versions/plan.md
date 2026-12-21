@@ -4,4 +4,8 @@ Follow [design](design.md) and [UX](../../docs/ux/cron-versions.md). Use the Nod
 
 ## Constitution check
 
-Host owns persistence. No provider, dependency, renderer, style, credential or portable configuration change. Verify offline with Vitest, lint and typecheck. Keep changes in the requested shared checkout without switching branches under concurrent edits.
+Host owns persistence. No provider, dependency, style, credential or portable configuration change. Verify offline with Vitest, lint and typecheck. Keep changes in the requested shared checkout without switching branches under concurrent edits.
+
+## History UI
+
+Expose shortcutVersions by job ID through the desktop and phone service transports. Request it only when History opens. Compare adjacent definitions in a pure function. Keep old prompts within the selected history dialog. Reuse shared design tokens. Use parallel implementation for independent transport and comparison work.

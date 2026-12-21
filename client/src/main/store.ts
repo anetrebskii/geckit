@@ -104,7 +104,6 @@ export function getSettings(): Settings {
     const chromeChosen = persisted?.chromeBridgeDefault === 1
     // A start window of any minutes is Vary start time on, 30 minutes either side.
     const shortcuts = found.shortcuts.map(variedStart)
-    syncShortcutVersions(folder(), shortcuts)
     settings = {
       ...found,
       chromeBridge: chromeChosen ? found.chromeBridge : true,
@@ -128,6 +127,7 @@ export function getSettings(): Settings {
       boardColumns: found.boardColumns.length === 0 && (_boardColumn === 'progress' || _boardColumn === 'done') ? [_boardColumn] : found.boardColumns,
       scheduledView: found.scheduledView === 'month' || found.scheduledView === 'list' ? found.scheduledView : 'week',
       shortcuts,
+      shortcutVersions: syncShortcutVersions(folder(), shortcuts),
     }
     // Projects listed before colours were, and the phone's key, given once and for all.
     if (
@@ -167,6 +167,7 @@ export function setSettings(change: Partial<Settings>): Settings {
   Reflect.deleteProperty(validated, 'promptKindsVersion')
   Reflect.deleteProperty(validated, 'managerShortcutsVersion')
   Reflect.deleteProperty(validated, 'shortcutDestinationsVersion')
+  Reflect.deleteProperty(validated, 'shortcutVersions')
   if (change.shortcuts !== undefined) {
     for (const shortcut of change.shortcuts) {
       const destinationError = shortcutDestinationError(shortcut.destination)
@@ -191,8 +192,8 @@ export function setSettings(change: Partial<Settings>): Settings {
   }
   const next = { ...current, ...validated }
   const { calendarTimeZone: _zone, calendarRecurrenceVersion: _recurrenceVersion, cronStartWindowVersion: _windowVersion, promptKindsVersion: _kindsVersion, managerShortcutsVersion: _managerVersion, shortcutDestinationsVersion: _destinationVersion, ...persisted } = next
-  writePreferences(folder(), persisted)
-  settings = next
+  const shortcutVersions = writePreferences(folder(), persisted)
+  settings = shortcutVersions === undefined ? next : { ...next, shortcutVersions }
   for (const watcher of watchers) watcher(settings)
   return settings
 }
@@ -201,7 +202,7 @@ const reloadSettings = (): void => {
   let found: Settings
   try { found = readSettings() } catch { return }
   const { calendarTimeZone: _foundZone, calendarRecurrenceVersion: _foundRecurrenceVersion, cronStartWindowVersion: _foundWindowVersion, promptKindsVersion: _foundKindsVersion, managerShortcutsVersion: _foundManagerVersion, shortcutDestinationsVersion: _foundDestinationVersion, ...disk } = found
-  const { calendarTimeZone: _currentZone, calendarRecurrenceVersion: _currentRecurrenceVersion, cronStartWindowVersion: _currentWindowVersion, promptKindsVersion: _currentKindsVersion, managerShortcutsVersion: _currentManagerVersion, shortcutDestinationsVersion: _currentDestinationVersion, ...current } = getSettings()
+  const { calendarTimeZone: _currentZone, calendarRecurrenceVersion: _currentRecurrenceVersion, cronStartWindowVersion: _currentWindowVersion, promptKindsVersion: _currentKindsVersion, managerShortcutsVersion: _currentManagerVersion, shortcutDestinationsVersion: _currentDestinationVersion, shortcutVersions: _versions, ...current } = getSettings()
   if (isDeepStrictEqual(disk, current)) return
   const previous = settings
   settings = undefined

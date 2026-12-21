@@ -4,6 +4,7 @@ import type { TaskUsagePage, TaskUsageQuery } from './task-usage'
 import type { LinkKind } from './task-links'
 import type { ChecklistEdit, TaskChecklist } from './checklists'
 import type { ShortcutRun } from './shortcut-runs'
+import type { ShortcutVersion } from './configuration'
 import type { ShortcutDestinationChannel } from './shortcut-destinations'
 import type {
   TagChange,
@@ -205,6 +206,7 @@ return {
     onRun: (said: (run: ShortcutRun) => void): (() => void) => rendererTransport.listen('shortcuts:runChanged', said),
     destinations: (): Promise<readonly ShortcutDestinationChannel[]> => rendererTransport.invoke('shortcuts:destinations'),
     runs: (id?: string): Promise<readonly ShortcutRun[]> => rendererTransport.invoke('shortcuts:runs', id),
+    history: (id: string): Promise<readonly ShortcutVersion[]> => rendererTransport.invoke('shortcuts:history', id),
     save: (draft: ShortcutDraft): Promise<Shortcut> => rendererTransport.invoke('shortcuts:save', draft),
     remove: (id: string): void => rendererTransport.send('shortcuts:remove', id),
     postpone: (id: string, at: number): Promise<Shortcut> => rendererTransport.invoke('shortcuts:postpone', id, at),

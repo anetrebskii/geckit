@@ -54,6 +54,7 @@ import { applyReadyPlugin, installPlugin, providerPluginFailures, reinstallFaile
 import { instructionsFor, registerProviderInfo } from '../shared/providers'
 import type { SessionProvider } from '../shared/api'
 import type { CoreRuntime } from './runtime'
+import { shortcutVersions } from './configuration'
 import { dataDirectory } from './platform'
 import { runningSecrets } from './secrets'
 import type { SecretEntry, SecretLifetime } from '../shared/secrets'
@@ -267,6 +268,7 @@ export function application(runtime: CoreRuntime) {
     'orders:cancel': () => { planned = undefined },
     'shortcuts:destinations': () => runtime.channels.shortcutDestinations(),
     'shortcuts:runs': (id?: string) => runtime.shortcutRuns.all(id),
+    'shortcuts:history': (id: string) => shortcutVersions(dataDirectory(), id),
     'shortcuts:save': (draft: ShortcutDraft) => saveShortcut(draft),
     'shortcuts:remove': (id: string) => removeShortcut(id),
     'shortcuts:postpone': (id: string, at: number) => postponeShortcut(id, at),

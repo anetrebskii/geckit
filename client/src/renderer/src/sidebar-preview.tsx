@@ -167,6 +167,7 @@ const answers: Record<string, (...args: readonly RendererArgument[]) => unknown>
   'chat:git': () => undefined,
   'browser:state': () => ({ on: true, profiles: [], testing: { supported: true, profiles: [] } }),
   'shortcuts:runs': () => [],
+  'shortcuts:history': () => [],
   'shortcuts:destinations': () => [],
 }
 // With `live=<port>`, tags, the task list and settings go to a real service through a local bridge.

@@ -428,6 +428,7 @@ export function installGeckit(first: Link | undefined, boot: Boot, mac: string):
       onRun: (said) => listen('shortcuts:runChanged', said),
       destinations: () => call('shortcuts.destinations'),
       runs: (id) => call('shortcuts.runs', id),
+      history: (id) => call('shortcuts.history', id),
       save: (draft) => call('shortcuts.save', draft),
       remove: (id) => send('shortcuts.remove', id),
       postpone: (id, at) => call('shortcuts.postpone', id, at),

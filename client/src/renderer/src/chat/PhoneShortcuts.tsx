@@ -14,7 +14,7 @@ import { Menu } from '../ui/Menu'
 import { Sheet } from '../ui/Sheet'
 import { Page, Switch } from './PhoneKit'
 import { projectLabel } from './project'
-import { FIRST_CRON, NEW_LABEL, timetableSaid } from './PromptEditor'
+import { FIRST_CRON, NEW_LABEL, SavedVersion, timetableSaid } from './PromptEditor'
 import type { ShortcutChat } from './PromptEditor'
 import { assigneeOf, WhoMark } from './PromptRow'
 import { promptsOf } from './ShortcutList'
@@ -250,7 +250,7 @@ function Row({ chat, prompt, now, archived, busy: working, starting, run, onEdit
     <div className="phone-shortcut prompt-row" {...hold}>
       <WhoMark chat={chat} prompt={prompt} size={30} />
       <button type="button" className="phone-shortcut-text" onClick={onEdit}>
-        <span className="phone-row-title">{prompt.name}</span>
+        <span className="phone-row-title">{prompt.name} <SavedVersion settings={chat.settings} given={prompt} /></span>
         <span className="phone-shortcut-when">{line}</span>
         {prompt.destination === undefined ? null : <span className="shortcut-destination-summary">{destinationSummary(prompt.destination)}</span>}
       </button>

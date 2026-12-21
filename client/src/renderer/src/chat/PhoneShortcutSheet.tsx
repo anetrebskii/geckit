@@ -14,7 +14,7 @@ import { ShortcutDestinationFields, useShortcutDestination } from './ShortcutDes
 import { Menu } from '../ui/Menu'
 import { Cell, FullSheet, Switch } from './PhoneKit'
 import { projectLabel } from './project'
-import { FIRST_CRON, KIND_NAME, NEW_LABEL, REPEATS, timetableSaid, turned } from './PromptEditor'
+import { FIRST_CRON, KIND_NAME, NEW_LABEL, REPEATS, SavedVersion, timetableSaid, turned } from './PromptEditor'
 import type { Repeats, ShortcutChat } from './PromptEditor'
 
 export function ShortcutSheet({ chat, given, onClose }: { readonly chat: ShortcutChat; readonly given: ShortcutDraft; readonly onClose: () => void }): React.JSX.Element {
@@ -87,7 +87,7 @@ export function ShortcutSheet({ chat, given, onClose }: { readonly chat: Shortcu
   return (
     <>
       <FullSheet title={given.id === undefined ? NEW_LABEL[kind] : given.name || KIND_NAME[kind]} action={saving ? 'Saving...' : 'Save'} ready={ready} onAction={save} onClose={onClose}>
-        <div className="phone-task-label">Name</div>
+        <div className="phone-task-label">Name <SavedVersion settings={chat.settings} given={given} employees={chat.employees} /></div>
         <input className="phone-task-goal" autoFocus={given.id === undefined && given.name === ''} aria-label="Name" value={draft.name} placeholder={name === '' ? 'Morning check' : name} onChange={(event) => change({ name: event.target.value })} />
         <div className="phone-task-label">Prompt</div>
         <textarea className="phone-task-text" value={draft.prompt} placeholder="What to ask each time" onChange={(event) => change({ prompt: event.target.value })} />

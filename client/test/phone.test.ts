@@ -45,6 +45,7 @@ function macWith(
       const [, second, third] = message.args as [string, unknown, unknown]
       if (old && (message.name === 'chat.turns' || message.name === 'chat.turnsBefore' || message.name === 'chat.steps')) return answer(message.id, undefined, `No such call: ${message.name}`)
       if (message.name === 'settings.get') return answer(message.id, mac)
+      if (message.name === 'shortcuts.history') return answer(message.id, [])
       if (message.name === 'manager.view') return manager === undefined ? answer(message.id, undefined, 'No such call: manager.view') : answer(message.id, manager)
       if (team !== undefined && message.name === 'chat.list') return answer(message.id, team.rows)
       if (team !== undefined && message.name === 'employees.list') return team.employees === undefined ? answer(message.id, undefined, 'No such call: employees.list') : answer(message.id, team.employees)
@@ -115,6 +116,14 @@ describe('the phone over the link', () => {
     const both = await window.geckit.settings.set({ chatMode: 'plan', theme: 'system', workingAtOnce: 2 })
     expect(both).toMatchObject({ chatMode: 'plan', theme: 'system', profile: 'f' })
     expect(asked.filter((one) => one === 'settings.set')).toEqual(['settings.set'])
+  })
+
+  it('requests only the selected shortcut history on demand', async () => {
+    const mac = macWith([])
+    install(mac.link)
+    expect(mac.asked).not.toContain('shortcuts.history')
+    expect(await window.geckit.shortcuts.history('job')).toEqual([])
+    expect(mac.calls.at(-1)).toMatchObject({ name: 'shortcuts.history', args: ['job'] })
   })
 
   it('exports full host history and relays continuation choices independently of the phone transcript', async () => {

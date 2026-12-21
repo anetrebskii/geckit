@@ -22,3 +22,9 @@ Destination controls use the actual `ShortcutDestinations` component. Add `desti
 Add `surface=team` for the actual desktop Team detail, or `phone=1&surface=team` for PhoneTeam. Theme links return to the Shortcuts surface, so keep `surface=team` in the URL when reviewing Team in both themes. The Fail save control, or `window.shortcutFixture.failSave` on the direct phone page, rejects the native save boundary while preserving the real form handlers. The phone iframe has a separate window and fixture state.
 
 Recorded acceptance evidence and light/dark desktop/phone screenshots: [verification report](../../../../docs/reports/shortcut-destinations.md). No fixture path sends a result to a connected channel or starts a real task.
+
+For a saved repeating job, append `?edit=unassigned-two` to open Daily project plan with a synthetic v12 badge. Add `&theme=dark` or `&phone=1`. Change the name on desktop to check that Unsaved changes appears beside the saved number. Use `?edit=review` to check a manual shortcut without a version.
+
+Use `?kind=repeating` for the list with v1, v3 and v12. Use `?edit=unassigned-two&destination=legacy` to check the editor when the running service cannot supply versions.
+
+Open `?edit=manager-paused` and select History to compare three saved versions. Add `&history=error` for one failed request followed by a successful retry or `&history=empty` for an empty response. Add `&phone=1` for the phone sheet.

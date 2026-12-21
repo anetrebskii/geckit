@@ -13,6 +13,7 @@ import { clockText, dateField, dayText, civilDay, kindOf, onceError, onceFrom, s
 import type { PromptKind } from '../../../shared/prompt-kinds'
 import { saveShortcut } from '../../../shared/shortcut-save'
 import { shortcutChecklist } from '../../../shared/checklists'
+import { ShortcutHistory } from './ShortcutHistory'
 import { ChecklistField } from './ChecklistField'
 import { draftKey, keepDraft, keptDraft } from './prompt-drafts'
 import { CustomRecurrence } from './CustomRecurrence'
@@ -36,6 +37,17 @@ export const REPEATS: readonly { readonly value: Repeats; readonly label: string
   { value: 'custom', label: 'Custom...' },
   { value: 'cron', label: 'Cron' },
 ]
+
+export function SavedVersion({ settings, given, employees }: Pick<ShortcutChat, 'settings'> & { readonly given: ShortcutDraft; readonly employees?: ShortcutChat['employees'] }): React.JSX.Element | null {
+  if (given.id === undefined || kindOf(given) !== 'repeating') return null
+  const version = settings.shortcutVersions?.[given.id]
+  const available = typeof version === 'number'
+  return <>
+    {available ? <span className="shortcut-chip" title="Saved version">v{version}</span>
+      : employees === undefined ? null : <span className="shortcut-chip paused">Version unavailable</span>}
+    {employees === undefined ? null : <ShortcutHistory id={given.id} name={given.name} employees={employees} available={available} />}
+  </>
+}
 
 /** Where a new timetable starts. */
 export const FIRST_CRON = '0 9 * * 1-5'
@@ -271,6 +283,7 @@ export function PromptEditor({
         <button type="button" className="shortcut-crumb" title={`Back to ${PAGE_NAME[kind]}`} onClick={leave}>{PAGE_NAME[kind]}</button>
         <span className="shortcut-crumb-sep" aria-hidden="true">/</span>
         <h2 className="shortcut-heading">{given.id === undefined ? NEW_LABEL[kind] : given.name.trim() || KIND_NAME[kind]}</h2>
+        <SavedVersion settings={chat.settings} given={given} employees={chat.employees} />
         {dirty ? <span className="shortcut-chip draft" title="Changes are kept as a draft until you save">Unsaved changes</span> : null}
       </header>
 

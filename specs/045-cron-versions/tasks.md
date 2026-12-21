@@ -12,3 +12,8 @@
 ## Verification
 
 - [x] T004 Run client checks and review the diff against docs/ux/cron-versions.md.
+- [x] T005 [US1] Show the saved version in client/src/renderer/src/chat/PromptEditor.tsx and PhoneShortcutSheet.tsx and verify the host data and browser fixture.
+- [x] T006 [P] [US3] Wire shortcuts:history in client/src/core/application.ts, client/src/main/index.ts and desktop and phone transports.
+- [x] T007 [P] [US3] Compare saved fields in client/src/shared/shortcut-changes.ts with tests.
+- [x] T008 [US3] Build the dialog in client/src/renderer/src/chat/ShortcutHistory.tsx and exercise it in the desktop and phone fixture.
+- [x] T009 [US3] Show inline edits in client/src/renderer/src/chat/ShortcutHistory.tsx and test exact reconstruction and rendering.

@@ -1,15 +1,19 @@
 ---
 name: schedule-tasks
-description: Create, describe or revise GeckIt repeating tasks, shortcuts and scheduled prompts - context-only prompt, steps as checklist items with pushes and publications review-checked, CRON or built-in timetables. Use for scheduled worker jobs and Manager coordination, checking existing shortcuts, execution timezone, overlap and saved configuration.
+description: Create, edit and inspect GeckIt scheduled jobs, CRON schedules, shortcuts and one-time prompts for workers and Manager. Use for current and previous versions, comparing changes, tracing Slack or Discord results, and checking timing or delivery.
 ---
 
-# Schedule recurring GeckIt work
+# Manage GeckIt scheduled jobs
 
 ## Purpose
 
-Save a recurring worker assignment or Manager request as a GeckIt shortcut. Use the product scheduler, not an OS crontab or a provider-specific automation.
+Inspect or schedule a worker assignment or Manager request saved as a GeckIt shortcut. Use the product scheduler, not an OS crontab or a provider-specific automation.
 
-## Inputs
+## Inspect a job or channel update
+
+For a read-only question, use [job versions and channel runs](references/schedules.md) on the computer that owns the schedule. Identify the job by ID. Report the current version, the requested differences or the version that produced a specific result. Stop after inspection. Never run or edit a job to answer a history question.
+
+## Inputs for creating or changing a job
 
 Establish the requested outcome, project, frequency, local time, execution computer and timezone. Choose worker execution for substantive work or Manager execution for coordination. Read [schedule commands and semantics](references/schedules.md) before saving.
 
@@ -29,7 +33,7 @@ Ask when the requested frequency, time or target cannot be determined from the r
 
 ## Output
 
-Reply in the person's language with shortcut ID, target, project, timetable in words and its timezone, enabled state and completion condition. Label configuration verification separately from an observed run. Report any unresolved execution dependency.
+After saving, reply in the person's language with shortcut ID, current version when available, target, project, timetable in words and its timezone, enabled state and completion condition. Label configuration verification separately from an observed run. Report any unresolved execution dependency.
 
 ## Verification
 

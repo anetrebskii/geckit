@@ -23,9 +23,9 @@ const employees: Employee[] = [
   { id: 'long', name: 'Alexandra A Very Long Employee Name That Must Remain Readable', role: 'Editor', description: '', avatar: 'employee-04', archived: false, revision: 1 },
 ]
 const base: Pick<Shortcut, 'root' | 'mode' | 'on' | 'since' | 'provider'> = { root: project, mode: 'auto', on: true, since: Date.now(), provider: 'claude' }
-let settings: ShortcutChat['settings'] = { ...DEFAULT_SETTINGS, projects: [project], chatProviders: ['claude'], calendarRecurrenceVersion: 1, cronStartWindowVersion: 1, managerShortcutsVersion: 1, ...(destinationMode === 'legacy' ? {} : { shortcutDestinationsVersion: 1 }), shortcuts: [
+let settings: ShortcutChat['settings'] = { ...DEFAULT_SETTINGS, projects: [project], ...(destinationMode === 'legacy' ? {} : { shortcutVersions: { 'manager-paused': 3, archived: 1, 'unassigned-two': 12 } }), chatProviders: ['claude'], calendarRecurrenceVersion: 1, cronStartWindowVersion: 1, managerShortcutsVersion: 1, ...(destinationMode === 'legacy' ? {} : { shortcutDestinationsVersion: 1 }), shortcuts: [
   { ...base, target: 'manager', id: 'manager-manual', name: 'Check recordings with Manager', prompt: 'Check new recordings and create tasks; preserve recordings and avoid duplicate tasks.' },
-  { ...base, target: 'manager', id: 'manager-paused', name: 'Paused Manager cron', prompt: 'Check recordings and create tasks.', cron: '0 9 * * 1-5', on: false },
+  { ...base, target: 'manager', id: 'manager-paused', name: 'Paused Manager cron', prompt: 'Check recordings and create tasks.\nInclude links.', cron: '0 9 * * 1-5', on: false },
   { ...base, destination: { channel: 'channel:discord', destination: destinationMode === 'unavailable' ? 'deleted' : 'general', label: destinationMode === 'unavailable' ? '#removed-channel' : '#general · GeckIt' }, id: 'review', name: 'Review pending pull requests', prompt: 'Review pending pull requests and report actionable findings.', employeeId: 'engineer' },
   { ...base, id: 'writing', model: 'opus', name: 'Prepare product update', prompt: 'Write a product update using the approved feature list.', employeeId: 'writer' },
   { ...base, id: 'archived', name: 'Archived research timetable', prompt: 'Summarize the research queue.', employeeId: 'archived', cron: '0 9 * * 1-5' },
@@ -44,12 +44,31 @@ const destinations: readonly ShortcutDestinationChannel[] = [
   { id: 'channel:telegram', name: 'Telegram', supported: false, destinations: [] },
 ]
 const runListeners = new Set<Parameters<Geckit['shortcuts']['onRun']>[0]>()
+let historyRetried = false
 const shortcuts: Geckit['shortcuts'] = {
   onRun: (listener) => { runListeners.add(listener); return () => { runListeners.delete(listener) } },
   destinations: async () => {
     if (destinationMode === 'loading') return new Promise(() => undefined)
     if (destinationMode === 'error') throw new Error('Fixture discovery unavailable')
     return destinations
+  },
+  history: async (id) => {
+    const saved = settings.shortcuts.find((job) => job.id === id)
+    if (saved === undefined || params.get('history') === 'empty') return []
+    if (params.get('history') === 'error' && !historyRetried) {
+      historyRetried = true
+      throw new Error('Fixture history unavailable')
+    }
+    const count = settings.shortcutVersions?.[id] ?? 0
+    return Array.from({ length: count }, (_, index) => ({
+      version: index + 1,
+      recordedAt: Date.UTC(2026, 11, 9 + index, 15, 30),
+      shortcut: index === count - 1 ? saved : {
+        ...saved, on: true, cron: index === 0 ? '0 8 * * *' : '0 9 * * 1-5',
+        prompt: index === 0 ? 'Check incoming voice memos.' : 'Check new recordings and create reminders.\nInclude links.',
+        name: index < 2 ? saved.name : `Daily plan for team ${String(index)}`,
+      },
+    }))
   },
   runs: async () => {
     const one = settings.shortcuts.find((one) => one.id === 'review')
@@ -92,7 +111,7 @@ const { PhoneTeam } = await import('../../../src/renderer/src/employees/PhoneTea
 function Fixture(): React.JSX.Element {
   const [current, setCurrent] = useState(settings)
   const [open, setOpen] = useState(true)
-  const [editing, setEditing] = useState<ShortcutDraft>()
+  const [editing, setEditing] = useState<ShortcutDraft | undefined>(() => settings.shortcuts.find((job) => job.id === params.get('edit')))
   const [, renderEvidence] = useState(0)
   useEffect(() => {
     const update = (next: ShortcutChat['settings']): void => { setCurrent(next); renderEvidence((revision) => revision + 1) }
@@ -100,11 +119,12 @@ function Fixture(): React.JSX.Element {
     return () => { listeners.delete(update) }
   }, [])
   const chat: ShortcutChat & Pick<Parameters<typeof Team>[0]['chat'], 'change'> = { change: (change) => { settings = { ...settings, ...change }; publish() }, settings: current, root: project, employees, everyone: [], goTo: (id) => { fixture.navigations.push(id) } }
+  const kind = params.get('kind') === 'repeating' ? 'repeating' : 'shortcut'
   const preview = params.get('preview') === 'phone'
   const theme = document.documentElement.dataset['theme'] ?? 'light'
   const editTeam: Parameters<typeof Team>[0]['onShortcut'] = (edit) => { const draft = typeof edit === 'string' ? settings.shortcuts.find((one) => one.id === edit) : edit; if (draft !== undefined) setEditing(draft) }
   const editor = editing === undefined ? null : phone ? <ShortcutSheet key={editing.id ?? 'new'} chat={chat} given={editing} onClose={() => setEditing(undefined)} /> : <ShortcutList chat={chat} start={editing.id ?? editing} only onClose={() => setEditing(undefined)} />
-  const content = team ? <>{phone ? <div className="phone-home"><PhoneTeam chat={chat} back="Settings" first="engineer" onBack={() => setOpen(false)} onEdit={setEditing} /></div> : <Team chat={chat} first="engineer" onClose={() => setOpen(false)} onOpen={chat.goTo} onShortcut={editTeam} />}{editor}</> : !open ? <button type="button" className="quiet" onClick={() => setOpen(true)}>Open Shortcuts</button> : phone ? <div className="phone-home"><PhoneShortcuts chat={chat} back="Settings" onBack={() => setOpen(false)} onEdit={setEditing} />{editing === undefined ? null : <ShortcutSheet key={editing.id ?? 'new'} chat={chat} given={editing} onClose={() => setEditing(undefined)} />}</div> : <ShortcutList chat={chat} start="list" onClose={() => setOpen(false)} />
+  const content = team || params.has('edit') ? <>{phone ? <div className="phone-home"><PhoneTeam chat={chat} back="Settings" first="engineer" onBack={() => setOpen(false)} onEdit={setEditing} /></div> : <Team chat={chat} first="engineer" onClose={() => setOpen(false)} onOpen={chat.goTo} onShortcut={editTeam} />}{editor}</> : !open ? <button type="button" className="quiet" onClick={() => setOpen(true)}>Open Shortcuts</button> : phone ? <div className="phone-home"><PhoneShortcuts kind={kind} chat={chat} back="Settings" onBack={() => setOpen(false)} onEdit={setEditing} />{editing === undefined ? null : <ShortcutSheet key={editing.id ?? 'new'} chat={chat} given={editing} onClose={() => setEditing(undefined)} />}</div> : <ShortcutList kind={kind} chat={chat} start="list" onClose={() => setOpen(false)} />
   if (phone) return <>{content}<div className="shortcut-fixture-evidence" aria-live="polite">Saves: {fixture.saves.length}; runs: {fixture.runs.length}; last assignment: {fixture.saves.at(-1)?.employeeId ?? 'none'}</div></>
   return <>
     <nav className="shortcut-fixture-controls" aria-label="Fixture preview">
