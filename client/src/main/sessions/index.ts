@@ -1745,7 +1745,7 @@ export class Sessions {
         ...(reasoning !== undefined ? { reasoning } : this.#provider(providerOf(id), live?.transport).nativeGoals ? { reasoning: actualReasoning ?? '' } : {}),
         ...(actualReasoning === undefined ? {} : { actualReasoning }),
         ...(note?.answeredAt === undefined ? {} : { answeredAt: note.answeredAt }),
-        ...(note?.readBy === undefined ? {} : { readBy: note.readBy }),
+        ...this.#readBy(note),
         ...(note?.seen === undefined ? {} : { seen: note.seen }),
         ...(live?.remote === undefined ? {} : { remote: live.remote }),
         ...(tasks.length === 0 ? {} : { tasks }),
@@ -4519,7 +4519,7 @@ export class Sessions {
     const family = providerOf(id)
     if (family !== 'claude' && family !== 'codex' && !this.#providers.plugins.has(family)) return
     const unread = this.#deps.notes.all()[id]?.unread === true
-    this.#note(id, { seen: this.#now(), ...(unread ? { unread: false, ...this.#readHere(id) } : {}) })
+    this.#note(id, { seen: this.#now(), ...(unread ? { unread: false } : {}) })
     if (unread) this.#changed()
     if (this.#deps.notes.all()[id]?.prepared !== undefined) return
     if (this.#provider(providerOf(id)).nativeGoals) {
@@ -4535,18 +4535,21 @@ export class Sessions {
   /** Taken as read without being opened: the mark on the row is pressed. */
   read(id: string): void {
     if (this.#deps.notes.all()[id]?.unread !== true) return
-    this.#note(id, { unread: false, ...this.#readHere(id) })
+    this.#note(id, { unread: false })
     this.#changed()
   }
 
   /** Who is signed in on this computer, whose reading here and on their other devices is one. */
   setOwner(email: Person['email'] | undefined): void {
+    if (this.#owner === email) return
     this.#owner = email
+    this.#changed()
   }
 
-  /** What a read here says to the owner's other devices. */
-  #readHere(id: string, at = this.#deps.notes.all()[id]?.answeredAt): Pick<SessionNote, 'readBy'> {
-    return this.#owner === undefined || at === undefined ? {} : { readBy: { ...this.#deps.notes.all()[id]?.readBy, [this.#owner]: at } }
+  /** Who read its last answer; what is read here the owner read, also from before they signed in. */
+  #readBy(note: SessionNote | undefined): Pick<ChatSession, 'readBy'> {
+    if (this.#owner !== undefined && note?.answeredAt !== undefined && note.unread !== true) return { readBy: { ...note.readBy, [this.#owner]: note.answeredAt } }
+    return note?.readBy === undefined ? {} : { readBy: note.readBy }
   }
 
   /** What someone read on another device of theirs: each conversation, and the answer they read. */
@@ -5089,7 +5092,7 @@ export class Sessions {
       case 'done': {
         live.state = 'idle'
         live.stands = live.said
-        this.#note(live.id, { answeredAt: now, unread: this.#watching !== live.id, ...(this.#watching === live.id ? this.#readHere(live.id, now) : {}) })
+        this.#note(live.id, { answeredAt: now, unread: this.#watching !== live.id })
         this.#tell(live, 'Finished', live.said === '' ? 'Answered.' : live.said, false)
         break
       }

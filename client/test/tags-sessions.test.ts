@@ -64,8 +64,13 @@ describe('tags on a task note', () => {
     sessions.readAs('dana@example.com', [[id, 5]])
     expect(notes.all()[id]?.unread).toBe(false)
     notes.set(id, { ...notes.all()[id], answeredAt: 8, unread: true })
+    const readBy = async () => (await sessions.list(['/project'])).find((one) => one.id === id)?.readBy
+    expect(await readBy()).toEqual({ 'sam@example.com': 5, 'dana@example.com': 5 })
     sessions.read(id)
-    expect(notes.all()[id]?.readBy).toEqual({ 'sam@example.com': 5, 'dana@example.com': 8 })
+    expect(await readBy()).toEqual({ 'sam@example.com': 5, 'dana@example.com': 8 })
+    // Read here before its owner signed in.
+    notes.set(id, { ...notes.all()[id], readBy: undefined })
+    expect(await readBy()).toEqual({ 'dana@example.com': 8 })
   })
 
   it('refuses a task that is gone', () => {
