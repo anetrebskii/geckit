@@ -17781,3 +17781,252 @@ html.phone .phone-cell-value .employee-assignment { display: flex; justify-conte
 .revision-text del { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); text-decoration: line-through; }
 .revision-text ins { color: var(--accent); background: var(--accent-soft); text-decoration: underline; text-underline-offset: 2px; }
 .revision-text del + ins { margin-inline-start: 0.25em; }
+
+/* The optional account: the person's initial, the card over the sidebar's corner, and the sheet on the phone. */
+.account-face {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-inline: -2px;
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--accent);
+  border-radius: 50%;
+}
+
+.account-face.off {
+  color: var(--text-dim);
+  background: var(--fill-strong);
+}
+
+img.account-face {
+  object-fit: cover;
+}
+
+img.account-face.off {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+
+.account-face.large {
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.account-card {
+  display: flex;
+  flex-direction: column;
+  width: 296px;
+  padding: 6px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.account-card:focus {
+  outline: none;
+}
+
+.account-card p {
+  margin: 0;
+  color: var(--text-dim);
+}
+
+.account-card h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.account-part {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px;
+}
+
+.account-part + .account-part,
+.account-part + .account-rows {
+  padding-block-start: 12px;
+  margin-block-start: 6px;
+  border-block-start: 1px solid var(--border);
+}
+
+.account-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.account-part + .account-rows {
+  padding-block-start: 6px;
+}
+
+.account-rows button {
+  padding: 6px 8px;
+  color: var(--text);
+  text-align: start;
+  border-radius: 5px;
+}
+
+.account-rows button:hover {
+  background: var(--bg-hover);
+}
+
+.account-rows button.danger:hover {
+  color: var(--danger);
+}
+
+.account-card button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.account-who {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+}
+
+.account-who > div {
+  min-width: 0;
+}
+
+.account-who strong,
+.account-who div span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-who strong {
+  font-weight: 600;
+}
+
+.account-who div span,
+.account-hint {
+  font-size: 12px;
+}
+
+.account-who div span {
+  color: var(--text-faint);
+}
+
+.account-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.account-google {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 32px;
+  color: var(--text);
+  font-weight: 500;
+  background: var(--bg-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+}
+
+.account-google:hover {
+  background: var(--bg-hover);
+}
+
+.account-google:disabled {
+  opacity: 0.5;
+}
+
+.account-card .account-wrong,
+.account-wrong {
+  color: var(--danger);
+}
+
+.phone .place-menu-item .account-face {
+  width: 26px;
+  height: 26px;
+  font-size: 14px;
+}
+
+.phone .account-google {
+  gap: 10px;
+  min-height: 50px;
+  font-size: 17px;
+  font-weight: 600;
+  border-radius: 12px;
+}
+
+.phone .account-wrong {
+  margin: 0 16px 12px;
+  font-size: 15px;
+  text-align: center;
+}
+
+.account-top {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+  padding: 6px 8px 18px;
+  text-align: center;
+}
+
+.account-top h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.account-top p {
+  max-width: 32ch;
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.account-top .account-face.large {
+  width: 56px;
+  height: 56px;
+  margin-block-end: 6px;
+  font-size: 24px;
+}
+
+.account-kept {
+  margin: 12px 16px 0;
+  color: var(--text-faint);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.account-after {
+  margin-top: 10px;
+}
+
+/* Who sent a message or had a hand in a task, where it was someone else. */
+.mine-by {
+  margin-bottom: 2px;
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.phone .mine-by {
+  font-size: 13px;
+}
+
+.task-people {
+  overflow: hidden;
+  color: var(--text-faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

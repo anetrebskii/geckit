@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { DEFAULT_SETTINGS } from '../../shared/api'
 import type { ChatSession, Settings, Shortcut, TagChange, TaskTag } from '../../shared/api'
 import { changedTags, cleanTagName, findTag } from '../../shared/tags'
+import type { AccountView } from '../../shared/account'
 import type { ChannelsView } from '../../shared/channels'
 import type { HostView } from '../../shared/hosts'
 import { DEFAULT_MANAGER_CONFIG, MANAGER_MAIN_THREAD } from '../../shared/manager'
@@ -28,6 +29,14 @@ const questions = [
   session('question-2', 'Which model is cheaper for long runs?', query.has('questionAsks') ? 'asks' : 'idle', { question: true }),
 ]
 let sessions: ChatSession[] = [...waiting, session('working', 'Build the sidebar', 'working'), session('done', 'Fix the board scroll', 'idle'), ...questions]
+// With `account=out|waiting|late|expired|signed`, who is signed in here, and `photo` their picture; with `people`, tasks and a message from others.
+const me = { name: 'Alex Example', email: 'alex@example.com' }
+const dana = { name: 'Dana Whitfield-Montgomery', email: 'dana@example.com' }
+const sam = { name: 'Sam Lee', email: 'sam@example.com' }
+const face = ((): string => { const canvas = Object.assign(document.createElement('canvas'), { width: 96, height: 96 }); const paint = canvas.getContext('2d'); if (paint !== null) { paint.fillStyle = '#7aa7d9'; paint.fillRect(0, 0, 96, 96); paint.fillStyle = '#f2d3b8'; paint.beginPath(); paint.arc(48, 38, 18, 0, 7); paint.arc(48, 96, 34, 0, 7); paint.fill() } return canvas.toDataURL('image/jpeg') })()
+const mine = { person: me, ...(query.has('photo') ? { photo: face } : {}) }
+let account: AccountView = { state: (query.get('account') ?? 'out') as AccountView['state'], ...(['signed', 'expired'].includes(query.get('account') ?? '') ? mine : {}) }
+if (query.has('people')) sessions = sessions.map((one, index) => index === 0 ? { ...one, by: dana, moves: [{ at: at - 60_000, status: 'progress', before: 'todo', attribution: { executor: 'user', origin: 'phone', person: sam } }] } : index === 1 ? { ...one, by: dana } : { ...one, by: me })
 // With `tags`, a catalog of five and tasks carrying none, two and all five, so chips, "+N", the picker and Filters can be reviewed.
 const taskTags: TaskTag[] = query.has('tags') ? ['Release', 'Client', 'Bug', 'Waiting on design review', 'Later'].map((name, color) => ({ id: `tag-${String(color)}`, name, color, used: at - color * 60_000 })) : []
 if (query.has('tags')) sessions = sessions.map((one, index) => (one.question === true ? one : index % 3 === 0 ? { ...one, tags: ['tag-0', 'tag-1'] } : index % 3 === 1 ? { ...one, tags: taskTags.map((tag) => tag.id) } : one))
@@ -100,6 +109,11 @@ const unknown = new Set<string>()
 const calls = new Map<string, number>()
 const answers: Record<string, (...args: readonly RendererArgument[]) => unknown> = {
   'settings:get': () => settings,
+  'account:view': () => account,
+  'account:signIn': () => { if (query.has('accountDown')) return Promise.reject(new Error('GeckIt could not reach the sign-in service. Check the connection and try again.')); account = { ...account, state: 'waiting' }; tell('account:changed', account); setTimeout(() => { if (account.state === 'waiting') { account = { state: 'signed', ...mine }; tell('account:changed', account) } }, number('signsIn', 4000)); return undefined },
+  'account:cancel': () => { account = { state: 'out' }; tell('account:changed', account) },
+  'account:signOut': () => { account = { state: 'out' }; tell('account:changed', account) },
+  'account:remove': () => { if (query.has('accountDown')) return Promise.reject(new Error('GeckIt could not reach the sign-in service. Check the connection and try again.')); account = { state: 'out' }; tell('account:changed', account); return undefined },
   'time:activity': () => query.get('time') === 'error' ? Promise.reject(new Error('Cannot read activity.')) : query.get('time') === 'slow' ? new Promise(() => undefined) : activityFixture(query.get('time')),
   'time:today': () => activityFixture(query.get('time')).at(-1),
   'settings:set': (change) => { settings = { ...settings, ...(change as Partial<Settings>) }; keep(); tell('settings:changed', settings); return settings },
@@ -162,7 +176,7 @@ const answers: Record<string, (...args: readonly RendererArgument[]) => unknown>
   'secrets:prepare': () => Promise.reject(new Error('Manage secrets on the computer.')),
   'chat:account': () => ({ provider: 'claude', here: true, signedIn: true, plan: 'Max' }),
   'chat:plans': () => [],
-  'chat:items': () => ({ items: [{ kind: 'mine', id: 'one', text: 'Make the sidebar fold below 884 px.' }, { kind: 'theirs', id: 'two', text: 'Done. The sidebar shows icons only below 884 px.' }], earlier: 0 }),
+  'chat:turns': () => ({ items: [{ kind: 'mine', id: 'one', text: 'Make the sidebar fold below 884 px.', ...(query.has('people') ? { by: dana } : {}) }, { kind: 'theirs', id: 'two', text: 'Done. The sidebar shows icons only below 884 px.' }], left: 0 }),
   'chat:models': () => [],
   'chat:git': () => undefined,
   'browser:state': () => ({ on: true, profiles: [], testing: { supported: true, profiles: [] } }),

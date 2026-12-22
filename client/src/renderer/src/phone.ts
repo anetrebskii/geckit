@@ -1,4 +1,5 @@
 // Obsolete: window.geckit over the old phone link. The app no longer opens it (spec 035); a phone works through the computer's service, and the old link carries only the screen.
+import { ownAccount } from './own-account'
 import type { Geckit } from '../../preload'
 import type { ChatSession, SessionImage, SessionItem, ScreenControlled, SessionNotice, Settings } from '../../shared/api'
 import { isRemote } from '../../shared/hosts'
@@ -333,6 +334,7 @@ export function installGeckit(first: Link | undefined, boot: Boot, mac: string):
   let toShow: string | undefined
 
   const phone: Geckit = {
+    account: ownAccount(),
     time: { mark: nothing, watch: nothing, watchManager: nothing, today: async () => undefined, activity: async () => undefined, onChanged: never },
     platform: boot.platform,
     home: boot.home,

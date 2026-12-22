@@ -9,6 +9,7 @@ class BridgeController: CAPBridgeViewController {
         bridge?.registerPluginInstance(RecordingPlugin())
         bridge?.registerPluginInstance(LocalPagePlugin())
         bridge?.registerPluginInstance(PushKeysPlugin())
+        bridge?.registerPluginInstance(SignInPlugin())
     }
 }
 

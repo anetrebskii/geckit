@@ -12,6 +12,9 @@ import { application } from '../core/application'
 import { exportConfiguration, stageConfigurationImport } from '../core/configuration-transfer'
 import type { CoreEvents } from '../core/events'
 import type { CoreRuntime } from '../core/runtime'
+import { asPerson } from '../core/person'
+import type { AccountView } from '../shared/account'
+import type { ServiceAccount } from './account'
 import type { SessionListChange } from '../core/session-list-sync'
 import { initializeVault, isVaultEnvelope } from '../core/vault'
 import { secretsAt } from '../main/hosts/secrets'
@@ -25,6 +28,7 @@ export type ServiceEvents = CoreEvents & {
   'core:trash': (id: string, path: string) => void
   'core:scale': (id: string, image: SessionImage, width: number) => void
   'core:idle': (id: string) => void
+  'account:changed': (view: AccountView) => void
   'core:tabVideo': (event: TabVideoEvent) => void
 }
 export type MigratedHostSecret = Pick<HostConfig, 'id'> & Required<Pick<HostDraft, 'password'>>
@@ -191,8 +195,9 @@ export function migrateSecrets(directory: string, security: ServiceSecurity, req
   return migrationState(directory, security, legacy)
 }
 
-export function serviceApplication(runtime: CoreRuntime, directory: string, security: ServiceSecurity, native: ReturnType<typeof nativeRequests>, remote?: RemoteAccess, computers?: RemoteComputers, scaler?: ReturnType<typeof nativeScaler>, idler?: ReturnType<typeof nativeIdle>) {
-  const core = application(runtime)
+export function serviceApplication(runtime: CoreRuntime, directory: string, security: ServiceSecurity, native: ReturnType<typeof nativeRequests>, remote?: RemoteAccess, computers?: RemoteComputers, scaler?: ReturnType<typeof nativeScaler>, idler?: ReturnType<typeof nativeIdle>, account?: ServiceAccount) {
+  // What the desktop asks for is asked by the person signed in here.
+  const core = Object.fromEntries(Object.entries(application(runtime)).map(([name, run]) => [name, (...args: never[]) => asPerson(account?.person(), () => (run as (...args: never[]) => unknown)(...args))])) as unknown as ReturnType<typeof application>
   const desktop = {
     'remote:pair': () => { if (remote === undefined) throw new Error('Remote access unavailable.'); return remote.pair() },
     'remote:enable': (signal?: string) => { if (remote === undefined) throw new Error('Remote access unavailable.'); return remote.enable(signal) },
@@ -203,6 +208,12 @@ export function serviceApplication(runtime: CoreRuntime, directory: string, secu
     'remote:cancel': (id: string) => remote?.cancel(id),
     'remote:devices': () => remote?.devices(),
     'remote:revoke': (id: string) => remote?.revoke(id),
+    'account:view': (): AccountView => account?.view() ?? { state: 'out' },
+    'account:signIn': () => { if (account === undefined) throw new Error('Accounts are unavailable.'); return account.signIn() },
+    'account:cancel': () => account?.cancel(),
+    'account:signOut': () => account?.signOut(),
+    'account:remove': () => account?.remove(),
+    'account:here': (using: boolean) => account?.here(using),
     'computers:product': (name: string, args: readonly string[]) => { if (computers === undefined) throw new Error('Computers unavailable.'); return computers.product(name, args) },
     'computers:add': (code: string) => { if (computers === undefined) throw new Error('Computers unavailable.'); return computers.add(code) },
     'computers:list': () => computers?.list() ?? [],

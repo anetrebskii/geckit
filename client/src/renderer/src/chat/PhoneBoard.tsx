@@ -1,3 +1,4 @@
+import { useTaskPeople } from '../own-account'
 import { awaitingApproval, checklistDone, checklistProgress } from '../../../shared/checklists'
 import { AssignSheet, EmployeeAvatar, EmployeeFilter } from '../employees/Employees'
 import { ProviderIcon } from './ProviderIcon'
@@ -651,6 +652,7 @@ export function RowBody({
   const started = startedLine(chat.sessions, session.id)
   const asking = ((child) => (child === undefined ? undefined : childNeedsLine(child)))(childNeedingYou(session, chat.sessions))
   const employee = session.question === true || session.manager === true ? undefined : chat.employeesById.get(session.employeeId ?? '')
+  const people = useTaskPeople(session)
   return (
     <>
       <span className={`phone-dot ${away === undefined ? stands.tone : 'away'}`} />
@@ -678,6 +680,7 @@ export function RowBody({
             {projectLabel(homeOf(session))}
           </span>
           {employee === undefined ? null : <span className="phone-row-employee"><EmployeeAvatar employee={employee} />{employee.name.split(/\s+/)[0]}</span>}
+          {people === undefined ? null : <span className="task-people">{people.line}</span>}
           <Tags session={session} marked={false} />
           <TagChips tags={chat.tagsOf(session)} />
           {session.status === 'blocked' ? <span className="phone-row-tag blocked">Blocked</span> : null}

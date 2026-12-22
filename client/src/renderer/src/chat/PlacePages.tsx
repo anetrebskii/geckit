@@ -1,3 +1,4 @@
+import { AccountButton } from '../ui/Account'
 import { useEffect, useState } from 'react'
 
 import { Activity } from './Activity'
@@ -130,6 +131,7 @@ export function AppNav({
           <Icon name="settings" />
           <span className="nav-name">Settings</span>
         </button>
+        <AccountButton folded={folded} />
       </div>
     </nav>
   )

@@ -888,6 +888,7 @@ function DeviceRow({ device }: { readonly device: DeviceView }): React.JSX.Eleme
         <div className="browser-profile-lines">
           <div className="browser-profile-title">
             <strong>{device.name}</strong>
+            {device.person === undefined ? null : <span className="browser-profile-status" title={device.person.email}>{device.person.name}</span>}
             {device.live ? <span className="browser-profile-status on">Connected</span> : null}
           </div>
           <p className="secret-row-line faint">{device.live || device.seen === undefined ? `Added ${dayOf(device.created)}` : `Last connected ${whenOf(device.seen)}`}</p>

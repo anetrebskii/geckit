@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		2AA2E460DD8823E0466B694F /* PushKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F69770131133032F8E56B7A /* PushKeys.swift */; };
+		5C1D0A7E94B24F60A1E3C901 /* SignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C1D0A7E94B24F60A1E3C902 /* SignIn.swift */; };
 		2FAD9763203C412B000D30F8 /* config.xml in Resources */ = {isa = PBXBuildFile; fileRef = 2FAD9762203C412B000D30F8 /* config.xml */; };
 		416061D1B714A415D25DA6FB /* NotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 479C5E88EF35E0CA3B31E95E /* NotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		49ABC1B70ED33097753942C0 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E3D0D43B7775F4375372DA3C /* Foundation.framework */; };
@@ -53,6 +54,7 @@
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
 		3A2CEC6DD36FF409C8A6C63E /* NotificationService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
 		3F69770131133032F8E56B7A /* PushKeys.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PushKeys.swift; sourceTree = "<group>"; };
+		5C1D0A7E94B24F60A1E3C902 /* SignIn.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SignIn.swift; sourceTree = "<group>"; };
 		479C5E88EF35E0CA3B31E95E /* NotificationService.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		50379B222058CBB4000EE86E /* capacitor.config.json */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.json; path = capacitor.config.json; sourceTree = "<group>"; };
 		504EC3041FED79650016851F /* App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -137,6 +139,7 @@
 				2FAD9762203C412B000D30F8 /* config.xml */,
 				50B271D01FEDC1A000F3C39B /* public */,
 				3F69770131133032F8E56B7A /* PushKeys.swift */,
+				5C1D0A7E94B24F60A1E3C902 /* SignIn.swift */,
 				9E8390B489C737AB17E9A09A /* App.entitlements */,
 			);
 			path = App;
@@ -283,6 +286,7 @@
 				D1C7A0032FE993A70072D4E8 /* Recording.swift in Sources */,
 				D1C7A0052FE993A70072D4E8 /* LocalPage.swift in Sources */,
 				2AA2E460DD8823E0466B694F /* PushKeys.swift in Sources */,
+				5C1D0A7E94B24F60A1E3C901 /* SignIn.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

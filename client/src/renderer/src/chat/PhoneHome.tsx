@@ -1,3 +1,4 @@
+import { PhoneAccount } from '../ui/Account'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { Activity } from './Activity'
@@ -175,7 +176,7 @@ export function PhoneHome({
           <div className="place-menu-group">Workspace</div>
           {WORKSPACE_PLACES.map(item)}
         </div>
-        <div className="place-menu-foot">{item({ id: 'settings', name: 'Settings', icon: 'settings' })}</div>
+        <div className="place-menu-foot">{item({ id: 'settings', name: 'Settings', icon: 'settings' })}<PhoneAccount /></div>
       </nav>
       {switching && source !== undefined ? <Menu anchor={new DOMRect()} title="Computer" chosen={source.server.id} choices={computerChoices(computers, false)} onPick={(id) => { setSwitching(false); setMenu(false); chooseComputer(id) }} onClose={() => setSwitching(false)} /> : null}
       {saying ? <PhoneSay chat={chat} onClose={() => setSaying(false)} /> : null}

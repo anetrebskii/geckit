@@ -1,6 +1,6 @@
 # GeckIt privacy policy
 
-GeckIt has no account and no server that keeps your data. Your conversations stay on your computer.
+GeckIt works without an account, and your conversations stay on your computer. If you choose to sign in with Google, GeckIt keeps your name, email, which devices you signed in on, when each was last in use, and the app version, in Google's Firebase. The computers you connect to are told your name and email, and keep them beside the messages you send and the tasks you start or move there. Delete account, in the account card, removes what Firebase keeps.
 
 The installed app asks on its first start whether it may count which features are used, and counts nothing until you say Yes. Then each time one is used, it sends Google Analytics the name of the feature (such as correct, transcribe, chatSent or settingsSaved), the app version and a random id made for this installation, which is deleted when counting is turned off. It never sends text, file paths or keys. A build from source sends nothing, and Usage in Settings turns it off.
 

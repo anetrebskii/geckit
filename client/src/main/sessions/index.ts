@@ -8,6 +8,9 @@ import type { Employee, EmployeeConversation } from '../../shared/employees'
 import { createHash, randomUUID } from 'node:crypto'
 import { managerContext, managerHistoryItem, managerNote, managerVisibleItem } from '../manager-protocol'
 import { MANAGER_CHAT_GUIDANCE } from '../../shared/manager'
+import type { Person } from '../../shared/account'
+import { namedItems, withSaid } from '../../shared/said-by'
+import type { SaidBy } from '../../shared/said-by'
 import { stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename } from 'node:path'
@@ -122,6 +125,9 @@ import {
  */
 
 export interface SessionNote extends KeptLinks {
+  /** Who started it, and who sent each message, where they were signed in. */
+  readonly by?: Person
+  readonly said?: readonly SaidBy[]
   readonly boardRow?: Pick<Row, 'root' | 'project' | 'title' | 'at' | 'driven'>
   readonly goalSafeguard?: GoalSafeguard | undefined
   readonly employeeId?: Employee['id']
@@ -762,9 +768,16 @@ export class Sessions {
     return owner === undefined ? {} : { managerThread: owner }
   }
 
+  #named(id: string, items: readonly SessionItem[]): SessionItem[] { return namedItems(items, this.#deps.notes.all()[id]?.said) }
+
+  /** Keeps who sent a message, for when it is read back from the assistant's own file. */
+  #saidBy(id: string, message: SessionMessage): void {
+    if (message.by !== undefined) this.#note(id, { said: withSaid(this.#deps.notes.all()[id]?.said, message.text, message.by, this.#now()) })
+  }
+
   #tellItems(items: SessionItems): void {
     if (this.isManager(items.id)) this.#managerItems?.({ ...items, items: items.items.map((item) => managerVisibleItem(managerHistoryItem(item))) }, items.items.flatMap((item) => item.kind === 'theirs' ? [managerNote(item.text)] : []).filter((note) => note !== undefined).at(-1))
-    else this.#deps.items(items)
+    else this.#deps.items({ ...items, items: this.#named(items.id, items.items) })
   }
 
   isManager(id: string): boolean { return this.#managerIds.has(id) || this.#deps.notes.all()[id]?.managerPrompt !== undefined }
@@ -1736,6 +1749,7 @@ export class Sessions {
         ...(note?.personItem === undefined ? {} : { personItem: note.personItem }),
         ...(moved === undefined ? {} : { since: moved.at }),
         ...(note?.moves === undefined ? {} : { moves: note.moves }),
+        ...(note?.by === undefined ? {} : { by: note.by }),
         ...(runs === undefined ? {} : { runs: runs.command }),
         ...(runs !== undefined && live?.typing === runs.id ? { typing: true } : {}),
         ...(work === undefined ? {} : { work }),
@@ -2379,7 +2393,7 @@ export class Sessions {
     if (root === undefined || isRemote(root)) return undefined
     const items = await (live?.backend ?? this.#provider(providerOf(id), note?.transport)).recent?.(root, id, count)
     if (items === undefined || this.#live.get(id)?.driver !== undefined) return undefined
-    return items
+    return this.#named(id, items)
   }
 
   prepare(message: SessionMessage): string {
@@ -2393,7 +2407,7 @@ export class Sessions {
     const title = firstLine(message.text, 80)
     const checklist = message.checklist === undefined ? (message.goal?.trim() ? goalChecklist(message.goal) : undefined) : taskChecklist(message.checklist)
     const goal = checklist === undefined ? undefined : nextCondition(checklist)
-    const note: SessionNote = { ...(checklist === undefined || checklist.items.length === 0 ? {} : { checklist }), ...(goal === undefined ? {} : { goal: { condition: goal, checks: 0 } }), ...(message.follows === undefined ? {} : { linked: [{ kind: 'from', to: message.follows }] }), ...(message.tags === undefined || message.tags.length === 0 ? {} : { tags: [...message.tags] }), ...(message.employeeId === undefined ? {} : { employeeId: message.employeeId, employeeRoot: message.root }), prepared: { text: message.text }, unborn: message.root, mode: message.mode, ...(message.model === undefined ? {} : { model: message.model }), ...(message.reasoning === undefined ? {} : { reasoning: message.reasoning }), title, here: true, created: this.#now() }
+    const note: SessionNote = { ...(message.by === undefined ? {} : { by: message.by }), ...(checklist === undefined || checklist.items.length === 0 ? {} : { checklist }), ...(goal === undefined ? {} : { goal: { condition: goal, checks: 0 } }), ...(message.follows === undefined ? {} : { linked: [{ kind: 'from', to: message.follows }] }), ...(message.tags === undefined || message.tags.length === 0 ? {} : { tags: [...message.tags] }), ...(message.employeeId === undefined ? {} : { employeeId: message.employeeId, employeeRoot: message.root }), prepared: { text: message.text }, unborn: message.root, mode: message.mode, ...(message.model === undefined ? {} : { model: message.model }), ...(message.reasoning === undefined ? {} : { reasoning: message.reasoning }), title, here: true, created: this.#now() }
     this.#deps.notes.set(id, note)
     const live = this.#fresh(id, message.root, title, message.mode)
     live.chosen = message.model
@@ -2535,7 +2549,7 @@ export class Sessions {
       // What it cost is only in the file, so the row learns it here.
       if (live.spent !== spent || live.goal?.condition !== goal?.condition || live.goal?.state !== goal?.state) this.#changed()
     } else if (this.#for(live).nativeGoals) await this.#goal(live)
-    return [...live.items.values()].map((item) => this.#deps.notes.all()[id]?.managerPrompt === undefined ? item : managerVisibleItem(managerHistoryItem(item)))
+    return this.#named(id, [...live.items.values()]).map((item) => this.#deps.notes.all()[id]?.managerPrompt === undefined ? item : managerVisibleItem(managerHistoryItem(item)))
   }
 
   /** The links written in a session, from what is held where it is running here and from its file where it is not. */
@@ -3199,6 +3213,7 @@ export class Sessions {
       if (message.employeeId !== undefined) this.#note(id, { employeeId: message.employeeId, employeeRoot: root })
       if (message.session === undefined && message.tags !== undefined && message.tags.length > 0) this.#note(id, { tags: [...message.tags] })
       if (message.session === undefined && message.follows !== undefined) this.#setLinks(id, 'from', [message.follows])
+      if (message.session === undefined && message.by !== undefined) this.#note(id, { by: message.by })
       if (live.question) this.#keepNote(live)
     } else {
       await this.#applyPendingProvider(live)
@@ -3334,6 +3349,7 @@ export class Sessions {
             ...(message.images === undefined || message.images.length === 0 ? {} : { images: message.images }),
             at: this.#now(),
           }
+    this.#saidBy(live.id, { ...message, text: mine.text })
     live.items.set(mine.id, mine)
     this.#cancelCompact(live)
     delete live.contextMeasuredAt
@@ -3972,6 +3988,7 @@ export class Sessions {
       ...(selected.message.images === undefined || selected.message.images.length === 0 ? {} : { images: selected.message.images }),
     }
     const echo: Live['injectionEchoes'][number] = { item, text: [...before.flatMap((one) => one.blocks), selected.message.text].join('\n\n'), native: undefined }
+    this.#saidBy(live.id, selected.message)
     live.injecting = queued
     live.injectionEchoes.push(echo)
     this.#changed()

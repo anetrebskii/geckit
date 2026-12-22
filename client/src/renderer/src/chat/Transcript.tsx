@@ -1,3 +1,4 @@
+import { useOther } from '../own-account'
 import { Fragment, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { isStep, runKey } from '../../../shared/steps'
@@ -366,6 +367,7 @@ const Turn = memo(function Turn({
 }): React.JSX.Element {
   const files = useContext(Files)
   const at = item.kind === 'mine' || item.kind === 'theirs' ? item.at : undefined
+  const by = useOther(item.kind === 'mine' ? item.by : undefined)
   // A line of what was done sits close to the next one, so a run of them reads as one list.
   const step =
     item.kind === 'did' ||
@@ -378,6 +380,7 @@ const Turn = memo(function Turn({
         <ManagerSaid said={managerSaid(item.text) ?? { kind: 'channel', marks: [], text: item.text }} />
       ) : item.kind === 'mine' ? (
         <div className={`mine${item.unsent === true ? ' unsent' : ''}`}>
+          {by === undefined ? null : <div className="mine-by" title={by.email}>{by.name}</div>}
           <Linked text={manager && item.text.startsWith('[User request]\n') ? item.text.slice('[User request]\n'.length) : item.text} />
           {item.images === undefined ? null : (
             <div className="pictures">

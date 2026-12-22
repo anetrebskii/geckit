@@ -23,6 +23,9 @@ import { application } from '../core/application'
 import { serveLocal } from '../core/socket'
 import { listenRpc } from '../core/rpc'
 import type { RpcServer } from '../core/rpc'
+import { serviceAccount } from './account'
+import type { ServiceAccount } from './account'
+import { accountPlaces } from '../shared/account'
 import { nativeIdle, nativeRequests, nativeScaler, serviceApplication, serviceSecurity } from './application'
 import { serveSecrets } from './secrets'
 import type { ServiceEvents, ServiceMethods } from './application'
@@ -66,6 +69,7 @@ async function main(): Promise<void> {
   let unsubscribe: (() => void) | undefined
   let remote: RemoteAccess | undefined
   let computers: RemoteComputers | undefined
+  let account: ServiceAccount | undefined
   let stopComputers: (() => void) | undefined
   let stopSecrets: (() => void) | undefined
   let rooms: ReturnType<typeof shareRooms> | undefined
@@ -81,6 +85,7 @@ async function main(): Promise<void> {
     handoffs.dispose()
     rooms?.dispose()
     remote?.dispose()
+    account?.dispose()
     stopSecrets?.()
     stopComputers?.()
     computers?.dispose()
@@ -124,8 +129,9 @@ async function main(): Promise<void> {
     runtime = await createRuntime(script, { vault: security.vault, secrets: security.secrets })
     rmSync(tokenPath, { force: true })
     writeFileSync(tokenPath, token, { mode: 0o600, flag: 'wx' })
-    remote = await remoteAccess(runtime, directory, security, application(runtime), scaler.scale)
+    remote = await remoteAccess(runtime, directory, security, application(runtime), scaler.scale, idler.idle)
     const access = remote
+    account = serviceAccount(directory, security, version, (view) => rpc?.broadcast('account:changed', view), accountPlaces(process.env['GECKIT_ACCOUNT_EMULATOR']))
     const targetRuntime = runtime
     const linkCompleted = (session: string, text: string): void => {
       if (stopping !== undefined) return
@@ -164,7 +170,7 @@ async function main(): Promise<void> {
       log: (line) => { console.log(line) },
     })
     listener = serveLocal(directory, serviceHandler(runtime, token, shutdown))
-    rpc = listenRpc<ServiceMethods, ServiceEvents>(directory, token, serviceApplication(runtime, directory, security, native, remote, computers, scaler, idler), {
+    rpc = listenRpc<ServiceMethods, ServiceEvents>(directory, token, serviceApplication(runtime, directory, security, native, remote, computers, scaler, idler, account), {
       drainOnClose: true,
       observeCloseAfter: 'service:bootstrap',
       scoped: ['desktop:time', 'time:mark', 'time:inputClosed'],

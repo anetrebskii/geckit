@@ -22,6 +22,22 @@ async function save(value: KeptDevice): Promise<void> {
   try { await new Promise<void>((resolve, reject) => { const tx = db.transaction('device', 'readwrite'); tx.objectStore('device').put(value, 'identity'); tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error) }) }
   finally { db.close() }
 }
+/** One more thing this device keeps, sealed with the same key as its computers. */
+async function record<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const db = await database()
+  try { return await new Promise((resolve, reject) => { const request = run(db.transaction('device', mode).objectStore('device')); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error) }) }
+  finally { db.close() }
+}
+export async function readSealed(name: 'account'): Promise<string | undefined> {
+  const raw = await record<Uint8Array<ArrayBuffer> | undefined>('readonly', (store) => store.get(name))
+  return raw === undefined ? undefined : new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: raw.slice(0, 12) }, (await deviceIdentity()).wrapping, raw.slice(12)))
+}
+export async function keepSealed(name: 'account', text: string): Promise<void> {
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, (await deviceIdentity()).wrapping, new TextEncoder().encode(text)))
+  const raw = new Uint8Array(12 + sealed.length); raw.set(iv); raw.set(sealed, 12)
+  await record('readwrite', (store) => store.put(raw, name))
+}
 let opening: Promise<KeptDevice> | undefined
 export const deviceIdentity = (): Promise<KeptDevice> => opening ??= (async () => {
   const previous = await load()

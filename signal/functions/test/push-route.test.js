@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import { generateKeyPairSync } from 'node:crypto'
+import { createHash, generateKeyPairSync } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { mock, test } from 'node:test'
 
 const records = new Map()
 let readsFail = false
 const db = {
+  doc: (path) => db.collection(path.split('/')[0]).doc(path.split('/')[1]),
   collection: (collection) => ({
     doc: (id) => ({
       id: `${collection}/${id}`,
@@ -21,7 +22,7 @@ const db = {
     set: (ref, data) => records.set(ref.id, data),
   }),
 }
-mock.module('firebase-admin/firestore', { namedExports: { getFirestore: () => db, Timestamp: class {} } })
+mock.module('firebase-admin/firestore', { namedExports: { getFirestore: () => db, Timestamp: class {}, FieldValue: class {} } })
 mock.module('firebase-functions/v2/https', { namedExports: { onRequest: (_options, handler) => handler } })
 
 const delivered = []
@@ -94,4 +95,24 @@ test('rejects malformed route requests and keeps alerts off Apple when routing i
   } finally {
     readsFail = false
   }
+})
+
+test('a push waits while its person is at any of their computers, and goes to everyone else', async () => {
+  const at = (ms) => ({ toMillis: () => ms })
+  const phone = 'c'.repeat(64)
+  const other = 'd'.repeat(64)
+  records.set(`pushOwners/${createHash('sha256').update(phone).digest('hex')}`, { uid: 'dana' })
+  records.set('accounts/dana', { devices: { laptop: { here: at(Date.now() + 60_000) }, desk: { here: at(0) } } })
+  const send = async (to) => {
+    const answer = { code: 200, status(code) { this.code = code; return this }, json(body) { this.body = body } }
+    await push({ method: 'POST', body: { room: a, token: to, box: 'sealed' } }, answer)
+    return answer
+  }
+  const before = delivered.length
+  assert.deepEqual((await send(phone)).body, { sent: false, gone: false, here: true })
+  assert.equal(delivered.length, before)
+  assert.equal((await send(other)).body.sent, true)
+  records.set('accounts/dana', { devices: { laptop: { here: at(Date.now() - 1) } } })
+  assert.equal((await send(phone)).body.sent, true)
+  assert.equal(delivered.length, before + 2)
 })

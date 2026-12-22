@@ -28,7 +28,7 @@ The Chat window has one real page, the board, and everything else hangs off its 
 | Sidebar, new | Group one, no header: Tasks, Manager, Questions | Always |
 | Content area, Questions, moved | The general questions kept off the board (today the Questions button and its menu in the board bar): the list on the left, the open question on the right, "Ask a question" with Cmd+Shift+N in the page header | Questions chosen, or Cmd+Shift+N |
 | Sidebar, new | Group two, header "Workspace": Team, Shortcuts, Checklists, Browsers, Secrets | Always |
-| Sidebar, new | Footer: Settings, and the gecko button while the gecko is hidden | Always |
+| Sidebar, new | Footer: Settings, the account button under it (added 2026-12-22, `docs/ux/accounts.md`), and the gecko button while the gecko is hidden | Always |
 | Sidebar, new | The button that hides or shows the names: beside the traffic lights when expanded, under them in the rail, since the window's buttons reach past the 52 px rail | Always on desktop |
 | Sidebar, Tasks item, new | A count of conversations waiting for the person | While at least one waits |
 | Content area, existing board | Tasks shows the board or the list as today | Tasks chosen |

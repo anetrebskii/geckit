@@ -5,6 +5,8 @@ import { initializeApp } from 'firebase-admin/app'
 import { getFirestore } from 'firebase-admin/firestore'
 import { onRequest } from 'firebase-functions/v2/https'
 
+import { atComputer } from './account.js'
+
 const STUN = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }]
 // Listeners say they are there every four minutes; each saying is a billed write.
 const ALIVE = 5 * 60_000
@@ -140,6 +142,11 @@ export const push = onRequest({ region: 'europe-west1', maxInstances: 5 }, async
       response.json({ sent: false, gone: false })
       return
     }
+    // Its person is signed in at a computer in use, which shows the notice itself.
+    if (await atComputer(token)) {
+      response.json({ sent: false, gone: false, here: true })
+      return
+    }
     // A token from a build run from Xcode is only known to Apple's sandbox.
     let sent = { status: 0, reason: '' }
     for (const one of where) {
@@ -153,4 +160,5 @@ export const push = onRequest({ region: 'europe-west1', maxInstances: 5 }, async
   }
 })
 
+export { account } from './account.js'
 export { secret, secretCleanup } from './secrets.js'

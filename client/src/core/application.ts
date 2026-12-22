@@ -1,3 +1,4 @@
+import { personNow } from './person'
 import { timeDesktop } from '../shared/time'
 import type { TimeDevice } from '../shared/time'
 import { version } from '../shared/version'
@@ -126,8 +127,11 @@ export function application(runtime: CoreRuntime) {
     const found = await sessions.search(roots, asked)
     return [...sessions.queuedHolding(roots, asked).filter((hit) => !found.some((one) => one.id === hit.id)), ...found].filter((one) => assistantsIn(getSettings()).includes(providerOf(one.id)))
   }
+  // Said by the computer that takes it: what a client writes there itself is dropped.
+  const signed = ({ by: _said, ...message }: SessionMessage): SessionMessage => ((by) => (by === undefined ? message : { ...message, by }))(personNow())
+  const moved = (origin: 'desktop' | 'phone') => ((person) => ({ executor: 'user' as const, origin, ...(person === undefined ? {} : { person }) }))(personNow())
   const typed = (message: SessionMessage, source: 'desktop' | 'phone', device?: TimeDevice): Promise<SessionMessage> => followUp({
-    ...message, timeSource: { source, via: 'geckit', by: 'you', device: source === 'desktop' ? timeDesktop(process.platform) : device, chars: message.text.length },
+    ...signed(message), timeSource: { source, via: 'geckit', by: 'you', device: source === 'desktop' ? timeDesktop(process.platform) : device, chars: message.text.length },
   }, exportDeps())
   const exportDeps = () => ({ directory: join(dataDirectory(), 'conversation-exports'), settings: getSettings, snapshot: (id: string) => sessions.snapshot(id), send: (message: SessionMessage) => sessions.send(message), upload: (root: string, path: string) => hostUpload(routes, root, path), cli: cliPath() })
   const transfer = (request: ConversationContinuation, copy = false) => {
@@ -348,7 +352,7 @@ export function application(runtime: CoreRuntime) {
       const items = await sessions.recentItems(id, TURNS)
       return items === undefined ? undefined : turnsOf(foldFor(LOCAL_CHAT_VIEW, id, items), TURNS).items
     },
-    'chat:schedule': async (message: Parameters<Sessions['schedule']>[0]) => sessions.schedule(await followUp(message, exportDeps())),
+    'chat:schedule': async (message: Parameters<Sessions['schedule']>[0]) => sessions.schedule(await followUp(signed(message), exportDeps())),
     'chat:preparedDraft': (...args: Parameters<Sessions['preparedDraft']>) => sessions.preparedDraft(...args),
     'chat:savePreparedDraft': (...args: Parameters<Sessions['savePreparedDraft']>) => sessions.savePreparedDraft(...args),
     'chat:links': (...args: Parameters<Sessions['links']>) => sessions.links(...args),
@@ -375,8 +379,8 @@ export function application(runtime: CoreRuntime) {
     'chat:rename': (...args: Parameters<Sessions['rename']>) => sessions.rename(...args),
     'chat:setChecklist': (...args: Parameters<Sessions['setChecklist']>) => sessions.setChecklist(...args),
     'chat:skipCompact': (id: string, deadline: number) => sessions.skipCompact(id, deadline),
-    'chat:mark': (id: string, status: Parameters<Sessions['mark']>[1]) => sessions.mark(id, status, { executor: 'user', origin: 'desktop' }),
-    'chat:markPhone': (id: string, status: Parameters<Sessions['mark']>[1]) => sessions.mark(id, status, { executor: 'user', origin: 'phone' }),
+    'chat:mark': (id: string, status: Parameters<Sessions['mark']>[1]) => sessions.mark(id, status, moved('desktop')),
+    'chat:markPhone': (id: string, status: Parameters<Sessions['mark']>[1]) => sessions.mark(id, status, moved('phone')),
     'chat:keep': (...args: Parameters<Sessions['keep']>) => sessions.keep(...args),
     'chat:followParent': (...args: Parameters<Sessions['followParent']>) => sessions.followParent(...args),
     'chat:watching': (...args: Parameters<Sessions['watching']>) => sessions.watching(...args),

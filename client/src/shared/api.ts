@@ -1,4 +1,5 @@
 import type { TimeMessageInput } from './time'
+import type { Person } from './account'
 import type { ShortcutDestination } from './shortcut-destinations'
 import { isRemote } from './hosts'
 import type { Elicitation } from './elicitation'
@@ -117,6 +118,8 @@ export type SessionItem =
       readonly unsent?: boolean
       /** When it was said, in ms, where known. */
       readonly at?: number
+      /** Who sent it, where they were signed in. */
+      readonly by?: Person
     }
   | { readonly kind: 'theirs'; readonly id: string; readonly text: string; readonly at?: number; readonly phase?: 'commentary' | 'final_answer' }
   | {
@@ -398,6 +401,8 @@ export interface StatusAttribution {
   readonly operation?: string
   readonly message?: string
   readonly channel?: string
+  /** Who did it, where they were signed in. */
+  readonly person?: Person
 }
 
 export interface StatusMove {
@@ -408,6 +413,8 @@ export interface StatusMove {
 }
 
 export interface ChatSession {
+  /** Who started it, where they were signed in. */
+  readonly by?: Person
   readonly moves?: readonly StatusMove[]
   readonly employeeId?: Employee['id']
   readonly prepared?: true
@@ -634,6 +641,8 @@ export interface ChatFound {
 
 /** What is sent when Send is pressed. */
 export interface SessionMessage {
+  /** Who sends it, set by the computer that takes it and never by the sender. */
+  readonly by?: Person
   readonly timeSource?: TimeMessageInput
   readonly employeeId?: Employee['id']
   /** A new task's tags. */
@@ -1213,7 +1222,7 @@ export interface PhoneView {
   readonly code?: string
   readonly count: number
   /** Absent where this client cannot list them, as in a workspace on a server. */
-  readonly devices?: readonly { readonly id: string; readonly name: string; readonly created: number; readonly seen?: number; readonly live: boolean }[]
+  readonly devices?: readonly { readonly id: string; readonly name: string; readonly created: number; readonly seen?: number; readonly live: boolean; readonly person?: Person }[]
   /** Why phones cannot find this Mac, when they cannot. */
   readonly trouble?: string
 }

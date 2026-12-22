@@ -1,3 +1,4 @@
+import type { AccountView } from './account'
 import type { TimeMarkInput } from './time'
 import type { ActivityDay } from './time-report'
 import type { TaskUsagePage, TaskUsageQuery } from './task-usage'
@@ -568,6 +569,17 @@ return {
     aim: (x: number, y: number): void => rendererTransport.send('gecko:aim', x, y),
     act: (action: GeckoAction): void => rendererTransport.send('gecko:act', action),
     close: (): void => rendererTransport.send('gecko:ringClose'),
+  },
+
+  /** The optional account of the person on this device, whichever computer the window shows. */
+  account: {
+    view: (): Promise<AccountView> => rendererTransport.invoke('account:view'),
+    onChange: (said: (view: AccountView) => void): (() => void) => rendererTransport.listen('account:changed', said),
+    /** Opens Google's page in the browser; pressed again, the same page. */
+    signIn: (): Promise<void> => rendererTransport.invoke('account:signIn'),
+    cancel: (): Promise<void> => rendererTransport.invoke('account:cancel'),
+    signOut: (): Promise<void> => rendererTransport.invoke('account:signOut'),
+    remove: (): Promise<void> => rendererTransport.invoke('account:remove'),
   },
 
   phone: {

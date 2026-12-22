@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ChatSession } from '../src/shared/api'
 import type { ManagerView } from '../src/shared/manager'
-import type { CoreMethods } from '../src/core/application'
 import type { RemoteChannel, RemoteIdentity, RemoteResponse, RemoteSignal } from '../src/shared/remote/protocol'
 import type { RemoteAccess } from '../src/service/remote/access'
 import type { ObservationRuntime } from '../src/service/remote/gateway'
@@ -14,7 +13,10 @@ vi.mock('../src/service/remote/transport', () => ({ disposeTransport: () => unde
 vi.mock('../src/main/store', () => ({ getSettings: () => ({ projects: ['/srv/allowed', '/srv/private'], profiles: [] }) }))
 vi.mock('../src/core/application', () => ({ application: () => ({}) }))
 
+import { personNow } from '../src/core/person'
+import type { CoreMethods } from '../src/core/application'
 import { forRemote, remoteAccess } from '../src/service/remote/access'
+import * as push from '../src/main/push'
 import { serviceSecurity } from '../src/service/application'
 import { coreEvents } from '../src/core/events'
 import { DEFAULT_MANAGER_CONFIG } from '../src/shared/manager'
@@ -212,6 +214,75 @@ it('binds client authentication to the negotiated transport and suppresses data 
   finish?.([{ id: 'secret', kind: 'theirs', text: 'Should not escape after revoke', at: 1 }])
   await new Promise((resolve) => setTimeout(resolve, 30))
   expect(client.responses.some((response) => response.type === 'history')).toBe(false)
+})
+
+it('pushes to a background phone only while the desktop is away', async () => {
+  const events = coreEvents()
+  const idle = vi.fn<() => Promise<boolean>>().mockResolvedValueOnce(false).mockResolvedValue(true)
+  const directory = mkdtempSync(join(tmpdir(), 'geckit-phone-push-'))
+  folders.push(directory)
+  const security = serviceSecurity(directory, { key: Buffer.alloc(32, 97).toString('base64') })
+  const result = await remoteAccess({ ...runtime, subscribe: events.subscribe }, directory, security, {}, undefined, idle)
+  opened.push(result)
+  const phone = await enroll((await result.pair()).code)
+  await vi.waitFor(() => expect(phone.responses.some((one) => one.type === 'trusted')).toBe(true))
+  const token = 'a'.repeat(64)
+  phone.send({ type: 'core-call', id: 1, call: { method: 'push:token', args: [token] } })
+  phone.send({ type: 'core-call', id: 2, call: { method: 'push:here', args: [true] } })
+  await vi.waitFor(() => expect(phone.responses.filter((one) => one.type === 'core-result')).toHaveLength(2))
+  const sent = vi.spyOn(push, 'pushWith').mockResolvedValue([])
+  try {
+    const notice = { session: 'task', title: 'Finished', subtitle: '', body: '', asks: false }
+    events.emit('chat:notice', notice)
+    events.emit('chat:notice', { ...notice, title: 'Waiting', asks: true })
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(sent).toHaveBeenCalledTimes(1)
+    expect(sent.mock.calls[0]?.[2].title).toBe('Waiting')
+    events.emit('chat:notice', notice)
+    result.disable()
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(sent).toHaveBeenCalledTimes(1)
+  } finally {
+    sent.mockRestore()
+  }
+})
+
+it('names what a signed-in device sends, and pushes to it though this computer is used', async () => {
+  const events = coreEvents()
+  const directory = mkdtempSync(join(tmpdir(), 'geckit-person-'))
+  folders.push(directory)
+  const security = serviceSecurity(directory, { key: Buffer.alloc(32, 98).toString('base64') })
+  const seen: unknown[] = []
+  const core = { 'chat:rename': (() => { seen.push(personNow()) }) as unknown as CoreMethods['chat:rename'] }
+  const result = await remoteAccess({ ...runtime, subscribe: events.subscribe }, directory, security, core, undefined, async () => false)
+  opened.push(result)
+  const phone = await enroll((await result.pair()).code)
+  await vi.waitFor(() => expect(phone.responses.some((one) => one.type === 'trusted')).toBe(true))
+  let id = 0
+  const call = async (method: string, ...args: unknown[]): Promise<void> => {
+    const mine = ++id
+    phone.send({ type: 'core-call', id: mine, call: { method, args } } as never)
+    await vi.waitFor(() => expect(phone.responses.some((one) => one.type === 'core-result' && one.id === mine)).toBe(true))
+  }
+  const dana = { name: 'Dana Example', email: 'dana@example.com' }
+  await call('push:token', 'b'.repeat(64))
+  await call('push:here', true)
+  const sent = vi.spyOn(push, 'pushWith').mockResolvedValue([])
+  try {
+    const notice = { session: 'task', title: 'Finished', subtitle: '', body: '', asks: false }
+    events.emit('chat:notice', notice)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(sent).not.toHaveBeenCalled()
+    await call('account:me', { ...dana, admin: true })
+    expect(result.devices()[0]?.person).toEqual(dana)
+    await call('chat:rename', 'task', 'New name')
+    events.emit('chat:notice', notice)
+    await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(1))
+    await call('account:me', null)
+    expect(result.devices()[0]).not.toHaveProperty('person')
+    await call('chat:rename', 'task', 'New name')
+    expect(seen).toEqual([dana, undefined])
+  } finally { sent.mockRestore() }
 })
 
 it('pairs an empty server without enable or approval and grants live whole-server control', async () => {

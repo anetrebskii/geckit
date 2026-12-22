@@ -1,3 +1,4 @@
+import { useTaskPeople } from '../own-account'
 import { modelLabel, useProviderModels } from '../provider-models'
 import { typed } from '../time-marks'
 import { EmployeeCardAssign, EmployeeFilter, EmployeeSelect } from '../employees/Employees'
@@ -673,6 +674,7 @@ function Card({
   // The line above already says it is working, so what it says it is doing does not say it again.
   const detail = stands?.tone === 'said-working' ? session.stands.replace(/^Working - /, '') : session.stands
   const goal = session.goal?.condition ?? session.goalMet
+  const people = useTaskPeople(session)
   return (
     <div
       className={`board-card${starred ? ' starred' : ''}${open ? ' on' : ''}${picked ? ' picked' : ''}${landing ? ' landing' : ''}${session.state === 'asks' || session.state === 'unread' ? ` waits ${session.state}` : asking !== undefined ? ' waits asks' : ''}`}
@@ -725,6 +727,7 @@ function Card({
         </span>
         <Tags session={session} marked={false} />
         <TagChips tags={tags} />
+        {people === undefined ? null : <span className="task-people" title={people.full}>{people.line}</span>}
         <span className="spacer" />
         {links.length === 0 ? null : (
           <button

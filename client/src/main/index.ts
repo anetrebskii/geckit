@@ -434,7 +434,7 @@ async function phoneView(fresh = false): Promise<PhoneView> {
       trouble = error instanceof Error ? error.message : String(error)
     }
   }
-  const devices = ((await invoke('remote:devices').catch(() => undefined)) ?? []).filter((one) => one.revoked === undefined).map(({ id, name, created, seen, live }) => ({ id, name, created, live, ...(seen === undefined ? {} : { seen }) }))
+  const devices = ((await invoke('remote:devices').catch(() => undefined)) ?? []).filter((one) => one.revoked === undefined).map(({ id, name, created, seen, live, person }) => ({ id, name, created, live, ...(person === undefined ? {} : { person }), ...(seen === undefined ? {} : { seen }) }))
   const shown = phoneCode !== undefined && Date.now() - phoneCode.made < CODE_TTL ? phoneCode : undefined
   keepPhone(devices.length > 0 || shown !== undefined, getSettings().phoneKey)
   return { ...phoneState, devices, ...(shown === undefined ? {} : { qr: shown.qr, code: shown.code }), ...(trouble === undefined ? {} : { trouble }) }
@@ -879,6 +879,14 @@ function wire(): void {
 
   ipcMain.on('phone:newCode', () => void phoneView(true).then((view) => tell('phone:state', view)))
   ipcMain.on('phone:hideCode', () => { phoneCode = undefined; void phoneView().then((view) => tell('phone:state', view)) })
+  for (const channel of ['account:view', 'account:cancel', 'account:signOut', 'account:remove'] as const) ipcMain.handle(channel, () => invoke(channel))
+  ipcMain.handle('account:signIn', async () => shell.openExternal(await invoke('account:signIn')))
+  // The account hears when this computer is used and when it is left; the service passes on only what changed or is due.
+  const sayHere = (using = powerMonitor.getSystemIdleState(AWAY_AFTER) === 'active'): void => { if (service !== undefined) void invoke('account:here', using).catch(() => undefined) }
+  powerMonitor.on('lock-screen', () => sayHere(false))
+  powerMonitor.on('suspend', () => sayHere(false))
+  powerMonitor.on('unlock-screen', () => sayHere())
+  setInterval(() => sayHere(), 15_000).unref()
   ipcMain.on('phone:remove', (_event, id: string) => void invoke('remote:revoke', id).catch(report).then(() => phoneView()).then((view) => tell('phone:state', view)))
 
   // Only the phone's own window may speak for the phone.

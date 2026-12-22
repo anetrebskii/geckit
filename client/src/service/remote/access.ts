@@ -1,5 +1,8 @@
 import type { CoreRuntime } from '../../core/runtime'
 import type { SessionMessage } from '../../shared/api'
+import { asPerson } from '../../core/person'
+import { personOf } from '../../shared/account'
+import type { Person } from '../../shared/account'
 import type { ManagerSendRequest } from '../../shared/manager'
 import type { TimeMarkInput } from '../../shared/time'
 import { randomUUID } from 'node:crypto'
@@ -48,13 +51,13 @@ export function forRemote(view: ManagerView): ManagerView {
 }
 import type { ManagerView } from '../../shared/manager'
 import { pushWith, tokenOf } from '../../main/push'
-interface Device { readonly id: string; readonly name: string; readonly publicKey: string; readonly key: string; readonly projects: readonly string[]; readonly manager: boolean; readonly created: number; readonly seen?: number; readonly revoked?: number; readonly full?: true; readonly push?: readonly string[] }
+interface Device { readonly id: string; readonly name: string; readonly publicKey: string; readonly key: string; readonly projects: readonly string[]; readonly manager: boolean; readonly created: number; readonly seen?: number; readonly revoked?: number; readonly full?: true; readonly push?: readonly string[]; /** Who is signed in on it, as it says: a name to show, and no proof of anything. */ readonly person?: Person }
 interface AccessRecord { readonly server: RemoteServer; readonly identity: RemoteIdentity; readonly enabled: boolean; readonly signal: string; readonly devices: readonly Device[] }
 interface Invitation { readonly id: string; readonly key: string; readonly expires: number; readonly projects: readonly string[]; readonly manager: boolean; readonly full?: true; consumed: string | undefined; readonly stop: () => void }
 interface Pending { readonly id: string; readonly name: string; readonly publicKey: string; readonly phrase: string; readonly invitation: Invitation; readonly approve: (device: Device) => Promise<void>; readonly close: () => void }
 /** Scales a picture to the width a client draws it, where something on this computer can. */
 export type PictureScaler = (image: SessionImage, width: number) => Promise<SessionImage>
-export async function remoteAccess(runtime: ObservationRuntime & Partial<Pick<CoreRuntime, 'time'>>, directory: string, security: ServiceSecurity, core?: Partial<CoreMethods>, scale?: PictureScaler) {
+export async function remoteAccess(runtime: ObservationRuntime & Partial<Pick<CoreRuntime, 'time'>>, directory: string, security: ServiceSecurity, core?: Partial<CoreMethods>, scale?: PictureScaler, idle?: () => Promise<boolean>) {
   const path = join(directory, 'remote-access.sealed')
   let record: AccessRecord | undefined
   if (existsSync(path)) {
@@ -72,7 +75,7 @@ export async function remoteAccess(runtime: ObservationRuntime & Partial<Pick<Co
     writeFileSync(`${path}.new`, security.vault.encrypt(JSON.stringify(record)), { mode: 0o600 })
     renameSync(`${path}.new`, path)
   }
-  // A phone open on this server is told what happens there; one that is not, or is in the background, gets a push when nobody is at this computer or when someone else is using it.
+  // A phone open on this server is told what happens there; one that is not, or is in the background, gets a push when nobody is at this computer.
   const away = new Set<RemoteChannel>()
   // When a device was last connected, saved at most once a minute so a link that keeps dropping does not keep writing.
   const touch = (id: string): void => {
@@ -86,7 +89,13 @@ export async function remoteAccess(runtime: ObservationRuntime & Partial<Pick<Co
     if (notice.session === '' || record?.enabled !== true) return
     const wanted = record.devices.filter((one) => one.full === true && one.revoked === undefined && (one.push?.length ?? 0) > 0 && !present(one.id))
     if (wanted.length === 0) return
+    // A phone someone is signed in on waits only while they are at a computer, which the push service knows; one nobody is waits while this computer is used.
+    const used = idle !== undefined && wanted.some((one) => one.person === undefined) && !(await idle())
     for (const one of wanted) {
+      if (used && one.person === undefined) continue
+      // The phone may have reopened or lost access while the desktop was answering.
+      if (disposed || !record.enabled) return
+      if (present(one.id) || !record.devices.some((device) => device.id === one.id && device.revoked === undefined)) continue
       const gone = await pushWith(one.key, one.push ?? [], notice)
       const current: AccessRecord | undefined = record
       if (gone.length === 0 || current === undefined) continue
@@ -241,6 +250,16 @@ export async function remoteAccess(runtime: ObservationRuntime & Partial<Pick<Co
                 if (!ended) send(channel, { type: 'core-result', id: request.id, value: null })
                 return
               }
+              if ((method as string) === 'account:me') {
+                const person = personOf(args[0])
+                const now = record
+                if (now !== undefined && JSON.stringify(current.person) !== JSON.stringify(person)) {
+                  record = { ...now, devices: now.devices.map((one) => { if (one.id !== current.id) return one; const { person: _was, ...rest } = one; return person === undefined ? rest : { ...rest, person } }) }
+                  save()
+                }
+                if (!ended) send(channel, { type: 'core-result', id: request.id, value: null })
+                return
+              }
               // A device that forgets this computer takes itself off its list.
               if ((method as string) === 'remote:leave') {
                 if (!ended) send(channel, { type: 'core-result', id: request.id, value: null })
@@ -274,10 +293,10 @@ export async function remoteAccess(runtime: ObservationRuntime & Partial<Pick<Co
               }
               if (!Object.hasOwn(core, method) || Object.hasOwn(Object.prototype, method)) throw new Error('Unknown GeckIt method.')
               const operation = core[method] as (...args: never[]) => RemoteResult | Promise<RemoteResult>
-              const value = method === 'chat:send' && core['chat:send'] !== undefined ? await core['chat:send'](args[0] as SessionMessage, phone === undefined ? 'desktop' : 'phone', phone)
+              const value = await asPerson(current.person, async () => method === 'chat:send' && core['chat:send'] !== undefined ? await core['chat:send'](args[0] as SessionMessage, phone === undefined ? 'desktop' : 'phone', phone)
                 : method === 'chat:resumeGoalSafeguard' && core['chat:resumeGoalSafeguard'] !== undefined ? await core['chat:resumeGoalSafeguard'](args[0] as string, args[1] as SessionMessage | undefined, phone === undefined ? 'desktop' : 'phone', phone)
                 : (method === 'manager:sendAppPhone' || method === 'manager:sendApp' && phone !== undefined) && core['manager:sendAppPhone'] !== undefined ? await core['manager:sendAppPhone'](args[0] as ManagerSendRequest, phone)
-                : method === 'manager:view' ? forRemote(await operation(...args as never[]) as ManagerView) as RemoteResult : await operation(...args as never[])
+                : method === 'manager:view' ? forRemote(await operation(...args as never[]) as ManagerView) as RemoteResult : await operation(...args as never[]))
               timed(method, from)
               if (!ended && record.enabled && record.devices.some((one) => one.id === current.id && one.revoked === undefined)) send(channel, { type: 'core-result', id: request.id, value })
             } catch (error) { if (!ended && record?.enabled && record.devices.some((one) => one.id === current.id && one.revoked === undefined)) send(channel, { type: 'core-failure', id: request.id, message: error instanceof Error ? error.message : 'Remote operation failed.' }) }

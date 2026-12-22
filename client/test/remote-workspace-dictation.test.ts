@@ -19,7 +19,7 @@ it.each([true, false])('lends the parent microphone to a phone workspace only (p
     geckitVoice: { start: vi.fn(), stop: vi.fn(), drop: vi.fn() },
     geckitLevel: vi.fn(),
   }
-  const frame: Pick<Window, 'mountRemoteWorkspace' | 'geckitDictate' | 'geckitVoice' | 'geckitLevel'> & { parent: typeof parent } = { parent }
+  const frame: Pick<Window, 'mountRemoteWorkspace' | 'geckitDictate' | 'geckitVoice' | 'geckitLevel'> & { parent: typeof parent } = Object.assign(new EventTarget(), { parent })
   vi.stubGlobal('document', document)
   vi.stubGlobal('window', frame)
   await import('../src/renderer/src/remote/workspace-entry')

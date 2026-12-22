@@ -26,6 +26,7 @@ import type {} from '../../client/src/renderer/src/dictate'
 import type { PickedVideo, Picking } from '../../client/src/renderer/src/picked'
 import { readPairing, roomOf, SIGNAL } from '../../client/src/shared/pairing'
 import type { Pairing } from '../../client/src/shared/pairing'
+import { accountPushes } from './account'
 import { forgetPushComputer, selectPushComputer, setPushRouteToken, syncPushRoute } from './push-route'
 import icon from './icon.png'
 
@@ -254,6 +255,7 @@ void PushNotifications.addListener('registration', ({ value }) => {
   // Kept for a server's workspace that is opened after iOS said it.
   ;(window as { geckitPushToken?: string }).geckitPushToken = value
   setPushRouteToken(value)
+  accountPushes()
   for (const phone of everyPhone()) phone.pushToken(value)
 }).catch(() => undefined)
 window.addEventListener('online', () => void syncPushRoute())

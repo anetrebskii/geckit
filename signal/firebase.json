@@ -1,4 +1,12 @@
 {
+  "auth": {
+    "providers": {
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "GeckIt",
+        "supportEmail": "support@geckit.app"
+      }
+    }
+  },
   "firestore": {
     "rules": "firestore.rules"
   },
@@ -58,6 +66,19 @@
         "regex": "^/(s/?|secret\\.html)$"
       },
       {
+        "regex": "^/(signin/?|signin[.]html)$",
+        "headers": [
+          {
+            "key": "Content-Security-Policy",
+            "value": "default-src 'none'; script-src 'self' https://apis.google.com; style-src 'self' 'unsafe-inline'; connect-src https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://*.googleusercontent.com; frame-src 'self'; img-src data:; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+          },
+          {
+            "key": "Cache-Control",
+            "value": "no-store"
+          }
+        ]
+      },
+      {
         "regex": "^/(browser/?|browser[.]html)$",
         "headers": [
           {
@@ -86,6 +107,10 @@
       {
         "source": "/s/",
         "destination": "/secret.html"
+      },
+      {
+        "regex": "^/signin/?$",
+        "destination": "/signin.html"
       },
       {
         "regex": "^/browser/?$",
