@@ -132,8 +132,9 @@ async function main(): Promise<void> {
     writeFileSync(tokenPath, token, { mode: 0o600, flag: 'wx' })
     remote = await remoteAccess(runtime, directory, security, application(runtime), scaler.scale, idler.idle)
     const access = remote
-    account = serviceAccount(directory, security, version, (view) => { rpc?.broadcast('account:changed', view); if (view.state === 'signed') metPerson(view.person, view.photo) }, accountPlaces(process.env['GECKIT_ACCOUNT_EMULATOR']))
+    account = serviceAccount(directory, security, version, (view) => { rpc?.broadcast('account:changed', view); runtime?.sessions.setOwner(view.state === 'signed' ? view.person?.email : account?.person()?.email); if (view.state === 'signed') metPerson(view.person, view.photo) }, accountPlaces(process.env['GECKIT_ACCOUNT_EMULATOR']))
     metPerson(account.person(), account.view().photo)
+    runtime.sessions.setOwner(account.person()?.email)
     const targetRuntime = runtime
     const linkCompleted = (session: string, text: string): void => {
       if (stopping !== undefined) return

@@ -474,6 +474,8 @@ export interface ChatSession {
   readonly seen?: number
   /** The latest finished answer, independent of which client has read it. */
   readonly answeredAt?: number
+  /** The latest finished answer each signed-in person has read, by email, on whichever of their devices. */
+  readonly readBy?: Readonly<Record<string, number>>
   /** Remote Control is on, and this is where the conversation is on claude.ai. */
   readonly remote?: string
   /** What Claude Code has running in the background for it. */

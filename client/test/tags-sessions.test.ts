@@ -51,6 +51,23 @@ describe('tags on a task note', () => {
     expect(() => sessions.assignPerson(['missing'], dana)).toThrow('no longer available')
   })
 
+  it('takes an answer its owner read on another device as read here, and not one finished since or read by someone else', async () => {
+    const { sessions, notes } = fixture()
+    const id = await sessions.send({ root: '/project', mode: 'auto', text: 'Work' })
+    notes.set(id, { ...notes.all()[id], answeredAt: 5, unread: true })
+    sessions.setOwner('dana@example.com')
+    sessions.readAs('sam@example.com', [[id, 5], ['missing', 5]])
+    sessions.readAs('dana@example.com', [[id, 4]])
+    expect(notes.all()[id]).toMatchObject({ unread: true, readBy: { 'sam@example.com': 5, 'dana@example.com': 4 } })
+    sessions.readAs('dana@example.com', [[id, 9]])
+    expect(notes.all()[id]?.unread).toBe(true)
+    sessions.readAs('dana@example.com', [[id, 5]])
+    expect(notes.all()[id]?.unread).toBe(false)
+    notes.set(id, { ...notes.all()[id], answeredAt: 8, unread: true })
+    sessions.read(id)
+    expect(notes.all()[id]?.readBy).toEqual({ 'sam@example.com': 5, 'dana@example.com': 8 })
+  })
+
   it('refuses a task that is gone', () => {
     const { sessions } = fixture()
     expect(() => sessions.setTags(['missing'], ['a'], [])).toThrow('This conversation is no longer available.')

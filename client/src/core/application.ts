@@ -412,6 +412,12 @@ export function application(runtime: CoreRuntime) {
       if (email !== null && person === undefined) throw new Error('This person has not signed in and connected to this computer.')
       sessions.assignPerson(ids, person === undefined ? undefined : { name: person.name, email: person.email })
     },
+    'chat:readAs': (reads: readonly (readonly [ChatSession['id'], number])[]) => {
+      const email = personNow()?.email
+      // A device nobody is signed in on has no one to share its reading with.
+      if (email === undefined || email === '' || !Array.isArray(reads)) return
+      sessions.readAs(email, reads.filter((one) => Array.isArray(one) && typeof one[0] === 'string' && Number.isFinite(one[1])))
+    },
     'people:remove': (email: Person['email']) => removePerson(email),
     'people:photos': () => peoplePhotos(),
     'tags:edit': (id: TaskTag['id'], change: { readonly name?: string; readonly color?: number }) => {

@@ -241,6 +241,17 @@ Before accounts nothing recorded which person wrote a message or moved a task, a
 
 **Why:** a card without a name could mean "yours" or "nobody was signed in", and only one of these is worth knowing.
 
+### "Needs you" on your devices
+
+| Option | Verdict |
+|---|---|
+| Each device has its own unread answers | Still so where nobody is signed in, and between different people |
+| An answer read on one device is read on every device of the same account | Yes, 2026-12-22. Alex: "now we have accounts. So, we can sync Needs you between devices for the same account" |
+
+**What it covers:** only a finished answer that was not read ("Waiting for you"). A question, an error, a plan limit and Blocked were already the same everywhere, since they are the task's own state. An answer finished after the read is unread again. What was read with no connection is sent once there is one.
+
+**Where it is kept:** on the computer that has the task, by email, and never on our server. So it holds between devices connected to that computer, not between two computers' own boards, which have different tasks.
+
 ## 11. Against the request
 
 | Asked | Where |

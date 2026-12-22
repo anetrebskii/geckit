@@ -1,3 +1,4 @@
+import { onMe } from '../own-account'
 import { timeOutbox } from './time-outbox'
 import type { TimeMarkInput } from '../../../shared/time'
 import { createRoot } from 'react-dom/client'
@@ -45,6 +46,7 @@ export async function workspaceApi(connection: WorkspaceConnection, server: Remo
     hear: (channel, said) => connection.on((event) => { if (event.name === channel) said(event.args[0] as never) }),
     keeps: { prefix: `server:${server.id}`, read: readKept, keep },
   })
+  onMe((email) => data.me(email))
   connection.onReconnected?.(() => { outbox?.canSend(false); data.reconnected() })
   const folderHost: HostView = { id: ':remote-server', name: server.name, address: '', user: '', port: 0, auth: 'key', state: 'up', remembered: false, canRemember: false }
   let noticeTimer: number | undefined

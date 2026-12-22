@@ -97,21 +97,38 @@ export function clientData(link: DataLink) {
     try { localStorage.setItem(visitKey, JSON.stringify([...visits])) } catch { /* kept for this launch */ }
   }
   const answer = (row: ChatSession): number | undefined => row.answeredAt ?? (row.state === 'unread' ? row.at : undefined)
+  // Whoever is signed in on this device: what they read here is read on their other devices, and the other way round.
+  let me: string | undefined
+  const shared = new Map<string, number>()
+  const share = (reads: readonly (readonly [string, number])[]): void => {
+    if (reads.length === 0) return
+    for (const [id, at] of reads) shared.set(id, at)
+    void link.call('chat:readAs', reads).catch((error: unknown) => {
+      // Lost with the link, it is said again with the next list; a computer from before this is not asked twice.
+      if (!unknown(error)) for (const [id, at] of reads) if (shared.get(id) === at) shared.delete(id)
+    })
+  }
   const localRows = (all: ChatSession[]): ChatSession[] => {
     if (link.keeps === undefined) return all
-    return all.map((row) => {
+    const reads: [string, number][] = []
+    const shownRows = all.map((row): ChatSession => {
       const at = answer(row)
       const previous = visits.get(row.id)
       const seen = previous?.seen
-      const unread = at !== undefined && at > (previous?.answeredAt ?? -1)
-      if (unread && row.id === watching) visit(row.id, { answeredAt: at })
+      const elsewhere = me === undefined ? -1 : row.readBy?.[me] ?? -1
+      const here = row.id === watching && at !== undefined ? at : previous?.answeredAt ?? -1
+      const unread = at !== undefined && at > Math.max(here, elsewhere)
+      if (at !== undefined && here === at && previous?.answeredAt !== at) visit(row.id, { answeredAt: at })
+      if (me !== undefined && row.answeredAt !== undefined && here >= row.answeredAt && elsewhere < row.answeredAt && shared.get(row.id) !== row.answeredAt) reads.push([row.id, row.answeredAt])
       const state = row.state === 'idle' || row.state === 'unread'
-        ? unread && row.id !== watching ? 'unread' : 'idle'
+        ? unread ? 'unread' : 'idle'
         : row.state
       if (row.state === state && row.seen === seen) return row
       const { seen: _hostSeen, ...rest } = row
       return { ...rest, state, ...(seen === undefined ? {} : { seen }) }
     })
+    share(reads)
+    return shownRows
   }
   const read = (id: string, openedHere = false): void => {
     if (link.keeps === undefined) return
@@ -274,6 +291,13 @@ export function clientData(link: DataLink) {
       return localRows(all)
     },
     read: (id: string): void => read(id),
+    /** Who is signed in on this device, once the other side knows it too. */
+    me: (email: string | undefined): void => {
+      if (me === email) return
+      me = email
+      shared.clear()
+      if (rows !== undefined) told('chat:sessions', rows)
+    },
     /** Which conversation is in front; behind another app nothing is, and what was open is still what is sent. */
     watching: (id: string | undefined): void => {
       if (watching !== id) {

@@ -52,6 +52,8 @@ export function usePhoto({ email }: Pick<Person, 'email'>): string | undefined {
 // What the computer shown calls this device while nobody is signed in on it.
 let guest: Person | undefined
 export const setGuest = (one: Person | undefined): void => { guest = one; for (const listener of said) listener() }
+/** Hears who is signed in on this device each time the computer shown is told, and nobody while no one is. */
+export const onMe = (listener: (email: string | undefined) => void): void => { said.add(() => listener(guest?.email || undefined)) }
 const useMe = (): Person | undefined => {
   const { person } = useAccount()
   const device = useSyncExternalStore(follow, () => guest, () => undefined)

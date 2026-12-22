@@ -56,6 +56,34 @@ describe('client data', () => {
     } finally { vi.unstubAllGlobals() }
   })
 
+  it('shares what a signed-in person read between their devices, once, and leaves other people alone', async () => {
+    vi.stubGlobal('localStorage', { getItem: () => undefined, setItem: () => undefined })
+    try {
+      const task = { ...row('one', 1), state: 'unread', answeredAt: 5 } as const
+      let refuse = true
+      const phone = link({ 'chat:list': () => [task], 'chat:readAs': () => { if (refuse) throw new Error('Link down') } })
+      const data = phone.data(true)
+      const updates: (readonly ChatSession[])[] = []
+      data.listen('chat:sessions', (list: readonly ChatSession[]) => updates.push(list))
+      const sent = (): unknown[] => phone.calls.filter(({ name }) => name === 'chat:readAs').map(({ args }) => args[0])
+      await data.list(undefined)
+      data.read('one')
+      expect(sent()).toEqual([])
+      data.me('dana@example.com')
+      await settle()
+      refuse = false
+      phone.tell('chat:sessions', [task])
+      phone.tell('chat:sessions', [task])
+      expect(sent()).toEqual([[['one', 5]], [['one', 5]]])
+      phone.tell('chat:sessions', [{ ...task, answeredAt: 7 }])
+      expect(updates.at(-1)?.[0]?.state).toBe('unread')
+      phone.tell('chat:sessions', [{ ...task, answeredAt: 7, readBy: { 'sam@example.com': 7 } }])
+      expect(updates.at(-1)?.[0]?.state).toBe('unread')
+      phone.tell('chat:sessions', [{ ...task, answeredAt: 7, readBy: { 'dana@example.com': 7 } }])
+      expect(updates.at(-1)?.[0]?.state).toBe('idle')
+    } finally { vi.unstubAllGlobals() }
+  })
+
   it('reads the end of a conversation, then what is before it, from a side that pages', async () => {
     const side = link({
       'link:can': () => ({ can: ['steps', 'find'] }),

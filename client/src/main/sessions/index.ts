@@ -178,6 +178,7 @@ readonly vpnGoalPaused?: true | undefined
   readonly here?: boolean
   readonly unread?: boolean
   readonly answeredAt?: number
+  readonly readBy?: ChatSession['readBy']
   readonly hidden?: boolean
   /** Brought onto the board by hand, though a program started it. */
   readonly shown?: boolean
@@ -648,6 +649,7 @@ export class Sessions {
   readonly #lists = new Map<string, Promise<ChatSession[]>>()
   /** When each project's conversations were last read from disk. */
   readonly #readAt = new Map<string, number>()
+  #owner: Person['email'] | undefined
   readonly #providerLists = new Map<string, Promise<Awaited<ReturnType<LlmProvider['list']>> | undefined>>()
   readonly #listStatus = new Map<string, SessionListStatus>()
   readonly #listRetries = new Map<string, { timer: ReturnType<typeof setTimeout>; delay: number }>()
@@ -1743,6 +1745,7 @@ export class Sessions {
         ...(reasoning !== undefined ? { reasoning } : this.#provider(providerOf(id), live?.transport).nativeGoals ? { reasoning: actualReasoning ?? '' } : {}),
         ...(actualReasoning === undefined ? {} : { actualReasoning }),
         ...(note?.answeredAt === undefined ? {} : { answeredAt: note.answeredAt }),
+        ...(note?.readBy === undefined ? {} : { readBy: note.readBy }),
         ...(note?.seen === undefined ? {} : { seen: note.seen }),
         ...(live?.remote === undefined ? {} : { remote: live.remote }),
         ...(tasks.length === 0 ? {} : { tasks }),
@@ -4516,7 +4519,7 @@ export class Sessions {
     const family = providerOf(id)
     if (family !== 'claude' && family !== 'codex' && !this.#providers.plugins.has(family)) return
     const unread = this.#deps.notes.all()[id]?.unread === true
-    this.#note(id, { seen: this.#now(), ...(unread ? { unread: false } : {}) })
+    this.#note(id, { seen: this.#now(), ...(unread ? { unread: false, ...this.#readHere(id) } : {}) })
     if (unread) this.#changed()
     if (this.#deps.notes.all()[id]?.prepared !== undefined) return
     if (this.#provider(providerOf(id)).nativeGoals) {
@@ -4532,8 +4535,31 @@ export class Sessions {
   /** Taken as read without being opened: the mark on the row is pressed. */
   read(id: string): void {
     if (this.#deps.notes.all()[id]?.unread !== true) return
-    this.#note(id, { unread: false })
+    this.#note(id, { unread: false, ...this.#readHere(id) })
     this.#changed()
+  }
+
+  /** Who is signed in on this computer, whose reading here and on their other devices is one. */
+  setOwner(email: Person['email'] | undefined): void {
+    this.#owner = email
+  }
+
+  /** What a read here says to the owner's other devices. */
+  #readHere(id: string, at = this.#deps.notes.all()[id]?.answeredAt): Pick<SessionNote, 'readBy'> {
+    return this.#owner === undefined || at === undefined ? {} : { readBy: { ...this.#deps.notes.all()[id]?.readBy, [this.#owner]: at } }
+  }
+
+  /** What someone read on another device of theirs: each conversation, and the answer they read. */
+  readAs(email: Person['email'], reads: readonly (readonly [string, number])[]): void {
+    let changed = false
+    for (const [id, at] of reads) {
+      const note = this.#deps.notes.all()[id]
+      // An answer finished since is still to be read.
+      if (note?.answeredAt === undefined || at > note.answeredAt || at <= (note.readBy?.[email] ?? -1)) continue
+      this.#note(id, { readBy: { ...note.readBy, [email]: at }, ...(email === this.#owner && at === note.answeredAt ? { unread: false } : {}) })
+      changed = true
+    }
+    if (changed) this.#changed()
   }
 
   /** The plan's windows as last reported, for a window opened since. */
@@ -5063,7 +5089,7 @@ export class Sessions {
       case 'done': {
         live.state = 'idle'
         live.stands = live.said
-        this.#note(live.id, { answeredAt: now, unread: this.#watching !== live.id })
+        this.#note(live.id, { answeredAt: now, unread: this.#watching !== live.id, ...(this.#watching === live.id ? this.#readHere(live.id, now) : {}) })
         this.#tell(live, 'Finished', live.said === '' ? 'Answered.' : live.said, false)
         break
       }
