@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 
 import log from 'electron-log'
 
+import { personNow } from '../core/person'
 import type { SessionMessage, Shortcut, ShortcutDraft } from '../shared/api'
 import type { ShortcutRuns } from './shortcut-runs'
 import { shortcutDestinationError } from '../shared/shortcut-destination-validation'
@@ -182,6 +183,8 @@ async function startShortcut(id: string, by: 'hand' | 'timetable', anchor?: numb
     refused.set(id, 'Manager is off')
     return undefined
   }
+  // A run by its timetable is nobody's, whoever's call the timer was set in.
+  const person = by === 'hand' ? personNow() : undefined
   const now = Date.now()
   // Counted before the conversation starts, so the next look does not start it again; a run by hand leaves the timetable where it was.
   try {
@@ -201,6 +204,7 @@ async function startShortcut(id: string, by: 'hand' | 'timetable', anchor?: numb
         mode: 'auto',
         text: one.prompt,
         provider,
+        ...(person === undefined ? {} : { by: person }),
         ...(owner === undefined ? {} : { employeeId: owner.id }),
         ...(checklist === undefined ? {} : { checklist }),
         ...(one.model === undefined ? {} : { model: one.model }),

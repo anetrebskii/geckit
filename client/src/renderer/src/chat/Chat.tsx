@@ -1,5 +1,8 @@
 import { canStartChecklistGoal, shownChecklist, TaskChecklistEditor } from './TaskChecklist'
 import { Servers } from '../remote/Servers'
+import { readPhotos, useMover } from '../own-account'
+import { PersonFace } from '../ui/Account'
+import { AssigneePicker } from './Assignee'
 import { readSignIn } from '../../../shared/live-view'
 import type { SignInLink } from '../../../shared/live-view'
 import { checklistStopped } from '../../../shared/checklists'
@@ -95,6 +98,9 @@ export function Chat(): React.JSX.Element {
   const [signIn, setSignIn] = useState<SignInLink>()
   useEffect(() => window.geckit.signIn?.onOpen((url) => { const link = readSignIn(url); if (link !== undefined) { setSignIn(link); setServers(link.computer) } }), [])
   const chat = useChat()
+  const peopleKey = chat.settings.people.map((one) => `${one.email} ${String(one.seen)}`).join()
+  useEffect(readPhotos, [peopleKey])
+  const mover = useMover(chat.session ?? {})
   // This computer's conversation windows close while Chat shows another computer, and come back with it.
   const away = servers !== undefined && remote
   // Optional: a window drawn against an older preload has no such call.
@@ -1069,7 +1075,10 @@ export function Chat(): React.JSX.Element {
                       if (chat.session !== undefined) chat.mark(chat.session.id, value === '' ? undefined : (value as SessionStatus))
                     }}
                   />
+                  {chat.session.manager === true || chat.session.question === true ? null : <AssigneePicker key={`for:${chat.session.id}`} session={chat.session} people={chat.settings.people} className="picker no-drag task-prop" />}
                   <EmployeeAssignment key={chat.session.id} chat={chat} onManage={openTeam} />
+                  {chat.session.by === undefined ? null : <div className="task-prop" title={chat.session.by.email}><PersonFace person={chat.session.by} /><span>Created by {chat.session.by.name}</span></div>}
+                  {mover === undefined ? null : <div className="task-prop" title={mover.email}><PersonFace person={mover} /><span>Last moved by {mover.name}</span></div>}
                 </section>
                 {chat.session.manager === true ? null : <><TaskTags session={chat.session} tags={chat.tagsOf(chat.session)} catalog={chat.settings.taskTags} everyone={chat.everyone} />{chat.session.number === undefined || chat.session.question === true ? null : <TaskLinks session={chat.session} sessions={chat.everyone} colors={chat.settings.projectColors} onGo={chat.goTo} />}</>}
               </>}

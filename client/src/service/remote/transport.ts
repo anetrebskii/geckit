@@ -9,6 +9,7 @@ import { waitAnswer, watchOffers } from '../../shared/remote/listen'
 // How often a listening room says it is there, inside the ice function's five minutes.
 const PRESENCE = 4 * 60_000
 import { randomUUID } from 'node:crypto'
+import { isIP } from 'node:net'
 const ice = async (pairing: RemoteSignal): Promise<IceServer[]> => (await iceFor(pairing)).flatMap((server) => (typeof server.urls === 'string' ? [server.urls] : server.urls).map((url) => {
   const found = /^(stun|turn|turns):([^:/?]+)(?::(\d+))?(?:\?transport=(udp|tcp))?$/.exec(url)
   if (found?.[2] === undefined) return undefined
@@ -22,10 +23,16 @@ function said(peer: PeerConnection): void {
   if (pair === null) return
   console.warn(`Remote link made: ${pair.local.type} ${pair.local.transportType} to ${pair.remote.type} ${pair.remote.transportType}`)
 }
-export const nodeListen = (pairing: RemoteSignal, joined: (channel: RemoteChannel) => void, failed: (error: Error) => void): (() => void) => nodeAnswer(pairing, (raw, binding) => joined(remoteChannel(raw, binding)), failed)
+/** The IP address a device is reached at. Through the relay that would be the relay's own, so there it is the public one the device's offer names, if any. */
+export function addressOf(remote: { readonly type: string; readonly address: string } | undefined, offer: string): string | undefined {
+  if (remote === undefined) return undefined
+  const address = remote.type.startsWith('relay') ? /^a=candidate:\S+ \d+ \S+ \d+ (\S+) \d+ typ srflx/m.exec(offer)?.[1] : remote.address
+  return address !== undefined && isIP(address) !== 0 ? address : undefined
+}
+export const nodeListen = (pairing: RemoteSignal, joined: (channel: RemoteChannel) => void, failed: (error: Error) => void): (() => void) => nodeAnswer(pairing, (raw, binding, address) => joined({ ...remoteChannel(raw, binding), address }), failed)
 
 /** Answers every fresh offer in the room with a raw data channel, for links that speak something other than the remote protocol. */
-export function nodeAnswer(pairing: RemoteSignal, opened: (raw: RawChannel, binding: Promise<string>) => void, failed: (error: Error) => void): () => void {
+export function nodeAnswer(pairing: RemoteSignal, opened: (raw: RawChannel, binding: Promise<string>, address: string | undefined) => void, failed: (error: Error) => void): () => void {
   const peers = new Set<PeerConnection>()
   const seen = new Set<string>()
   let stopped = false
@@ -53,7 +60,7 @@ export function nodeAnswer(pairing: RemoteSignal, opened: (raw: RawChannel, bind
         const listeners: (() => void)[] = []
         channel.onClosed(() => { drop('the data channel closed'); for (const listener of listeners) listener() })
         channel.setBufferedAmountLowThreshold(250_000)
-        opened({ send: (text) => { channel.sendMessage(text) }, sendBinary: (bytes) => { channel.sendMessageBinary(Buffer.from(bytes)) }, hear: (heard) => channel.onMessage((data) => { if (typeof data === 'string') heard(data); else heard(bytesOf(data)) }), closed: (closed) => listeners.push(closed), close: () => { channel.close(); drop('closed here'); for (const listener of listeners) listener() }, buffered: () => channel.bufferedAmount(), drain: (ready) => channel.onBufferedAmountLow(ready) }, binding)
+        opened({ send: (text) => { channel.sendMessage(text) }, sendBinary: (bytes) => { channel.sendMessageBinary(Buffer.from(bytes)) }, hear: (heard) => channel.onMessage((data) => { if (typeof data === 'string') heard(data); else heard(bytesOf(data)) }), closed: (closed) => listeners.push(closed), close: () => { channel.close(); drop('closed here'); for (const listener of listeners) listener() }, buffered: () => channel.bufferedAmount(), drain: (ready) => channel.onBufferedAmountLow(ready) }, binding, addressOf(peer.getSelectedCandidatePair()?.remote, sdpOffer))
       })
     })
     peer.onGatheringStateChange((state) => {

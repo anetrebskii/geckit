@@ -1,4 +1,5 @@
-import { ownAccount } from '../own-account'
+import { ownAccount, setGuest } from '../own-account'
+import type { Person } from '../../../shared/account'
 import type { WorkspaceMount } from './Workspace'
 
 function scopedStorage(storage: Storage, prefix: string): Storage {
@@ -32,9 +33,9 @@ window.mountRemoteWorkspace = async ({ connection, server, phone, source, onSign
   if (source !== undefined) window.updateRemoteComputer(source)
   const { workspaceApi } = await import('./workspace-api')
   const api = await workspaceApi(connection, server, phone, onSignIn)
-  // The account is this device's, whichever computer it shows; that computer is told who it is, so others see a name.
+  // The account is this device's, whichever computer it shows; that computer is told who it is, so others see a name, and answers what it calls a device nobody is signed in on.
   const account = ownAccount()
-  const sayMe = (): void => { void account.view().then((view) => connection.call('account:me' as never, ...([view.state === 'signed' ? view.person : null] as never))).catch(() => undefined) }
+  const sayMe = (): void => { void account.view().then((view) => connection.call('account:me' as never, ...([view.state === 'signed' ? { ...view.person, photo: view.photo } : null] as never))).then((me) => setGuest((me as Person | null) ?? undefined)).catch(() => undefined) }
   sayMe()
   window.addEventListener('pagehide', account.onChange(sayMe), { once: true })
   connection.onReconnected?.(sayMe)

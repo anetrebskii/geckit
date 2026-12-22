@@ -2,6 +2,9 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 
 import { ANYWHERE, BROWSER_STORE_URL, GOAL_WORK_MINUTES, UPDATE_CHANNELS, appName, assistantsIn, channelLabel, profileOf } from '../../../shared/api'
 import { independentProviderInfo, instructionsFor, llmProviderInfo } from '../../../shared/providers'
+import { deviceCode } from '../../../shared/account'
+import { NO_PEOPLE } from '../chat/Assignee'
+import { PersonFace } from './Account'
 import type { Anywhere, NoticeWhen, OpenRule, BrowserBridgeState, PhoneView, ProjectProfile, SessionProvider, Settings, Theme, UpdateChannel } from '../../../shared/api'
 import { HostsSection } from '../chat/Hosts'
 import { SecretsSection } from './Secrets'
@@ -49,7 +52,7 @@ export const LANGUAGES = [
   'Japanese',
 ]
 
-export type Section = 'general' | 'vpn' | 'assistants' | 'integrations' | 'secrets' | 'channels' | 'profiles' | 'hosts' | 'checklists' | 'phrases' | 'correct' | 'phone' | 'version'
+export type Section = 'general' | 'vpn' | 'assistants' | 'integrations' | 'secrets' | 'channels' | 'profiles' | 'hosts' | 'checklists' | 'phrases' | 'correct' | 'phone' | 'people' | 'version'
 
 const SECTIONS: readonly { readonly value: Section; readonly label: string }[] = [
   { value: 'general', label: 'General' },
@@ -61,6 +64,7 @@ const SECTIONS: readonly { readonly value: Section; readonly label: string }[] =
   { value: 'profiles', label: 'Profiles' },
   { value: 'hosts', label: 'Hosts' },
   { value: 'phone', label: 'Devices' },
+  { value: 'people', label: 'People' },
   { value: 'checklists', label: 'Checklists' },
   { value: 'phrases', label: 'Phrases' },
   { value: 'correct', label: 'Correct and dictation' },
@@ -197,6 +201,7 @@ export function SectionBody({
             {section === 'phrases' ? <Phrases settings={settings} change={change} /> : null}
             {section === 'correct' ? <Correct settings={settings} change={change} /> : null}
             {section === 'phone' ? <PhoneAccess /> : null}
+            {section === 'people' ? <People people={settings.people} /> : null}
             {section === 'version' ? <Updates settings={settings} change={change} /> : null}
     </>
   )
@@ -891,7 +896,7 @@ function DeviceRow({ device }: { readonly device: DeviceView }): React.JSX.Eleme
             {device.person === undefined ? null : <span className="browser-profile-status" title={device.person.email}>{device.person.name}</span>}
             {device.live ? <span className="browser-profile-status on">Connected</span> : null}
           </div>
-          <p className="secret-row-line faint">{device.live || device.seen === undefined ? `Added ${dayOf(device.created)}` : `Last connected ${whenOf(device.seen)}`}</p>
+          <p className="secret-row-line faint">{[`ID ${deviceCode(device.id)}`, ...(device.address === undefined ? [] : [`IP ${device.address}`]), device.live || device.seen === undefined ? `Added ${dayOf(device.created)}` : `Last connected ${whenOf(device.seen)}`].join(' · ')}</p>
         </div>
         {asking ? null : <div className="browser-profile-actions">
           <button type="button" className="icon-button" aria-label={`More for ${device.name}`} aria-haspopup="menu" aria-expanded={more !== undefined} onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setMore((was) => was === undefined ? box : undefined) }}><Icon name="more" size={16} /></button>
@@ -913,12 +918,43 @@ function DeviceRow({ device }: { readonly device: DeviceView }): React.JSX.Eleme
 
 const DAY_SAID = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
 const dayOf = (at: number): string => DAY_SAID.format(at)
-const whenOf = (at: number): string => {
+export const PEOPLE_SAID = 'People you can assign tasks to: everyone signed in who has connected to this computer.'
+export const PEOPLE_KEPT = 'Removing someone keeps the tasks they have and their access. To take away access, remove their device in Devices.'
+export const whenOf = (at: number): string => {
   const minutes = Math.floor((Date.now() - at) / 60_000)
   if (minutes < 1) return 'just now'
   if (minutes < 60) return `${String(minutes)} min ago`
   if (minutes < 24 * 60) return `${String(Math.floor(minutes / 60))} h ago`
   return dayOf(at)
+}
+
+/** Everyone a task can be assigned to, the latest to connect first, and taking out those who are not. */
+function People({ people }: Pick<Settings, 'people'>): React.JSX.Element {
+  return (
+    <section className="secrets-section devices-section" aria-labelledby="people-title">
+      <header className="browser-profiles-header">
+        <div className="secrets-heading">
+          <h4 id="people-title">People</h4>
+          <p>{PEOPLE_SAID}</p>
+        </div>
+      </header>
+      <div className="browser-profiles-group">
+        {people.length === 0 ? <p className="secrets-empty">{NO_PEOPLE}</p> : <ul className="browser-profiles-list">{people.map((one) => (
+          <li key={one.email} className="browser-profile">
+            <div className="browser-profile-main">
+              <PersonFace person={one} />
+              <div className="browser-profile-lines">
+                <div className="browser-profile-title"><strong>{one.name}</strong></div>
+                <p className="secret-row-line faint">{one.email} · Last connected {whenOf(one.seen)}</p>
+              </div>
+              <div className="browser-profile-actions"><button type="button" className="quiet" aria-label={`Remove ${one.name}`} onClick={() => void window.geckit.chat.removePerson(one.email)}>Remove</button></div>
+            </div>
+          </li>
+        ))}</ul>}
+      </div>
+      <p className="people-note">{PEOPLE_KEPT}</p>
+    </section>
+  )
 }
 
 export function PhoneAccess(): React.JSX.Element {

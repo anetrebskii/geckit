@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
+import { samePerson } from '../../shared/account'
 import type { AccountView, Person } from '../../shared/account'
 import type { ChatSession } from '../../shared/api'
 import type { RendererApi } from '../../shared/renderer-api'
@@ -39,23 +40,33 @@ const follow = (listener: () => void): (() => void) => {
 }
 export const useAccount = (): AccountView => useSyncExternalStore(follow, () => view, () => OUT)
 
-const isOther = (one: Person | undefined, me: Person | undefined): one is Person => one !== undefined && one.email !== me?.email
+// The pictures of the people of the computer shown, read again when its list of them changes.
+let photos: Readonly<Record<string, string>> = {}
+export const readPhotos = (): void => { void window.geckit.chat.peoplePhotos().then((now) => { photos = now; for (const listener of said) listener() }).catch(() => undefined) }
+export function usePhoto({ email }: Pick<Person, 'email'>): string | undefined {
+  const own = useAccount()
+  const kept = useSyncExternalStore(follow, () => photos[email], () => undefined)
+  return own.person?.email === email ? own.photo ?? kept : kept
+}
+
+// What the computer shown calls this device while nobody is signed in on it.
+let guest: Person | undefined
+export const setGuest = (one: Person | undefined): void => { guest = one; for (const listener of said) listener() }
+const useMe = (): Person | undefined => {
+  const { person } = useAccount()
+  const device = useSyncExternalStore(follow, () => guest, () => undefined)
+  return person ?? device
+}
+
+const isOther = (one: Person | undefined, me: Person | undefined): one is Person => one !== undefined && !samePerson(one, me)
 
 /** Someone else, or nothing where it is the person looking: their own name tells them nothing. */
 export function useOther(one: Person | undefined): Person | undefined {
-  const { person } = useAccount()
-  return isOther(one, person) ? one : undefined
+  return isOther(one, useMe()) ? one : undefined
 }
 
-const first = (one: Person): string => one.name.split(/\s+/)[0] ?? one.name
-
-/** "by Dana, moved by Sam": who else had a hand in a task, and in full for the tooltip. */
-export function useTaskPeople(session: Pick<ChatSession, 'by' | 'moves'>): { readonly line: string; readonly full: string } | undefined {
-  const { person } = useAccount()
-  const by = isOther(session.by, person) ? session.by : undefined
-  const last = session.moves?.at(-1)?.attribution?.person
-  const mover = isOther(last, person) && last.email !== by?.email ? last : undefined
-  if (by === undefined && mover === undefined) return undefined
-  const lines = (name: (one: Person) => string, started: string): string => [...(by === undefined ? [] : [`${started} ${name(by)}`]), ...(mover === undefined ? [] : [`moved by ${name(mover)}`])].join(', ')
-  return { line: lines(first, 'by'), full: lines((one) => `${one.name} (${one.email})`, 'started by') }
+/** Who else moved a task last, for its details; its creator is named there already. */
+export function useMover({ by, moves }: Partial<Pick<ChatSession, 'by' | 'moves'>>): Person | undefined {
+  const last = useOther(moves?.at(-1)?.attribution?.person)
+  return last === undefined || samePerson(last, by) ? undefined : last
 }

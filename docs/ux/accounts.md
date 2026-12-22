@@ -29,7 +29,8 @@ Several people can work with one GeckIt, each from their own phone or computer, 
 | Phone's left menu, under Settings (existing) | The same row: a person icon and "Sign in", or the initial and the name | Always |
 | Account sheet on the phone (new) | The same states as the card, from the bottom of the screen | The row is pressed; Cancel, a drag down or Back closes it |
 | Settings, Devices (existing) | The person's name in the row of a device that is signed in | That device is signed in |
-| Message, board card and phone row (existing) | Who sent the message, who started the task and who moved it last, first name on a card and the full name and email on hover | Someone other than the person looking did it while signed in; a person never sees their own name |
+| Task details on the computer, Conversation sheet on the phone (existing) | "Created by Dana Whitfield"; "Last moved by Sam Lee" | The creator is known; someone other than you and the creator moved it last |
+| Message (existing) | Who sent it | Someone other than the person looking sent it while signed in |
 | `geckit-signal.firebaseapp.com/signin` (new page) | "Continue with Google" and what is kept | Opened by GeckIt in the default browser |
 
 Settings keeps its own button and stays one press away. Nothing changes on first start. The prototypes are `docs/design/accounts.html` and `docs/design/accounts-phone.html`.
@@ -143,9 +144,14 @@ When a push goes to a phone:
 - **A remote server with no one at it:** it needs no sign-in. It sends the push, and the push service holds it back when the phone's person is at another computer.
 - **Pressed twice:** the second press opens the same page again.
 - **A link sent by someone else:** the page hands its answer only to GeckIt on the device where it is opened, so the sender gets nothing.
-- **The picture** (Alex, 2026-12-22: "I want to see avatar"): a 96 px copy made by the sign-in page and kept on that device only. Neither our server nor other computers get it, so other people see a name without a picture. A picture changed at Google shows after the next sign-in.
+- **The picture** (Alex, 2026-12-22: "I want to see avatar"): a 96 px copy made by the sign-in page and kept on that device. Our server never gets it. Since 2026-12-22, when Alex asked for avatars on cards, the computers the device connects to keep a copy and show it to everyone connected to them; the account card says so. Remove in Settings, People deletes that copy. A picture changed at Google shows after the next sign-in.
 - **A name is not proof:** each device says who is signed in on it, and the computer believes it. A name decides nothing about access.
-- **Assistants:** what an assistant or a schedule does carries no person's name.
+- **Assistants:** what an assistant or a schedule does carries no person's name. A task an assistant asked for says its parent task instead, and a scheduled run says nothing; a shortcut run by hand is created by whoever ran it.
+- **A planned task sent by someone else:** it keeps the name of who planned it, and the move to In progress has the name of who sent it.
+- **Not signed in, on a phone or another computer:** the device stands in for the person, by its name and a short ID: "iPhone 3F2A9C", "iPhone 3F2A9C, not signed in" on hover. Tasks, messages and the history carry it. The ID is the pairing's, so it stays the same when the device changes networks, and pairing again gives a new one.
+- **The ID and the IP address:** Settings, Devices and `geckit devices list` show for each device its ID and the IP address of its last connection. Over the relay it is the public address the device itself gave, or none. Only the latest address is kept, and other devices are not shown it.
+- **Tasks from before this:** they have no creator, and none is guessed.
+- **History of a task:** each move between columns keeps who made it: dragging a card, creating it, writing to it, and finishing its checklist by hand. At the computer itself without a sign-in the history still says "User" or "Worker / system".
 - **Android:** signing in works the same; the note about a quiet phone is left out, since GeckIt sends no pushes there yet.
 - **A phone with several paired computers:** one account for the phone, not one per computer.
 
@@ -209,6 +215,31 @@ Before accounts nothing recorded which person wrote a message or moved a task, a
 | A page in the default browser, its answer sealed to a one-time key and handed straight to GeckIt on the same device | Yes |
 
 **Why:** the answer never leaves the device, so there is no code to compare and no relay to run. The seal is the one secret links use (`shared/secret-seal.ts`).
+
+### Someone who is not signed in
+
+| Option | Verdict |
+|---|---|
+| Nothing, or "User" | No |
+| An ID made from the IP address | No: a phone changing networks would become another person, and an office behind one address would become one |
+| An ID of the device, with its IP address recorded beside it | Yes. Alex: "it should give ID and this ID should be mapped to IP address" |
+
+### Whether other people see the picture
+
+| Option | Verdict |
+|---|---|
+| Only on its own device, an initial for the others | No, reversed 2026-12-22 |
+| Sent to the computers the device connects to | Yes. Alex: "I want to see avatar" |
+
+### Your own name on a card
+
+| Option | Verdict |
+|---|---|
+| A card never shows your own name | No, reversed 2026-12-22 |
+| A card always says who created it | No, reversed again the same day. Alex: "do we need to show created by on the card?" |
+| Only the task's details say who created it, your own name included | Yes: `task-card.md` |
+
+**Why:** a card without a name could mean "yours" or "nobody was signed in", and only one of these is worth knowing.
 
 ## 11. Against the request
 

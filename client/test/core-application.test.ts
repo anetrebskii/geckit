@@ -40,7 +40,8 @@ it('bootstraps persisted projects before listing, shares events across desktop c
     await mkdir(firstProject)
     await mkdir(secondProject)
     await writeFile(join(plugin, 'geckit-plugin.json'), JSON.stringify({ apiVersion: 1, entry: 'index.mjs', provider: { id: 'plugin:fixture', family: 'plugin:fixture', name: 'Fixture', shortName: 'Fixture', icon: 'terminal', browser: 'none', loginCommand: '', planName: '' } }))
-    await writeFile(join(directory, 'settings.json'), JSON.stringify({ projects: [firstProject, secondProject], profiles: [{ id: 'first-only', name: 'First', projects: [firstProject] }], profile: 'first-only', chatProviders: ['plugin:fixture'], chatProvider: 'plugin:fixture', vpnIpCheck: false, guideClaude: false, guideCodex: false, providerAutoUpdate: false }))
+    const dana = { name: 'Dana Example', email: 'dana@example.com' }
+    await writeFile(join(directory, 'settings.json'), JSON.stringify({ people: [{ ...dana, seen: 1 }], projects: [firstProject, secondProject], profiles: [{ id: 'first-only', name: 'First', projects: [firstProject] }], profile: 'first-only', chatProviders: ['plugin:fixture'], chatProvider: 'plugin:fixture', vpnIpCheck: false, guideClaude: false, guideCodex: false, providerAutoUpdate: false }))
     await writeFile(join(directory, 'fixture-history.json'), JSON.stringify([
       { id: firstId, root: firstProject, title: 'First persisted conversation', at: 100, stands: '', driven: false, items: [] },
       { id: secondId, root: secondProject, title: 'Second persisted conversation', at: 101, stands: '', driven: false, items: [] },
@@ -92,6 +93,16 @@ it('bootstraps persisted projects before listing, shares events across desktop c
     await desktop.call('chat:markPhone', firstId, 'blocked')
     const phoneMarked = (await desktop.call('chat:list', undefined)).find((one) => one.id === firstId)
     expect(phoneMarked?.moves?.at(-1)).toMatchObject({ before: 'done', status: 'blocked', attribution: { executor: 'user', origin: 'phone' } })
+    // A remote window says In progress as null, since its link carries no undefined there.
+    await desktop.call('chat:mark', firstId, null)
+    expect((await desktop.call('chat:list', undefined)).find((one) => one.id === firstId)?.moves?.at(-1)).toMatchObject({ before: 'blocked', status: 'progress' })
+    // Only someone who signed in and connected can be given a task, and no client adds one by itself.
+    await desktop.call('settings:set', { people: [{ name: 'Made up', email: 'made@up.example', seen: 1 }] })
+    await expect(desktop.call('chat:assignPerson', [firstId], 'made@up.example')).rejects.toThrow('has not signed in')
+    await desktop.call('chat:assignPerson', [firstId], dana.email)
+    await desktop.call('people:remove', dana.email)
+    expect((await desktop.call('settings:get')).people).toEqual([])
+    expect((await desktop.call('chat:list', undefined)).find((one) => one.id === firstId)?.assignee).toEqual(dana)
     other = await connectDesktop(options)
     await other.call('settings:set', { nativeLanguage: 'French' })
     const deadline = Date.now() + 3_000

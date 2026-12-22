@@ -358,6 +358,12 @@ return {
     mode: (id: string, mode: SessionMode): void => rendererTransport.send('chat:mode', id, mode),
     transport: (id: string, transport: ClaudeTransport): void => rendererTransport.send('chat:transport', id, transport),
     assignEmployee: (id: string, employeeId: string | null): Promise<void> => rendererTransport.invoke('chat:assignEmployee', id, employeeId),
+    /** Says whom these tasks are for, by the email of one of the settings' people, or nobody. */
+    assignPerson: (ids: readonly string[], email: string | null): Promise<void> => rendererTransport.invoke('chat:assignPerson', ids, email),
+    /** The pictures of this computer's people, by email. */
+    peoplePhotos: (): Promise<Readonly<Record<string, string>>> => rendererTransport.invoke('people:photos'),
+    /** Takes someone out of those tasks can be assigned to. */
+    removePerson: (email: string): Promise<void> => rendererTransport.invoke('people:remove', email),
     /** Puts tags on these tasks, takes others off and makes the named ones that do not exist yet, which it answers with. */
     tag: (ids: readonly string[], change: TagChange): Promise<readonly TaskTag[]> => rendererTransport.invoke('chat:tag', ids, change),
     /** Sets the tasks this one starts after; none takes every link off. Answers with the tasks it now waits for. */

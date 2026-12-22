@@ -20,7 +20,7 @@ This document decides what the app becomes; `phone.md` still decides how it conn
 | Type | 11 to 13 px, the Mac's face | iOS text styles in the system face: 34 large title, 17 body and headline, 15 secondary, 13 footnote |
 | Touch targets | 22 to 36 points | 44 points at least, everywhere |
 | Board header | A segmented control and + | Large title "GeckIt" that shrinks on scroll, the Mac's screen and New task at the right, the segmented control under the title |
-| Board rows | Bordered desktop cards | Rows of one inset list: state dot, title in two lines, the last thing said in two lines, project and time |
+| Board rows | Bordered desktop cards | Since 2026-12-22 a card a task, laid out as on the board: `task-card.md`, 2a. Before that, rows of one inset list |
 | Sessions that ask | "Waiting for you", like any idle one | A "Needs you" group at the top of In progress, each row with the ask and Allow once and No on it |
 | Empty column | Blank | One line: "Nothing in review." |
 | Plan usage | A bar pinned to the bottom | The list's footer; a banner only when a window is at 90% |
@@ -144,7 +144,6 @@ stateDiagram-v2
 |---|---|
 | Model, git, context size, cost | As in `phone.md`: desk facts |
 | Plan usage under 90% | Read on the list's footer when wanted; a pinned bar spends a line of every screen |
-| "Waiting for you" on sessions that finished a turn | The dot and the time say it; the words are kept for Needs an answer |
 | Swipe hints | A row does not wiggle to teach swiping; the long-press menu and More say the same |
 | Swiping between columns | Sideways swipes belong to the rows; the columns change by the segmented control only |
 | That the Mac is being watched, on the Mac | The phone is the person's own; a sign on the Mac would tell them what they already know. macOS draws its own recording mark in the menu bar anyway |
@@ -172,7 +171,7 @@ stateDiagram-v2
 | Board title | "GeckIt" |
 | Needs you group | "Needs you" |
 | Row that asks | "Needs an answer" |
-| Row working | "Working" |
+| Row working | "Claude is working", or the assistant that is |
 | Empty columns | "Nothing in progress.", "Nothing in review.", "Nothing done yet." |
 | Usage footer | "5-hour window 7%, week 44%" |
 | Usage banner | "5-hour window at 92%. Resets at 14:00." |

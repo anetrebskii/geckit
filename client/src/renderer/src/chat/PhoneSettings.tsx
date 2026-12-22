@@ -24,6 +24,10 @@ import { PhoneProject } from './PhoneProject'
 import { homePath, projectLabel } from './project'
 import { ALL } from './useChat'
 import type { Chat } from './useChat'
+import type { KnownPerson } from '../../../shared/people'
+import { PersonFace } from '../ui/Account'
+import { PEOPLE_KEPT, PEOPLE_SAID, whenOf } from '../ui/SettingsDialog'
+import { NO_PEOPLE } from './Assignee'
 
 /**
  * The Settings tab: what of the Mac's Settings is done from a hand, and the
@@ -39,6 +43,7 @@ type Where =
   | { readonly page: 'hidden' }
   | { readonly page: 'phrases' }
   | { readonly page: 'vpn' }
+  | { readonly page: 'people' }
 
 const THEMES: readonly { readonly value: Theme; readonly label: string }[] = [
   { value: 'system', label: 'System' },
@@ -68,6 +73,7 @@ export function PhoneSettings({ chat }: { readonly chat: Chat }): React.JSX.Elem
   if (where.page === 'hidden') return <Hidden chat={chat} back={before()} onBack={back} />
   if (where.page === 'phrases') return <Phrases chat={chat} back={before()} onBack={back} />
   if (where.page === 'vpn') return <PhoneVpnSettings settings={chat.settings} back={before()} onBack={back} />
+  if (where.page === 'people') return <People people={chat.settings.people} back={before()} onBack={back} />
   return <Root chat={chat} go={go} />
 }
 
@@ -170,6 +176,7 @@ function Root({ chat, go }: Pick<Parameters<typeof PhoneSettings>[0], 'chat'> & 
       <div className="phone-group">
         <Cell label="Profiles" value={profile?.name ?? 'All folders'} onPress={() => go({ page: 'profiles' })} />
         <Cell label="Folders" value={String(settings.projects.length)} onPress={() => go({ page: 'projects' })} />
+        <Cell label="People" value={String(settings.people.length)} onPress={() => go({ page: 'people' })} />
         <Cell label="Hidden conversations" onPress={() => go({ page: 'hidden' })} />
       </div>
 
@@ -376,6 +383,27 @@ function Profile({ chat, id, back, onBack }: { readonly chat: Chat; readonly id:
           onClose={() => setDeleting(false)}
         />
       ) : null}
+    </Page>
+  )
+}
+
+/** Everyone a task can be assigned to, and taking out those who are not. */
+function People({ people, back, onBack }: Pick<Chat['settings'], 'people'> & { readonly back: string; readonly onBack: () => void }): React.JSX.Element {
+  const [removing, setRemoving] = useState<KnownPerson | undefined>()
+  return (
+    <Page title="People" back={back} onBack={onBack}>
+      {people.length === 0 ? null : (
+        <div className="phone-group">
+          {people.map((one) => (
+            <div key={one.email} className="phone-cell-pair">
+              <Cell label={<span className="person-choice"><PersonFace person={one} /><span>{one.name}</span></span>} says={`${one.email} · ${whenOf(one.seen)}`} />
+              <button type="button" className="phone-icon" aria-label={`Remove ${one.name}`} onClick={() => setRemoving(one)}><Icon name="more" size={20} /></button>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="phone-note">{people.length === 0 ? NO_PEOPLE : `${PEOPLE_SAID} ${PEOPLE_KEPT}`}</div>
+      {removing === undefined ? null : <Menu anchor={new DOMRect()} title={removing.name} choices={[{ value: 'remove', label: 'Remove', says: 'Keeps the tasks they have', danger: true }]} onPick={() => void window.geckit.chat.removePerson(removing.email)} onClose={() => setRemoving(undefined)} />}
     </Page>
   )
 }

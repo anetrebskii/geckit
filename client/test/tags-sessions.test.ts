@@ -38,6 +38,19 @@ describe('tags on a task note', () => {
     expect((await sessions.list(['/project'])).find((one) => one.id === id)).not.toHaveProperty('tags')
   })
 
+  it('says whom a task is for, also once it is sent, and nobody again', async () => {
+    const { sessions, notes } = fixture()
+    const dana = { name: 'Dana Example', email: 'dana@example.com' }
+    const prepared = sessions.prepare({ root: '/project', mode: 'auto', text: 'Plan' })
+    sessions.assignPerson([prepared], dana)
+    const id = await sessions.send({ session: prepared, root: '/project', mode: 'auto', text: 'Plan' })
+    expect(id).not.toBe(prepared)
+    expect((await sessions.list(['/project'])).find((one) => one.id === id)?.assignee).toEqual(dana)
+    sessions.assignPerson([id], undefined)
+    expect(notes.all()[id]).not.toHaveProperty('assignee')
+    expect(() => sessions.assignPerson(['missing'], dana)).toThrow('no longer available')
+  })
+
   it('refuses a task that is gone', () => {
     const { sessions } = fixture()
     expect(() => sessions.setTags(['missing'], ['a'], [])).toThrow('This conversation is no longer available.')
@@ -70,6 +83,7 @@ describe('tags on a task note', () => {
 
 describe('who had a hand in a task', () => {
   const dana = { name: 'Dana Example', email: 'dana@example.com' }
+  const sam = { name: 'Sam Example', email: 'sam@example.com' }
 
   it('keeps who started it, who wrote each message and who moved it', async () => {
     const { sessions, notes } = fixture()
@@ -88,6 +102,34 @@ describe('who had a hand in a task', () => {
     expect((await sessions.items(id))[0]).not.toHaveProperty('by')
     expect(notes.all()[id]).not.toHaveProperty('said')
     expect((await sessions.list(['/project'])).find((one) => one.id === id)).not.toHaveProperty('by')
+  })
+
+  it('names who created a card and who moved it by writing to it', async () => {
+    const { sessions, notes } = fixture()
+    const id = await sessions.send({ root: '/project', mode: 'auto', text: 'Fix the login', by: dana, employeeId: 'e1', timeSource: { source: 'phone', via: 'geckit' } })
+    expect(notes.all()[id]?.moves).toMatchObject([{ status: 'progress', attribution: { executor: 'user', origin: 'phone', person: dana } }])
+    sessions.mark(id, 'done')
+    await sessions.send({ session: id, root: '/project', mode: 'auto', text: 'One more thing', by: sam })
+    expect(notes.all()[id]?.moves?.at(-1)).toMatchObject({ before: 'done', status: 'progress', attribution: { executor: 'user', person: sam } })
+    expect(notes.all()[id]?.by).toEqual(dana)
+  })
+
+  it('names who finished a checklist by hand', async () => {
+    const { sessions, notes } = fixture()
+    const id = await sessions.send({ root: '/project', mode: 'auto', text: 'Fix the login' })
+    sessions.setChecklist(id, { items: [{ id: 'one', title: 'Works', check: 'none', state: 'passed' }] }, false, { executor: 'user', origin: 'geckit', person: sam })
+    expect(notes.all()[id]?.moves?.at(-1)).toMatchObject({ status: 'done', attribution: { person: sam } })
+  })
+
+  it('keeps the creator of a planned task when someone else sends it', async () => {
+    const { sessions, notes } = fixture()
+    const planned = sessions.schedule({ root: '/project', mode: 'auto', text: 'Later', by: dana })
+    expect(notes.all()[planned]?.moves?.at(-1)).toMatchObject({ status: 'todo', attribution: { person: dana } })
+    const id = await sessions.send({ session: planned, root: '/project', mode: 'auto', text: 'Later', by: sam })
+    expect(notes.all()[id]?.by).toEqual(dana)
+    expect(notes.all()[id]?.moves?.[0]?.attribution?.person).toEqual(sam)
+    const unnamed = sessions.schedule({ root: '/project', mode: 'auto', text: 'Whose' })
+    expect(notes.all()[await sessions.send({ session: unnamed, root: '/project', mode: 'auto', text: 'Whose', by: sam })]).not.toHaveProperty('by')
   })
 
   it('keeps who planned a task', () => {

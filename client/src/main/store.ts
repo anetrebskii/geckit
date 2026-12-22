@@ -115,6 +115,7 @@ export function getSettings(): Settings {
       channels: found.channels ?? [],
       projectAssistants: found.projectAssistants ?? [],
       employeeFilter: typeof found.employeeFilter === 'string' ? found.employeeFilter : '',
+      people: found.people ?? [],
       ...normalTags(found.taskTags, found.tagFilter),
       providerAutoUpdate: found.providerAutoUpdate ?? true,
       providerUpdatesReady: found.providerUpdatesReady ?? [],

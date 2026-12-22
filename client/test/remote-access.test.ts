@@ -11,8 +11,10 @@ import type { ObservationRuntime } from '../src/service/remote/gateway'
 const transport = vi.hoisted(() => ({ listeners: [] as { pairing: RemoteSignal; joined: (channel: RemoteChannel) => void; stopped: boolean }[] }))
 vi.mock('../src/service/remote/transport', () => ({ disposeTransport: () => undefined, nodeListen: (pairing: RemoteSignal, joined: (channel: RemoteChannel) => void) => { const listener = { pairing, joined, stopped: false }; transport.listeners.push(listener); return () => { listener.stopped = true } } }))
 vi.mock('../src/main/store', () => ({ getSettings: () => ({ projects: ['/srv/allowed', '/srv/private'], profiles: [] }) }))
+vi.mock('../src/core/people', () => ({ metPerson: vi.fn() }))
 vi.mock('../src/core/application', () => ({ application: () => ({}) }))
 
+import { metPerson } from '../src/core/people'
 import { personNow } from '../src/core/person'
 import type { CoreMethods } from '../src/core/application'
 import { forRemote, remoteAccess } from '../src/service/remote/access'
@@ -39,13 +41,14 @@ async function access(source: ObservationRuntime = runtime) {
   await result.enable('http://127.0.0.1:47932')
   return { result, directory, security }
 }
-function channel(key: string) {
+function channel(key: string, address = '203.0.113.7') {
   const responses: RemoteResponse[] = []
   let heard: ((text: string) => void) | undefined
   const closers: (() => void)[] = []
   let closed = false
   const link: RemoteChannel = {
     binding: Promise.resolve('test-binding'),
+    address,
     send: (text) => responses.push(JSON.parse(text) as RemoteResponse),
     onMessage: (listener) => { heard = listener },
     onClose: (listener) => closers.push(listener),
@@ -273,7 +276,11 @@ it('names what a signed-in device sends, and pushes to it though this computer i
     events.emit('chat:notice', notice)
     await new Promise<void>((resolve) => setImmediate(resolve))
     expect(sent).not.toHaveBeenCalled()
-    await call('account:me', { ...dana, admin: true })
+    const photo = 'data:image/jpeg;base64,AAAA'
+    await call('account:me', { ...dana, admin: true, photo })
+    expect(metPerson).toHaveBeenLastCalledWith(dana, photo)
+    await call('account:me', { ...dana, photo: 'https://example.com/me.jpg' })
+    expect(metPerson).toHaveBeenLastCalledWith(dana, undefined)
     expect(result.devices()[0]?.person).toEqual(dana)
     await call('chat:rename', 'task', 'New name')
     events.emit('chat:notice', notice)
@@ -281,7 +288,12 @@ it('names what a signed-in device sends, and pushes to it though this computer i
     await call('account:me', null)
     expect(result.devices()[0]).not.toHaveProperty('person')
     await call('chat:rename', 'task', 'New name')
-    expect(seen).toEqual([dana, undefined])
+    // Signed out, the device is named by its own ID, which its record maps to an address, and it is told so.
+    const device = result.devices()[0]
+    const guest = { name: `Isolated test client ${device?.id.slice(0, 6).toUpperCase() ?? ''}`, email: '' }
+    expect(seen).toEqual([dana, guest])
+    expect(phone.responses).toContainEqual({ type: 'core-result', id: 6, value: guest })
+    expect(device?.address).toBe('203.0.113.7')
   } finally { sent.mockRestore() }
 })
 

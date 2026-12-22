@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
-import type { AccountView } from '../../../shared/account'
-import { useAccount } from '../own-account'
+import type { AccountView, Person } from '../../../shared/account'
+import { useAccount, usePhoto } from '../own-account'
 import { Icon } from './Icon'
 import { Sheet } from './Sheet'
 
 const OFFER = 'Sign in so people you work with can see who is who. Optional: GeckIt works the same without an account.'
 const KEPT = 'GeckIt keeps your name, email, your devices, and when and with which version you last used it. Never your conversations or files.'
+const SEEN = 'People connected to the same computer see your name, email and picture.'
 const GONE = 'Your name, email and devices are removed from our server. Conversations on your computers stay.'
 
 function Google({ size }: { readonly size: number }): React.JSX.Element {
@@ -25,6 +26,13 @@ function Google({ size }: { readonly size: number }): React.JSX.Element {
 function Face({ view, large = false }: { readonly view: AccountView; readonly large?: boolean }): React.JSX.Element {
   const shape = `account-face${large ? ' large' : ''}${view.state === 'signed' ? '' : ' off'}`
   return view.photo !== undefined ? <img className={shape} src={view.photo} alt="" /> : <span className={shape} aria-hidden="true">{(view.person?.name ?? '').slice(0, 1).toUpperCase()}</span>
+}
+
+/** Someone beside what they did: their picture or initial, or the device where nobody was signed in on it. */
+export function PersonFace({ person }: { readonly person: Person }): React.JSX.Element {
+  const photo = usePhoto(person)
+  if (person.email === '') return <Icon name={/phone/i.test(person.name) ? 'phone' : 'display'} size={14} />
+  return <Face view={{ state: 'signed', person, ...(photo === undefined ? {} : { photo }) }} />
 }
 
 /** Runs one of the account's calls, and says what went wrong with it. */
@@ -138,7 +146,7 @@ function AccountCard({ view, button, onClose }: { readonly view: AccountView; re
     ) : (
       <>
         <div className="account-part">{who}</div>
-        <div className="account-part"><p className="account-hint">Sign in with this account on your phone too, and it stays quiet while you use this computer.</p></div>
+        <div className="account-part"><p className="account-hint">Sign in with this account on your phone too, and it stays quiet while you use this computer.</p><p className="account-hint">{SEEN}</p></div>
         <div className="account-rows">
           {problem}
           <button type="button" disabled={busy} onClick={() => ask(() => account.signOut())}>Sign out</button>
@@ -186,6 +194,7 @@ function AccountSheet({ view, onClose }: { readonly view: AccountView; readonly 
           {who()}
           {problem}
           <div className="sheet-list">{out}<button type="button" className="sheet-option danger" onClick={() => setDeleting(true)}>Delete account</button></div>
+          <p className="sheet-note">{SEEN}</p>
           {document.documentElement.classList.contains('android') ? null : <p className="sheet-note">This phone stays quiet while you use a computer signed in to this account.</p>}
         </>
       ) : view.person !== undefined ? (

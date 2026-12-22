@@ -52,13 +52,13 @@ export function PhoneQuestions({ chat, onAsk }: { readonly chat: Chat; readonly 
           {kept.length === 0 ? null : (
             <>
               <div className="phone-head">Kept</div>
-              <div className="phone-group">{kept.map(row)}</div>
+              <div className="phone-group phone-cards">{kept.map(row)}</div>
             </>
           )}
           {going.length === 0 ? null : (
             <>
               {kept.length === 0 ? null : <div className="phone-head">Recent</div>}
-              <div className="phone-group">{going.map(row)}</div>
+              <div className="phone-group phone-cards">{going.map(row)}</div>
             </>
           )}
           <div className="phone-note">Each is deleted a day after its last answer. Swipe right to keep one, left to delete it.</div>

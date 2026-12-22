@@ -23,7 +23,7 @@ The board groups tasks only by column, folder and employee. A person cannot mark
 
 | Surface | What appears | When visible |
 |---|---|---|
-| Board card, desktop (existing, `Board.tsx`) | Tag chips after the project and work links, a colour dot and the name; at most 3, then "+N" | When the task has tags |
+| Board card, desktop (existing, `Board.tsx`) | Tag chips in the card's bottom line, after the work links (`task-card.md`), a colour dot and the name; at most 3, then "+N" | When the task has tags |
 | Board list view and phone task row (existing, `PhoneBoard.tsx`) | The same chips, same limit | When the task has tags |
 | Card context menu (existing) | "Tags" submenu: the tag picker; with several cards picked it applies to all of them | Always |
 | Tag picker (new, opened from every place below) | Field, tag rows with check marks, "Create tag "<typed>"", and a "..." on each row: Rename, Colour, Delete | Wherever tags are changed |
@@ -49,7 +49,7 @@ block-beta
   style c3 fill:#e5e7eb,stroke:#9ca3af
 ```
 
-Tags sit on the card's existing metadata line, after the project and work links, so the title and state lines do not move. A tag is quieter than the project: neutral chip, colour only in its dot, so the project tint remains the strongest colour on the card. In the details panel tags come first because they are one line; the checklist below them keeps the rest of the height.
+Tags sit on the card's bottom line, after the work links, so the title and state lines do not move. A tag is quieter than the project: neutral chip, colour only in its dot, so the project tint remains the strongest colour on the card. In the details panel tags come first because they are one line; the checklist below them keeps the rest of the height.
 
 ## 3. States
 

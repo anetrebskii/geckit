@@ -2,13 +2,19 @@ import { SIGNAL } from './pairing'
 import { receiver } from './secret-seal'
 import type { SealedValue } from './secret-seal'
 
-/** Who someone is to the people they work with, as they are signed in on their own device. */
+/** Who someone is to the people they work with, as they are signed in on their own device; with no email, the device itself (`guestOf`). */
 export interface Person { readonly name: string; readonly email: string }
+
+/** The short ID a paired device goes by. It is the device's and not its address's, since a phone changes networks and an office shares one address. */
+export const deviceCode = (id: string): string => id.slice(0, 6).toUpperCase()
+/** Who acts from a device nobody is signed in on: "iPhone 3F2A9C". */
+export const guestOf = ({ id, name }: { readonly id: string; readonly name: string }): Person => ({ name: `${name} ${deviceCode(id)}`, email: '' })
+export const samePerson = (one: Person, other: Person | undefined): boolean => one.email === other?.email && (one.email !== '' || one.name === other.name)
 
 export interface AccountView {
   readonly state: 'out' | 'waiting' | 'signed' | 'late' | 'expired'
   readonly person?: Person
-  /** Their picture as a data URL, kept on this device and told to nobody. */
+  /** Their picture as a data URL, told only to the computers this device connects to. */
   readonly photo?: string
 }
 
@@ -34,7 +40,8 @@ const UNREACHED = 'GeckIt could not reach the sign-in service. Check the connect
 
 /** The page hands the picture over in an address, so it is small: 96 px, and left out when it is still longer than this. */
 export const PHOTO_MOST = 9_000
-const photoOf = (said: unknown): string | undefined => (typeof said === 'string' && said.length <= PHOTO_MOST && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(said) ? said : undefined)
+/** A small picture said by a page or another device, or undefined for anything else. */
+export const photoOf = (said: unknown): string | undefined => (typeof said === 'string' && said.length <= PHOTO_MOST && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(said) ? said : undefined)
 
 /** A name and email said by another device, or undefined for anything else. */
 export function personOf(said: unknown): Person | undefined {

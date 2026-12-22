@@ -26,6 +26,7 @@ import type { RpcServer } from '../core/rpc'
 import { serviceAccount } from './account'
 import type { ServiceAccount } from './account'
 import { accountPlaces } from '../shared/account'
+import { metPerson } from '../core/people'
 import { nativeIdle, nativeRequests, nativeScaler, serviceApplication, serviceSecurity } from './application'
 import { serveSecrets } from './secrets'
 import type { ServiceEvents, ServiceMethods } from './application'
@@ -131,7 +132,8 @@ async function main(): Promise<void> {
     writeFileSync(tokenPath, token, { mode: 0o600, flag: 'wx' })
     remote = await remoteAccess(runtime, directory, security, application(runtime), scaler.scale, idler.idle)
     const access = remote
-    account = serviceAccount(directory, security, version, (view) => rpc?.broadcast('account:changed', view), accountPlaces(process.env['GECKIT_ACCOUNT_EMULATOR']))
+    account = serviceAccount(directory, security, version, (view) => { rpc?.broadcast('account:changed', view); if (view.state === 'signed') metPerson(view.person, view.photo) }, accountPlaces(process.env['GECKIT_ACCOUNT_EMULATOR']))
+    metPerson(account.person(), account.view().photo)
     const targetRuntime = runtime
     const linkCompleted = (session: string, text: string): void => {
       if (stopping !== undefined) return

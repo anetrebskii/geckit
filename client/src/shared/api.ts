@@ -1,5 +1,6 @@
 import type { TimeMessageInput } from './time'
 import type { Person } from './account'
+import type { KnownPerson } from './people'
 import type { ShortcutDestination } from './shortcut-destinations'
 import { isRemote } from './hosts'
 import type { Elicitation } from './elicitation'
@@ -414,6 +415,8 @@ export interface StatusMove {
 
 export interface ChatSession {
   /** Who started it, where they were signed in. */
+  /** Whom it is for. */
+  readonly assignee?: Person
   readonly by?: Person
   readonly moves?: readonly StatusMove[]
   readonly employeeId?: Employee['id']
@@ -1222,7 +1225,7 @@ export interface PhoneView {
   readonly code?: string
   readonly count: number
   /** Absent where this client cannot list them, as in a workspace on a server. */
-  readonly devices?: readonly { readonly id: string; readonly name: string; readonly created: number; readonly seen?: number; readonly live: boolean; readonly person?: Person }[]
+  readonly devices?: readonly { readonly id: string; readonly name: string; readonly created: number; readonly seen?: number; readonly live: boolean; readonly person?: Person; readonly address?: string }[]
   /** Why phones cannot find this Mac, when they cannot. */
   readonly trouble?: string
 }
@@ -1262,6 +1265,8 @@ export interface TagChange {
 
 export interface Settings {
   readonly employeeFilter: string
+  /** Who a task can be assigned to, the latest to connect first; written by the service alone. */
+  readonly people: readonly KnownPerson[]
   readonly taskTags: readonly TaskTag[]
   /** Empty is every task, ['none'] the untagged ones, otherwise tasks with any of these tags. */
   readonly tagFilter: readonly string[]
@@ -1499,6 +1504,7 @@ export function shownProjects(settings: Pick<Settings, 'projects' | 'profiles' |
 
 export const DEFAULT_SETTINGS: Settings = {
   employeeFilter: '',
+  people: [],
   taskTags: [],
   tagFilter: [],
   theme: 'system',

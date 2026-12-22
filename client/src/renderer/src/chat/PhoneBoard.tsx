@@ -1,10 +1,11 @@
-import { useTaskPeople } from '../own-account'
-import { awaitingApproval, checklistDone, checklistProgress } from '../../../shared/checklists'
+import { AssigneeTag } from './Assignee'
+import { checklistDone, checklistStopped } from '../../../shared/checklists'
 import { AssignSheet, EmployeeAvatar, EmployeeFilter } from '../employees/Employees'
 import { ProviderIcon } from './ProviderIcon'
 import { TagChips, Tags } from './Tags'
 import { TagPicker, tagState } from './TagPicker'
-import { afterSays, refsLine, StartAfterPicker, waitsForDeleted } from './TaskRefs'
+import { refsLine, StartAfterPicker } from './TaskRefs'
+import { checklistLabel } from './TaskChecklist'
 import { LINK_KIND_NAMES, LINK_KINDS, linksOf, parentOf } from '../../../shared/task-links'
 import type { SessionLink } from '../../../shared/task-links'
 import { ChildrenFilter, TagFilter } from './TaskFilters'
@@ -26,7 +27,7 @@ import { Ways } from './PhoneShortcuts'
 import { macs } from '../macs'
 import type { Macs } from '../macs'
 import { awayLine, emptyProfile, projectLabel } from './project'
-import { childNeedingYou, childNeedsLine, helping, inBackground, scripts, useNeedsYou, waitsOnHelpers, working } from './Tasks'
+import { cardSays, childNeedingYou, childNeedsLine, running, useNeedsYou, working } from './Tasks'
 import { ago, byDay, questionLeft } from './time'
 import type { Chat } from './useChat'
 import { useBack } from '../phone-back'
@@ -51,6 +52,8 @@ const FLICK = 0.35
 const PROJECT = 180
 // Three asks fit above the fold with the rest of the column still in sight.
 const FOLD = 3
+// Between two cards, as .phone-cards has it: a card dragged past moves the others by its height and this.
+const CARD_GAP = 10
 // How near the list's edge a dragged row has to be to scroll it.
 const EDGE = 70
 
@@ -183,7 +186,7 @@ export function PhoneBoard({
     const boxes = Array.from(restGroup.current?.querySelectorAll(':scope > [data-row]') ?? []).map((one) => one.getBoundingClientRect())
     setPressed(undefined)
     tap('light')
-    setDrag({ id: session.id, moved: 0, scrolled: 0, scroll: list.current?.scrollTop ?? 0, middles: boxes.map((box) => box.top + box.height / 2), height: boxes[rest.indexOf(session)]?.height ?? 0 })
+    setDrag({ id: session.id, moved: 0, scrolled: 0, scroll: list.current?.scrollTop ?? 0, middles: boxes.map((box) => box.top + box.height / 2), height: (boxes[rest.indexOf(session)]?.height ?? 0) + CARD_GAP })
   }
   // A row held near the top or the bottom of the list scrolls it, faster the nearer the edge, so it can be carried past what is on the screen.
   const dragging = drag !== undefined
@@ -377,7 +380,7 @@ export function PhoneBoard({
       >
         <TaskListStatus chat={chat} />
         {!chat.listed && chat.sessions.length === 0 && chat.listProblem === undefined ? (
-          <div className="phone-group" aria-busy="true" aria-label="Reading the conversations">
+          <div className="phone-group phone-cards" aria-busy="true" aria-label="Reading the conversations">
             {[0, 1, 2].map((one) => (
               <div key={one} className="phone-row">
                 <span className="phone-dot skeleton-dot" />
@@ -398,7 +401,7 @@ export function PhoneBoard({
         {asking.length === 0 ? null : (
           <>
             <div className="phone-head">Needs you</div>
-            <div className="phone-group">
+            <div className="phone-group phone-cards">
               {asking.slice(0, asking.length - folded).map((session) => (
                 <PhoneRow
                   key={session.id}
@@ -426,7 +429,7 @@ export function PhoneBoard({
         {[{ heading: 'Working', rows: busy }, { heading: 'In the background', rows: background }].map((group) => group.rows.length === 0 ? null : (
           <Fragment key={group.heading}>
             <div className="phone-head">{group.heading}</div>
-            <div className="phone-group">
+            <div className="phone-group phone-cards">
               {group.rows.map((session) => (
                 <PhoneRow
                   key={session.id}
@@ -456,7 +459,7 @@ export function PhoneBoard({
                 <Icon name={foldedDays.has(day.heading) ? 'right' : 'down'} size={13} />
               </button>
               {foldedDays.has(day.heading) ? null : (
-                <div className="phone-group">
+                <div className="phone-group phone-cards">
                   {day.rows.map((session) => (
                     <PhoneRow
                       key={session.id}
@@ -480,7 +483,7 @@ export function PhoneBoard({
         ) : (
           <>
             {asking.length === 0 && busy.length === 0 && background.length === 0 ? null : <div className="phone-head">In your order</div>}
-            <div ref={restGroup} className={`phone-group${drag === undefined ? '' : ' dragging'}`}>
+            <div ref={restGroup} className={`phone-group phone-cards${drag === undefined ? '' : ' dragging'}`}>
               {rest.map((session, at) => (
                 <PhoneRow
                   key={session.id}
@@ -603,22 +606,6 @@ export function PhoneBoard({
   )
 }
 
-/** The dot, the words and the colour a row's state is said in. */
-function standing(session: ChatSession): { readonly tone: string; readonly words?: string } {
-  if (session.state === 'idle' && session.runs !== undefined && session.typing === true) return { tone: 'asks', words: 'Waiting for you to type' }
-  if (session.state === 'working' || session.runs !== undefined) return { tone: 'working', words: 'Working' }
-  if (session.state === 'asks') return { tone: 'asks', words: 'Needs an answer' }
-  const waitingFor = afterSays(session)
-  if (waitingFor !== undefined) return { tone: 'read', words: waitingFor }
-  if (session.waits === true) return { tone: 'read', words: 'Waiting for a slot' }
-  if (waitsForDeleted(session)) return { tone: 'asks' }
-  if (waitsOnHelpers(session) || inBackground(session)) return { tone: 'working', words: 'Working' }
-  if (session.state === 'failed') return { tone: 'failed', words: 'Stopped by an error' }
-  if (session.state === 'limit') return { tone: 'failed', words: 'Out of the plan for now' }
-  if (session.state === 'unread') return { tone: 'unread' }
-  return { tone: 'read' }
-}
-
 /** What a swipe each way does in a column, the way into another column. */
 function swipes(column: Column): { readonly lead: { status: SessionStatus | undefined; label: string; tone: string }; readonly trail: { status: SessionStatus | undefined; label: string; tone: string } } {
   if (column === 'todo') return { lead: { status: undefined, label: 'In progress', tone: 'back' }, trail: { status: 'done', label: 'Done', tone: 'done' } }
@@ -639,78 +626,101 @@ export function RowBody({
   readonly waiting: Waiting | undefined
   readonly onAnswer?: (how: CardAnswer) => void
 }): React.JSX.Element {
-  const stands = standing(session)
-  const helpers = session.tasks?.filter(helping).length ?? 0
-  const script = scripts(session)
-  const queued = session.queued?.length ?? 0
-  const said = stands.tone === 'working' ? session.stands.replace(/^Working - /, '') : (afterSays(session) ?? session.stands)
   const card = session.state === 'asks' ? waiting?.card : undefined
-  // A conversation on a host out of reach is still working there; its row says so in place of what it last said, which may be old.
+  // A conversation on a host out of reach is still working there; its card says so in place of what it last said, which may be old.
   const away = session.state === 'working' ? awayLine(session) : undefined
   const up = parentOf(session)
   const parent = up === undefined ? undefined : chat.sessions.find((one) => one.id === up)
   const started = startedLine(chat.sessions, session.id)
   const asking = ((child) => (child === undefined ? undefined : childNeedsLine(child)))(childNeedingYou(session, chat.sessions))
+  const said = cardSays(session)
+  const stands = away !== undefined ? { words: away, tone: 'said-away' } : session.state === 'asks' ? { words: card?.title ?? 'Needs an answer', tone: 'said-asks' } : asking !== undefined && said?.tone !== 'said-asks' ? { words: asking, tone: 'said-asks' } : said
+  // The state before it already says it is working, and the command under it what it asks.
+  const detail = away !== undefined || card !== undefined ? '' : stands?.tone === 'said-working' ? session.stands.replace(/^Working( - |$)/, '') : session.stands
+  const background = session.tasks?.filter(running).length ?? 0
+  const queued = session.queued?.length ?? 0
+  const goal = session.goal?.condition ?? session.goalMet
   const employee = session.question === true || session.manager === true ? undefined : chat.employeesById.get(session.employeeId ?? '')
-  const people = useTaskPeople(session)
+  const tags = chat.tagsOf(session)
+  // With an answer to give, the buttons are the last line, and nothing can share it.
+  const marked = card !== undefined || tags.length > 0 || session.status === 'blocked' || (session.workItems?.length ?? 0) > 0 || session.work !== undefined
   return (
-    <>
-      <span className={`phone-dot ${away === undefined ? stands.tone : 'away'}`} />
-      <div className="phone-row-text">
-        <div className="phone-row-line">
-          {chat.settings.favorites.includes(session.id) ? <Icon name="star" size={13} className="phone-row-star" /> : null}
-          {session.number === undefined ? null : <span className="phone-row-number">{`T-${String(session.number)}`}</span>}
-          <span className="phone-row-title">{session.title}</span>
-          <span className="phone-row-time">{session.question === true ? (questionLeft(session, now) ?? '') : ago(session.at, now)}</span>
-        </div>
-        {session.state === 'asks' ? (
-          <>
-            <div className="phone-row-asks">{card?.title ?? 'Needs an answer'}</div>
-            {card?.detail === undefined ? null : <div className="phone-row-cmd">{card.detail}</div>}
-          </>
-        ) : asking !== undefined ? (
-          <div className="phone-row-asks">{asking}</div>
-        ) : away !== undefined ? (
-          <div className="phone-row-said away">{away}</div>
-        ) : said === '' ? null : (
-          <div className={`phone-row-said${stands.tone === 'working' ? ' doing' : ''}`}>{said}</div>
-        )}
-        <div className="phone-row-meta">
-          <span style={{ color: `var(--project-${String(projectColor(homeOf(session), chat.settings))})`, fontWeight: 600 }}>
-            {projectLabel(homeOf(session))}
-          </span>
-          {employee === undefined ? null : <span className="phone-row-employee"><EmployeeAvatar employee={employee} />{employee.name.split(/\s+/)[0]}</span>}
-          {people === undefined ? null : <span className="task-people">{people.line}</span>}
-          <Tags session={session} marked={false} />
-          <TagChips tags={chat.tagsOf(session)} />
-          {session.status === 'blocked' ? <span className="phone-row-tag blocked">Blocked</span> : null}
-          {session.checklist !== undefined && session.checklist.items.length > 0 ? <span className={`phone-row-tag${checklistDone(session.checklist) ? ' met' : awaitingApproval(session.checklist) !== undefined ? ' asks' : ''}`}>{awaitingApproval(session.checklist) !== undefined ? 'Approve' : `${String(checklistProgress(session.checklist).passed)}/${String(checklistProgress(session.checklist).all)}`}</span> : goalMet(session) ? <span className="phone-row-tag met">Goal reached</span> : session.goal === undefined ? null : <span className="phone-row-tag">Goal</span>}
-          {helpers === 0 ? null : <span className="phone-row-tag">{helpers === 1 ? 'a helper running' : `${helpers} helpers running`}</span>}
-          {script === undefined ? null : <span className="phone-row-tag">{script}</span>}
-          {queued === 0 ? null : <span className="phone-row-tag">{queued} queued</span>}
-          {chat.showProviders ? <ProviderIcon id={session.id} transport={session.transport} /> : null}
-        </div>
-        {parent === undefined ? null : (
-          <div className="phone-row-from">
-            {LINK_KINDS.from.out} <b>{parent.number === undefined ? parent.title : `T-${String(parent.number)} ${parent.title}`}</b>
-          </div>
-        )}
-        {started === undefined ? null : <div className="phone-row-from">{started}</div>}
-        {session.status === 'done' || session.status === 'archived'
-          ? null
-          : LINK_KIND_NAMES.filter((kind) => LINK_KINDS[kind].line).flatMap((kind) => (['out', 'in'] as const).map((way) => <PhoneRefs key={`${kind}-${way}`} word={LINK_KINDS[kind][way]} refs={linksOf(session, kind, way)} />))}
-        {card === undefined || onAnswer === undefined ? null : card.kind === 'permission' ? (
-          <div className="phone-row-answer">
-            <button type="button" className="phone-button grey" onClick={() => onAnswer('no')}>
-              No
-            </button>
-            <button type="button" className="phone-button fill" onClick={() => onAnswer('once')}>
-              Allow once
-            </button>
-          </div>
-        ) : null}
+    <div className={`phone-card${marked ? '' : ` bare${employee === undefined ? '' : ' staffed'}`}`}>
+      <div className="phone-card-head">
+        {chat.settings.favorites.includes(session.id) ? <Icon name="star" size={13} className="phone-row-star" /> : null}
+        {session.number === undefined ? null : <span className="phone-row-number">{`T-${String(session.number)}`}</span>}
+        <span className="phone-card-place" style={{ color: `var(--project-${String(projectColor(homeOf(session), chat.settings))})` }}>
+          {projectLabel(homeOf(session))}
+        </span>
+        <span className="phone-row-time">{session.question === true ? (questionLeft(session, now) ?? '') : ago(session.at, now)}</span>
+        <AssigneeTag person={session.assignee} />
       </div>
-    </>
+      <span className="phone-row-title">{session.title}</span>
+      {stands === undefined && detail === '' ? null : (
+        <div className="phone-row-said">
+          {stands === undefined ? null : (
+            <span className={`state-said ${stands.tone}`}>
+              <span className="state-dot" />
+              {stands.words}
+            </span>
+          )}
+          {stands === undefined ? detail : ` ${detail}`}
+        </div>
+      )}
+      {card?.detail === undefined ? null : <div className="phone-row-cmd">{card.detail}</div>}
+      {background === 0 && queued === 0 ? null : (
+        <div className="phone-card-runs">
+          {background === 0 ? null : (
+            <span className="state-said said-background">
+              <span className="state-dot" />
+              {background} in the background
+            </span>
+          )}
+          {queued === 0 ? null : <span>{queued} queued</span>}
+        </div>
+      )}
+      {session.checklist !== undefined && session.checklist.items.length > 0 ? (
+        <div className={`board-card-goal${checklistDone(session.checklist) ? ' met' : ''}`}>
+          <Icon name={checklistDone(session.checklist) ? 'done' : 'goal'} size={13} />
+          <span>{checklistLabel(session.checklist, checklistStopped(session.status))}</span>
+        </div>
+      ) : goal === undefined ? null : (
+        <div className={`board-card-goal${goalMet(session) ? ' met' : ''}`}>
+          <Icon name={goalMet(session) ? 'done' : 'goal'} size={13} />
+          <span>{goalMet(session) ? (goal === '' ? 'Goal reached' : `Goal reached: ${goal}`) : goal}</span>
+        </div>
+      )}
+      {parent === undefined ? null : (
+        <div className="phone-row-from">
+          {LINK_KINDS.from.out} <b>{parent.number === undefined ? parent.title : `T-${String(parent.number)} ${parent.title}`}</b>
+        </div>
+      )}
+      {started === undefined ? null : <div className="phone-row-from">{started}</div>}
+      {session.status === 'done' || session.status === 'archived'
+        ? null
+        : LINK_KIND_NAMES.filter((kind) => LINK_KINDS[kind].line).flatMap((kind) => (['out', 'in'] as const).map((way) => <PhoneRefs key={`${kind}-${way}`} word={LINK_KINDS[kind][way]} refs={linksOf(session, kind, way)} />))}
+      <div className="phone-card-foot">
+        <span className="phone-card-marks">
+          {session.status === 'blocked' ? <span className="phone-row-tag blocked">Blocked</span> : null}
+          <Tags session={session} marked={false} />
+          <TagChips tags={tags} />
+        </span>
+        <span className="phone-row-by">
+          {chat.showProviders ? <ProviderIcon id={session.id} transport={session.transport} /> : null}
+          {employee === undefined ? null : <span className="phone-row-employee" role="img" aria-label={`Employee: ${employee.name}`}><EmployeeAvatar employee={employee} /></span>}
+        </span>
+      </div>
+      {card === undefined || onAnswer === undefined ? null : card.kind === 'permission' ? (
+        <div className="phone-row-answer">
+          <button type="button" className="phone-button grey" onClick={() => onAnswer('no')}>
+            No
+          </button>
+          <button type="button" className="phone-button fill" onClick={() => onAnswer('once')}>
+            Allow once
+          </button>
+        </div>
+      ) : null}
+    </div>
   )
 }
 
@@ -870,7 +880,7 @@ function Row({
       </div>
       <div
         ref={row}
-        className={`phone-row${chat.settings.favorites.includes(session.id) ? ' starred' : ''}${moving ? ' moving' : ''}`}
+        className={`phone-row${chat.settings.favorites.includes(session.id) ? ' starred' : ''}${session.state === 'asks' ? ' asks' : ''}${moving ? ' moving' : ''}`}
         role="button"
         tabIndex={0}
         style={{ transform: `translateX(${String(offset)}px)` }}
@@ -1025,7 +1035,7 @@ function Pressed({
     <>
       <div className="phone-veil" onClick={onClose} />
       <div className="phone-lifted" style={{ left: at.left, top: at.top, width: at.width }}>
-        <div className="phone-row">
+        <div className={`phone-row${session.state === 'asks' ? ' asks' : ''}`}>
           <RowBody chat={chat} session={session} now={now} waiting={waiting} />
         </div>
       </div>

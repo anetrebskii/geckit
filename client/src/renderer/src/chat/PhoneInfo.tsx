@@ -1,3 +1,6 @@
+import { useMover } from '../own-account'
+import { PersonFace } from '../ui/Account'
+import { AssigneePicker } from './Assignee'
 import { useEffect, useState } from 'react'
 import { LINK_KINDS, parentOf } from '../../../shared/task-links'
 
@@ -139,6 +142,7 @@ export function PhoneInfo({
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(timer) }, [])
   const session = chat.session
+  const mover = useMover(session ?? {})
   const git = useGit(session?.root ?? chat.root, session?.state)
   if (session === undefined) return null
   const spend = session.spend
@@ -186,8 +190,10 @@ export function PhoneInfo({
       <div className="phone-head">Properties</div>
       <div className="phone-group">
         <Cell label="Status" value={<StatusName status={session.status ?? ''} label={STATUS_CHOICES.find((one) => one.status === (session.status ?? ''))?.label ?? 'In progress'} />} onPress={() => setChoosingStatus(true)} />
-        {session.manager === true || session.question === true ? null : <Cell label="Assignee" value={<EmployeeAssignment key={session.id} chat={chat} />} />}
+        {session.manager === true || session.question === true ? null : <><Cell label="Assignee" value={<AssigneePicker key={session.id} session={session} people={chat.settings.people} className="employee-chip" />} /><Cell label="Employee" value={<EmployeeAssignment key={session.id} chat={chat} />} /></>}
         <Cell label="Folder" value={projectLabel(homeOf(session))} />
+        {session.by === undefined ? null : <Cell label="Created by" {...(session.by.email === '' ? {} : { says: session.by.email })} value={<span className="person-choice"><PersonFace person={session.by} /><span>{session.by.name}</span></span>} />}
+        {mover === undefined ? null : <Cell label="Last moved by" value={<span className="person-choice"><PersonFace person={mover} /><span>{mover.name}</span></span>} />}
         {session.manager === true ? null : <Cell label="Tags" value={chat.tagsOf(session).length === 0 ? 'Add tag' : <span className="phone-info-tags"><TagChips tags={chat.tagsOf(session)} limit={1} /></span>} onPress={() => setTagging(true)} />}
       </div>
       <div className="phone-head">AI Assistant</div>

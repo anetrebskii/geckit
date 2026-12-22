@@ -1,4 +1,5 @@
-import { useTaskPeople } from '../own-account'
+import { useAccount } from '../own-account'
+import { AssigneeTag, personChoices } from './Assignee'
 import { modelLabel, useProviderModels } from '../provider-models'
 import { typed } from '../time-marks'
 import { EmployeeCardAssign, EmployeeFilter, EmployeeSelect } from '../employees/Employees'
@@ -192,6 +193,7 @@ const BoardView = memo(function BoardView({
   chat,
   onShortcutFrom,
 }: BoardProps): React.JSX.Element {
+  const { person: me } = useAccount()
   // The card the menu is open on, the one being renamed, and the ones being deleted.
   const [menu, setMenu] = useState<{ readonly id: string; readonly at: DOMRect } | undefined>()
   const [renaming, setRenaming] = useState<string | undefined>()
@@ -489,6 +491,14 @@ const BoardView = memo(function BoardView({
               })),
             },
             ...(chat.everyone.some((session) => session.id === menu.id && session.manager !== true) ? [{ value: 'tags', label: 'Tags', icon: 'tag' }] : []),
+            ...(chat.settings.people.length > 0 && targets(menu.id).every((id) => chat.everyone.some((session) => session.id === id && session.manager !== true && session.question !== true))
+              ? [{
+                  value: 'assignee',
+                  label: 'Assignee',
+                  icon: 'person',
+                  choices: personChoices(chat.settings.people, me).map((one) => ({ ...one, value: `assignee:${one.value}`, on: targets(menu.id).every((id) => (chat.everyone.find((session) => session.id === id)?.assignee?.email ?? '') === one.value) })),
+                }]
+              : []),
             ...(chat.everyone.some((session) => session.id === menu.id && session.manager !== true && session.question !== true && session.number !== undefined) && !(picked.has(menu.id) && picked.size > 1)
               ? [{ value: 'number', label: 'Copy number', icon: 'copy' }]
               : []),
@@ -548,6 +558,7 @@ const BoardView = memo(function BoardView({
               if (column.order === 'lineup') chat.change({ progressOrder: movedOrder(chat.settings.progressOrder, ids, value) })
               else chat.change({ columnOrders: { ...chat.settings.columnOrders, [column.id]: movedOrder(column.rows.map((session) => session.id), ids, value) } })
             }
+            if (value.startsWith('assignee:')) void window.geckit.chat.assignPerson(targets(menu.id), value.slice('assignee:'.length) || null)
             if (value === 'tags') setTagging({ ids: targets(menu.id), at: menu.at })
             if (value === 'number') {
               const number = chat.everyone.find((session) => session.id === menu.id)?.number
@@ -671,13 +682,13 @@ function Card({
   const stands = away ? { words: outOfReachLine(host.name), tone: 'said-away' } : asking !== undefined && said?.tone !== 'said-asks' ? { words: asking, tone: 'said-asks' } : said
   const background = session.tasks?.filter(running).length ?? 0
   const queued = session.queued?.length ?? 0
-  // The line above already says it is working, so what it says it is doing does not say it again.
-  const detail = stands?.tone === 'said-working' ? session.stands.replace(/^Working - /, '') : session.stands
+  // The state before it already says it is working, so what it says it is doing does not say it again.
+  const detail = stands?.tone === 'said-working' ? session.stands.replace(/^Working( - |$)/, '') : session.stands
   const goal = session.goal?.condition ?? session.goalMet
-  const people = useTaskPeople(session)
+  const marked = tags.length > 0 || links.length > 0 || (session.workItems?.length ?? 0) > 0 || session.work !== undefined
   return (
     <div
-      className={`board-card${starred ? ' starred' : ''}${open ? ' on' : ''}${picked ? ' picked' : ''}${landing ? ' landing' : ''}${session.state === 'asks' || session.state === 'unread' ? ` waits ${session.state}` : asking !== undefined ? ' waits asks' : ''}`}
+      className={`board-card${marked ? '' : ` bare${employee === undefined ? '' : ' staffed'}`}${starred ? ' starred' : ''}${open ? ' on' : ''}${picked ? ' picked' : ''}${landing ? ' landing' : ''}${session.state === 'asks' || session.state === 'unread' ? ` waits ${session.state}` : asking !== undefined ? ' waits asks' : ''}`}
       draggable={!renaming}
       role="button"
       tabIndex={0}
@@ -700,23 +711,9 @@ function Card({
       }}
     >
       <div className="board-card-head">
-        {renaming ? (
-          <NameField
-            name={session.title}
-            className="board-card-name"
-            onDone={(name) => (name === undefined ? onStopRenaming() : onRenamed(session.id, name))}
-          />
-        ) : (
-          <>
-            {starred ? <Icon name="star" size={11} className="board-card-star" /> : null}
-            <TaskNumber number={session.number} />
-            <span className="board-card-title">{session.title}</span>
-            <span className="changed">{ago(session.at, now, true)}</span>
-          </>
-        )}
-      </div>
-      <div className="board-card-foot">
-        <span>
+        {starred ? <Icon name="star" size={11} className="board-card-star" /> : null}
+        <TaskNumber number={session.number} />
+        <span className="board-card-place">
           <span className="tinted" style={tint(color)}>
             {projectName(homeOf(session))}
           </span>
@@ -725,40 +722,37 @@ function Card({
             <span className="subfolder"> / {session.root.slice(session.project.length + 1)}</span>
           )}
         </span>
-        <Tags session={session} marked={false} />
-        <TagChips tags={tags} />
-        {people === undefined ? null : <span className="task-people" title={people.full}>{people.line}</span>}
-        <span className="spacer" />
-        {links.length === 0 ? null : (
-          <button
-            type="button"
-            className="board-card-links"
-            aria-label={`${links.length} links in this conversation`}
-            title="Links in this conversation, the newest first"
-            onClick={(event) => {
-              event.stopPropagation()
-              setListing(event.currentTarget.getBoundingClientRect())
-            }}
-          >
-            <Icon name="link" size={11} />
-            {links.length}
-          </button>
-        )}
+        <span className="changed">{ago(session.at, now, true)}</span>
+        <AssigneeTag person={session.assignee} />
       </div>
-      <From parent={parent === undefined ? undefined : { id: parent.id, title: parent.title, ...(parent.number === undefined ? {} : { number: parent.number }) }} session={session} className="board-card-from" onGo={(id) => live.current.goTo(id)} />
-      {session.status === 'done' || session.status === 'archived' ? null : (
-        <>
-          <LinkLines session={session} className="board-card-from board-card-after" onGo={(id) => live.current.goTo(id)} />
-        </>
+      {renaming ? (
+        <NameField
+          name={session.title}
+          className="board-card-name"
+          onDone={(name) => (name === undefined ? onStopRenaming() : onRenamed(session.id, name))}
+        />
+      ) : (
+        <span className="board-card-title">{session.title}</span>
       )}
-      {stands === undefined && background === 0 && queued === 0 ? null : (
-        <div className="board-card-state">
+      {stands === undefined && detail === '' ? null : (
+        <div className="board-card-says" title={session.stands}>
           {stands === undefined ? null : (
             <span className={`state-said ${stands.tone}`}>
               <span className="state-dot" />
               {stands.words}
             </span>
           )}
+          {stands === undefined ? detail : ` ${detail}`}
+        </div>
+      )}
+      <From parent={parent === undefined ? undefined : { id: parent.id, title: parent.title, ...(parent.number === undefined ? {} : { number: parent.number }) }} session={session} className="board-card-from" onGo={(id) => live.current.goTo(id)} />
+      {session.status === 'done' || session.status === 'archived' ? null : (
+        <>
+          <LinkLines session={session} className="board-card-from board-card-after" onGo={(id) => live.current.goTo(id)} />
+        </>
+      )}
+      {background === 0 && queued === 0 ? null : (
+        <div className="board-card-state">
           {background === 0 ? null : (
             <span className="state-said said-background" title="Running in the background">
               <span className="state-dot" />
@@ -795,11 +789,6 @@ function Card({
           <span>{goalMet(session) ? (goal === '' ? 'Goal reached' : `Goal reached: ${goal}`) : goal}</span>
         </div>
       )}
-      {detail === '' ? null : (
-        <div className="board-card-stands" title={session.stands}>
-          <span>{detail}</span>
-        </div>
-      )}
       {started === undefined ? null : (
         <div className="board-card-kids">
           <button
@@ -821,8 +810,31 @@ function Card({
           <StartedMenu chat={live.current} id={session.id} anchor={kids} onClose={() => setKids(undefined)} />
         </span>
       )}
-      {showProviders ? <ProviderIcon id={session.id} transport={session.transport} /> : null}
-      {session.question === true || session.manager === true ? null : <EmployeeCardAssign live={live} employee={employee} session={session} />}
+      <div className="board-card-foot">
+        <span className="board-card-marks">
+          <Tags session={session} marked={false} />
+          <TagChips tags={tags} />
+          {links.length === 0 ? null : (
+            <button
+              type="button"
+              className="board-card-links"
+              aria-label={`${links.length} links in this conversation`}
+              title="Links in this conversation, the newest first"
+              onClick={(event) => {
+                event.stopPropagation()
+                setListing(event.currentTarget.getBoundingClientRect())
+              }}
+            >
+              <Icon name="link" size={11} />
+              {links.length}
+            </button>
+          )}
+        </span>
+        <span className="board-card-by">
+          {showProviders ? <ProviderIcon id={session.id} transport={session.transport} /> : null}
+          {session.question === true || session.manager === true ? null : <EmployeeCardAssign live={live} employee={employee} session={session} />}
+        </span>
+      </div>
     </div>
   )
 }

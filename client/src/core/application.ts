@@ -1,4 +1,6 @@
 import { personNow } from './person'
+import { peoplePhotos, removePerson } from './people'
+import type { Person } from '../shared/account'
 import { timeDesktop } from '../shared/time'
 import type { TimeDevice } from '../shared/time'
 import { version } from '../shared/version'
@@ -129,14 +131,14 @@ export function application(runtime: CoreRuntime) {
   }
   // Said by the computer that takes it: what a client writes there itself is dropped.
   const signed = ({ by: _said, ...message }: SessionMessage): SessionMessage => ((by) => (by === undefined ? message : { ...message, by }))(personNow())
-  const moved = (origin: 'desktop' | 'phone') => ((person) => ({ executor: 'user' as const, origin, ...(person === undefined ? {} : { person }) }))(personNow())
+  const moved = (origin: 'desktop' | 'phone' | 'geckit') => ((person) => ({ executor: 'user' as const, origin, ...(person === undefined ? {} : { person }) }))(personNow())
   const typed = (message: SessionMessage, source: 'desktop' | 'phone', device?: TimeDevice): Promise<SessionMessage> => followUp({
     ...signed(message), timeSource: { source, via: 'geckit', by: 'you', device: source === 'desktop' ? timeDesktop(process.platform) : device, chars: message.text.length },
   }, exportDeps())
-  const exportDeps = () => ({ directory: join(dataDirectory(), 'conversation-exports'), settings: getSettings, snapshot: (id: string) => sessions.snapshot(id), send: (message: SessionMessage) => sessions.send(message), upload: (root: string, path: string) => hostUpload(routes, root, path), cli: cliPath() })
+  const exportDeps = () => ({ directory: join(dataDirectory(), 'conversation-exports'), settings: getSettings, snapshot: (id: string) => sessions.snapshot(id), send: (message: SessionMessage) => sessions.send(signed(message)), upload: (root: string, path: string) => hostUpload(routes, root, path), cli: cliPath() })
   const transfer = (request: ConversationContinuation, copy = false) => {
     const deps = exportDeps()
-    return copy ? prepareConversation(request, deps).then((message) => sessions.prepare(message)) : continueConversation(request, deps)
+    return copy ? prepareConversation(request, deps).then((message) => sessions.prepare(signed(message))) : continueConversation(request, deps)
   }
   const forwardLink = async (root: string, href: string) => {
     const id = hostOf(root)
@@ -170,12 +172,12 @@ export function application(runtime: CoreRuntime) {
         const recording = plan.recording
         if (recording !== undefined) keepRecording()
         const note = recording === undefined ? undefined : recordedNote(recording.seconds, recording.frames, recording.video, isRemote(root))
-        const id = await sessions.send({ root, mode, text: note === undefined ? text : `${text}\n\n${note}`, ...(recording === undefined ? {} : { images: recording.frames.map((frame) => frame.image) }) })
+        const id = await sessions.send(signed({ root, mode, text: note === undefined ? text : `${text}\n\n${note}`, ...(recording === undefined ? {} : { images: recording.frames.map((frame) => frame.image) }) }))
         if (goal !== undefined) await sessions.send({ session: id, root, mode, text: `/goal ${goal}` })
         return id
       },
-      say: async (id, text) => { const chat = plan.told.find((one) => one.id === id); if (chat !== undefined) await sessions.send({ session: id, root: chat.root, mode, text }) },
-      stop: (id) => sessions.stop(id), mark: (id, status) => sessions.mark(id, status),
+      say: async (id, text) => { const chat = plan.told.find((one) => one.id === id); if (chat !== undefined) await sessions.send(signed({ session: id, root: chat.root, mode, text })) },
+      stop: (id) => sessions.stop(id), mark: (id, status) => sessions.mark(id, status, moved('geckit')),
       open: (id) => { opened = id; runtime.emit('chat:show', id) }, delete: async (id) => { await remove([id]) },
     }, runtime.hostNamed)
     return did.length === 0 ? { ok: false, error: 'None of that could be done' } : { ok: true, text: did.join('\n'), ...(opened === undefined ? {} : { open: opened }) }
@@ -191,7 +193,8 @@ export function application(runtime: CoreRuntime) {
     'core:state': () => runtime.current(),
     'core:resume': () => runtime.wake(),
     'settings:get': () => getSettings(),
-    'settings:set': (change: Partial<Settings>) => setSettings(change.analytics === false ? { ...change, client: '' } : change),
+    // The people are those who connected, so no client writes them.
+    'settings:set': ({ people: _people, ...change }: Partial<Settings>) => setSettings(change.analytics === false ? { ...change, client: '' } : change),
     'phone:settings': () => ({ ...getSettings(), profile: '', chatProjects: [], chatAll: true }),
     'phone:list': (root: string | undefined) => list(root, getSettings().projects),
     'phone:search': (asked: string, root: string | undefined) => search(asked, root, getSettings().projects),
@@ -377,10 +380,11 @@ export function application(runtime: CoreRuntime) {
     'chat:mode': (...args: Parameters<Sessions['mode']>) => sessions.mode(...args),
     'chat:transport': (...args: Parameters<Sessions['transport']>) => sessions.transport(...args),
     'chat:rename': (...args: Parameters<Sessions['rename']>) => sessions.rename(...args),
-    'chat:setChecklist': (...args: Parameters<Sessions['setChecklist']>) => sessions.setChecklist(...args),
+    'chat:setChecklist': (id: string, checklist: Parameters<Sessions['setChecklist']>[1], edit?: Parameters<Sessions['setChecklist']>[2]) => sessions.setChecklist(id, checklist, edit, moved('geckit')),
     'chat:skipCompact': (id: string, deadline: number) => sessions.skipCompact(id, deadline),
-    'chat:mark': (id: string, status: Parameters<Sessions['mark']>[1]) => sessions.mark(id, status, moved('desktop')),
-    'chat:markPhone': (id: string, status: Parameters<Sessions['mark']>[1]) => sessions.mark(id, status, moved('phone')),
+    // In progress comes as null over a remote link.
+    'chat:mark': (id: string, status: Parameters<Sessions['mark']>[1] | null) => sessions.mark(id, status ?? undefined, moved('desktop')),
+    'chat:markPhone': (id: string, status: Parameters<Sessions['mark']>[1] | null) => sessions.mark(id, status ?? undefined, moved('phone')),
     'chat:keep': (...args: Parameters<Sessions['keep']>) => sessions.keep(...args),
     'chat:followParent': (...args: Parameters<Sessions['followParent']>) => sessions.followParent(...args),
     'chat:watching': (...args: Parameters<Sessions['watching']>) => sessions.watching(...args),
@@ -403,6 +407,13 @@ export function application(runtime: CoreRuntime) {
       setSettings({ taskTags: usedTags(made.catalog, add, Date.now()) })
       return made.tags
     },
+    'chat:assignPerson': (ids: readonly ChatSession['id'][], email: Person['email'] | null) => {
+      const person = getSettings().people.find((one) => one.email === email)
+      if (email !== null && person === undefined) throw new Error('This person has not signed in and connected to this computer.')
+      sessions.assignPerson(ids, person === undefined ? undefined : { name: person.name, email: person.email })
+    },
+    'people:remove': (email: Person['email']) => removePerson(email),
+    'people:photos': () => peoplePhotos(),
     'tags:edit': (id: TaskTag['id'], change: { readonly name?: string; readonly color?: number }) => {
       const taskTags = editTag(getSettings().taskTags, id, change)
       setSettings({ taskTags })
@@ -418,7 +429,7 @@ export function application(runtime: CoreRuntime) {
     'chat:link': (...args: Parameters<Sessions['link']>) => sessions.link(...args),
     'chat:taskId': (...args: Parameters<Sessions['taskId']>) => sessions.taskId(...args),
     'chat:snapshot': (...args: Parameters<Sessions['snapshot']>) => sessions.snapshot(...args),
-    'chat:prepare': (...args: Parameters<Sessions['prepare']>) => sessions.prepare(...args),
+    'chat:prepare': (message: SessionMessage) => sessions.prepare(signed(message)),
     'manager:pause': (...args: Parameters<typeof manager.pause>) => manager.pause(...args),
     'manager:stop': (...args: Parameters<typeof manager.stop>) => manager.stop(...args),
     'manager:setModel': (...args: Parameters<typeof manager.setModel>) => manager.setModel(...args),
