@@ -18217,12 +18217,20 @@ img.account-face.off {
   margin-top: 10px;
 }
 
-/* Who sent a message or had a hand in a task, where it was someone else. */
+/* Who sent a message, the person looking included. */
 .mine-by {
-  margin-bottom: 2px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 4px;
   color: var(--text-dim);
   font-size: 12px;
   font-weight: 600;
+}
+
+.mine-by > :first-child {
+  flex: none;
+  margin: 0;
 }
 
 .phone .mine-by {

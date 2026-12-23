@@ -30,7 +30,7 @@ Several people can work with one GeckIt, each from their own phone or computer, 
 | Account sheet on the phone (new) | The same states as the card, from the bottom of the screen | The row is pressed; Cancel, a drag down or Back closes it |
 | Settings, Devices (existing) | The person's name in the row of a device that is signed in | That device is signed in |
 | Task details on the computer, Conversation sheet on the phone (existing) | "Created by Dana Whitfield"; "Last moved by Sam Lee" | The creator is known; someone other than you and the creator moved it last |
-| Message (existing) | Who sent it | Someone other than the person looking sent it while signed in |
+| Message (existing) | Who sent it, with their picture or initial, or a device icon where nobody is signed in | The sender is known, your own messages included |
 | `geckit-signal.firebaseapp.com/signin` (new page) | "Continue with Google" and what is kept | Opened by GeckIt in the default browser |
 
 Settings keeps its own button and stays one press away. Nothing changes on first start. The prototypes are `docs/design/accounts.html` and `docs/design/accounts-phone.html`.
@@ -240,6 +240,13 @@ Before accounts nothing recorded which person wrote a message or moved a task, a
 | Only the task's details say who created it, your own name included | Yes: `task-card.md` |
 
 **Why:** a card without a name could mean "yours" or "nobody was signed in", and only one of these is worth knowing.
+
+### Your own name on a message
+
+| Option | Verdict |
+|---|---|
+| Only other people's messages say who sent them | No, reversed 2026-12-23: Alex looked for the avatar on his own message |
+| Every message with a known sender says who sent it | Yes |
 
 ### "Needs you" on your devices
 

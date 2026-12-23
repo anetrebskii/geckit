@@ -63,7 +63,7 @@ const useMe = (): Person | undefined => {
 const isOther = (one: Person | undefined, me: Person | undefined): one is Person => one !== undefined && !samePerson(one, me)
 
 /** Someone else, or nothing where it is the person looking: their own name tells them nothing. */
-export function useOther(one: Person | undefined): Person | undefined {
+function useOther(one: Person | undefined): Person | undefined {
   return isOther(one, useMe()) ? one : undefined
 }
 
