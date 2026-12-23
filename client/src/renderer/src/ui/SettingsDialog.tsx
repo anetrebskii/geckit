@@ -1002,7 +1002,7 @@ export function PhoneAccess(): React.JSX.Element {
 
   const devices = view.devices === undefined ? undefined : [...view.devices].sort((a, b) => Number(b.live) - Number(a.live) || (b.seen ?? b.created) - (a.seen ?? a.created))
   return (
-    <section className="secrets-section devices-section" aria-labelledby="devices-title">
+    <section className="secrets-section devices-section no-drag" aria-labelledby="devices-title">
       <header className="browser-profiles-header">
         <div className="secrets-heading">
           <h4 id="devices-title">Devices</h4>
