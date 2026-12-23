@@ -1,4 +1,6 @@
 import { AssigneeTag } from './Assignee'
+import { HereMark, HereNow } from '../ui/Here'
+import type { Place } from './places'
 import { checklistDone, checklistStopped } from '../../../shared/checklists'
 import { AssignSheet, EmployeeAvatar, EmployeeFilter } from '../employees/Employees'
 import { ProviderIcon } from './ProviderIcon'
@@ -71,6 +73,7 @@ export function PhoneBoard({
   onShortcut,
   onShortcuts,
   onSearch,
+  onPlace,
 }: {
   readonly chat: Chat
   readonly onNew: (how?: 'record') => void
@@ -82,6 +85,7 @@ export function PhoneBoard({
   /** All shortcuts, over the board: from the bolt in the bar or the end of the New task sheet. */
   readonly onShortcuts: () => void
   readonly onSearch: () => void
+  readonly onPlace: (place: Place) => void
 }): React.JSX.Element {
   const [shown, setShown] = useState<Column>(() => {
     const kept = localStorage.getItem('phoneColumn')
@@ -344,6 +348,7 @@ export function PhoneBoard({
       <div className="phone-top">
         <div className="phone-title-row">
           <h1 className="phone-large">Tasks</h1>
+          <HereNow tasks={chat.everyone} onTask={chat.goTo} onPage={onPlace} />
           <span className="phone-title-tools">
             <EmployeeFilter chat={chat} compact />
             <TagFilter chat={chat} />
@@ -964,6 +969,7 @@ function Row({
         }}
       >
         <RowBody chat={chat} session={session} now={now} waiting={waiting} onAnswer={onAnswer} />
+        <HereMark task={session.id} />
       </div>
     </div>
   )

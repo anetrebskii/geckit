@@ -2,6 +2,10 @@
 
 This is the supporting audit. The concise, user-approved feature list is [docs/features.md](features.md).
 
+## Who is here now - 2026-12-23 (main, not released)
+
+Alex approved the feature list text in Claude session https://claude.ai/code/session_012rPUxX9siL38vRRdASBDfJ. Design: [docs/ux/presence.md](ux/presence.md). The service keeps who is where in memory (`client/src/core/here.ts`, shapes and the face list in `client/src/shared/here.ts`), takes `here:say` from the desktop (`service/application.ts`, `main/index.ts`) and from full devices only (`service/remote/access.ts`), and tells `here:changed`. Each window says its place from `client/src/renderer/src/here.ts`; the faces are `client/src/renderer/src/ui/Here.tsx`, drawn in `Board.tsx`, `Chat.tsx`, `PlacePages.tsx`, `PhoneBoard.tsx`, `PhoneHome.tsx` and `PhoneNav.tsx`. Tests: `client/test/here.test.ts`, `client/test/remote-access.test.ts` "tells full devices who is here and where". Verified: typecheck, lint, full vitest (2578 passed); renderer preview reviewed on desktop and phone in light and dark. Unverified: two real computers, a phone build, and speed in the running app. Rows in the List view carry no mark.
+
 ## Export selected text as Markdown - 2026-12-16 (working tree, not released)
 
 Alex approved the feature list entry in Claude session https://claude.ai/code/session_012rPUxWqBogse2yJT4ePoDx. Export button in the selection bar: `client/src/renderer/src/chat/SelectionBar.tsx` (`exportMarkdown`, file named after the conversation title passed from `Chat.tsx`); the Markdown comes from the tidied selection in `client/src/renderer/src/chat/rich.ts` (`markdownOf`, worked out only on Export); `download` icon in `ui/Icon.tsx`; design `docs/ux/selection-task.md`. Verified: typecheck, lint, and an exported file of a heading, link, nested list, quote, code block and table in the queue preview in Camoufox. Unverified: the Save dialog in the running Electron app; a code block's language is not kept.

@@ -6,6 +6,7 @@ import { hostOf } from '../../../shared/hosts'
 import { shortUrl } from '../../../shared/links'
 import type { Link } from '../../../shared/links'
 import { tap } from '../tap'
+import { HereInTask } from '../ui/Here'
 import { Icon } from '../ui/Icon'
 import { Menu } from '../ui/Menu'
 import { DeleteSheet, HideSheet, Rename } from './PhoneBoard'
@@ -58,7 +59,7 @@ export function PhoneNav({
         Back
       </button>
       <div className="phone-nav-title">
-        <b>{session?.title ?? 'New conversation'}</b>
+        <b>{session === undefined ? null : <HereInTask task={session.id} />}{session?.title ?? 'New conversation'}</b>
         {session === undefined ? null : (
           <span>
             {host === undefined ? null : <HostDot state={host.state} />}

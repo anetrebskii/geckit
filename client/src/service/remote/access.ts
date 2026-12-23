@@ -26,6 +26,7 @@ import { disposeTransport, nodeListen } from './transport'
 import { coalesceEvents } from '../../shared/remote/coalesce'
 import { CAN, clientView } from '../../core/client-view'
 import type { ClientView } from '../../core/client-view'
+import type { WhoIsHere } from '../../core/here'
 import type { ChatSession, SessionImage, SessionNotice } from '../../shared/api'
 // Past these a request to a remote client is said in the log, to find what makes a connect slow.
 const SLOW_CALL = 500
@@ -58,7 +59,7 @@ interface Invitation { readonly id: string; readonly key: string; readonly expir
 interface Pending { readonly id: string; readonly name: string; readonly publicKey: string; readonly phrase: string; readonly invitation: Invitation; readonly approve: (device: Device) => Promise<void>; readonly close: () => void }
 /** Scales a picture to the width a client draws it, where something on this computer can. */
 export type PictureScaler = (image: SessionImage, width: number) => Promise<SessionImage>
-export async function remoteAccess(runtime: ObservationRuntime & Partial<Pick<CoreRuntime, 'time'>>, directory: string, security: ServiceSecurity, core?: Partial<CoreMethods>, scale?: PictureScaler, idle?: () => Promise<boolean>) {
+export async function remoteAccess(runtime: ObservationRuntime & Partial<Pick<CoreRuntime, 'time'>>, directory: string, security: ServiceSecurity, core?: Partial<CoreMethods>, scale?: PictureScaler, idle?: () => Promise<boolean>, here?: WhoIsHere) {
   const path = join(directory, 'remote-access.sealed')
   let record: AccessRecord | undefined
   if (existsSync(path)) {
@@ -142,12 +143,14 @@ export async function remoteAccess(runtime: ObservationRuntime & Partial<Pick<Co
       managerSent = text
       send(channel, { type: 'core-event', event: { ...event, args: [lean] } as CoreEvent })
     }
+    // This link's own window among those who are here; a device can have several.
+    const window = randomUUID()
     let view: ClientView | undefined
     let phone: 'iphone' | 'android' | undefined
     // Events go out in batches, so a streaming conversation sends its latest state rather than every step of it.
     const flush = (): void => { flushTimer = undefined; const batch = coalesceEvents(queued); queued = []; if (!ended) for (const event of batch) send(channel, { type: 'core-event', event }) }
     const timeout = setTimeout(() => { if (device === undefined) refuse(channel, 'expired', 'Code expired. Create a new code on the server.') }, invitation === undefined ? 15_000 : Math.max(1, invitation.expires - Date.now()))
-    const end = (): void => { if (ended) return; ended = true; clearTimeout(timeout); if (updateTimer !== undefined) clearTimeout(updateTimer); clearTimeout(flushTimer); clearTimeout(managerTimer); queued = []; stopChanges?.(); stopEvents?.(); view?.dispose(); away.delete(channel); if (requestId !== undefined) pending.delete(requestId); if (device !== undefined) { channels.get(device.id)?.delete(channel); touch(device.id, channel) } }
+    const end = (): void => { if (ended) return; ended = true; clearTimeout(timeout); if (updateTimer !== undefined) clearTimeout(updateTimer); clearTimeout(flushTimer); clearTimeout(managerTimer); queued = []; stopChanges?.(); stopEvents?.(); view?.dispose(); away.delete(channel); here?.lost(window); if (requestId !== undefined) pending.delete(requestId); if (device !== undefined) { channels.get(device.id)?.delete(channel); touch(device.id, channel) } }
     channel.onClose(end)
     const establish = async (one: Device, text: string): Promise<void> => {
       if (ended) return
@@ -258,9 +261,15 @@ export async function remoteAccess(runtime: ObservationRuntime & Partial<Pick<Co
                 if (now !== undefined && JSON.stringify(current.person) !== JSON.stringify(person)) {
                   record = { ...now, devices: now.devices.map((one) => { if (one.id !== current.id) return one; const { person: _was, ...rest } = one; return person === undefined ? rest : { ...rest, person } }) }
                   save()
+                  here?.named()
                 }
                 // Told what it goes by here, so it knows its own tasks and messages.
                 if (!ended) send(channel, { type: 'core-result', id: request.id, value: { ...(person ?? guestOf(current)) } })
+                return
+              }
+              if ((method as string) === 'here:say' && here !== undefined) {
+                const value = here.say(window, { device: current.id, name: current.name, person: () => { const now = record?.devices.find((one) => one.id === current.id) ?? current; return now.person ?? guestOf(now) } }, args[0])
+                if (!ended) send(channel, { type: 'core-result', id: request.id, value: value as unknown as RemoteResult })
                 return
               }
               // A device that forgets this computer takes itself off its list.

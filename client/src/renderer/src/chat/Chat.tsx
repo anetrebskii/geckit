@@ -1,7 +1,9 @@
 import { canStartChecklistGoal, shownChecklist, TaskChecklistEditor } from './TaskChecklist'
 import { Servers } from '../remote/Servers'
 import { readPhotos, useMover } from '../own-account'
+import { hereIs } from '../here'
 import { PersonFace } from '../ui/Account'
+import { HereInTask } from '../ui/Here'
 import { AssigneePicker } from './Assignee'
 import { readSignIn } from '../../../shared/live-view'
 import type { SignInLink } from '../../../shared/live-view'
@@ -136,6 +138,11 @@ export function Chat(): React.JSX.Element {
   const visibleSession = !away && (SOLO !== undefined || place === 'tasks' || raised) && chat.shown.kind === 'session' ? chat.shown.id : undefined
   useEffect(() => { window.geckit.time?.watch(visibleSession) }, [visibleSession])
   useEffect(() => () => window.geckit.time?.watch(undefined), [])
+  // Where the person is, for the others: a quick chat or the Manager's conversation is said as its page, never which one.
+  const seenSession = visibleSession === undefined ? undefined : chat.session
+  const hereOver = seenSession?.question === true ? 'questions' : seenSession?.manager === true ? 'manager' : undefined
+  const seenTask = hereOver === undefined ? seenSession?.id : undefined
+  useEffect(() => hereIs({ task: seenTask, over: hereOver, covered: away, ...(ON_PHONE ? {} : { page: place }) }), [seenTask, hereOver, away, place])
   const [teamFirst, setTeamFirst] = useState<string | undefined>()
   const { change, open } = chat
   const go = useCallback((next: Place) => {
@@ -666,6 +673,7 @@ export function Chat(): React.JSX.Element {
           chat={chat}
           onNew={() => setForm('task')}
           onSeek={setSeek}
+          onPlace={go}
         />
       )}
       {board && ON_PHONE ? (
@@ -815,6 +823,7 @@ export function Chat(): React.JSX.Element {
             )}
             {chat.session !== undefined ? (
               <>
+                <HereInTask task={chat.session.id} />
                 {host === undefined ? null : <HostChip host={host} onTerminal={() => window.geckit.hosts.terminal(host.id)} />}
                 <Tags session={chat.session} marked={false} />
                 {chat.session.manager === true ? null : <HeaderTags session={chat.session} tags={chat.tagsOf(chat.session)} catalog={chat.settings.taskTags} everyone={chat.everyone} chips={<TagChips tags={chat.tagsOf(chat.session)} />} />}

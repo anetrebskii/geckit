@@ -15,6 +15,10 @@ import type { CoreRuntime } from '../core/runtime'
 import { asPerson } from '../core/person'
 import type { AccountView } from '../shared/account'
 import type { ServiceAccount } from './account'
+import { hostname } from 'node:os'
+import { machineName } from '../shared/hosts'
+import type { WhoIsHere } from '../core/here'
+import type { HereSaid } from '../shared/here'
 import type { SessionListChange } from '../core/session-list-sync'
 import { initializeVault, isVaultEnvelope } from '../core/vault'
 import { secretsAt } from '../main/hosts/secrets'
@@ -195,7 +199,7 @@ export function migrateSecrets(directory: string, security: ServiceSecurity, req
   return migrationState(directory, security, legacy)
 }
 
-export function serviceApplication(runtime: CoreRuntime, directory: string, security: ServiceSecurity, native: ReturnType<typeof nativeRequests>, remote?: RemoteAccess, computers?: RemoteComputers, scaler?: ReturnType<typeof nativeScaler>, idler?: ReturnType<typeof nativeIdle>, account?: ServiceAccount) {
+export function serviceApplication(runtime: CoreRuntime, directory: string, security: ServiceSecurity, native: ReturnType<typeof nativeRequests>, remote?: RemoteAccess, computers?: RemoteComputers, scaler?: ReturnType<typeof nativeScaler>, idler?: ReturnType<typeof nativeIdle>, account?: ServiceAccount, here?: WhoIsHere) {
   // What the desktop asks for is asked by the person signed in here.
   const core = Object.fromEntries(Object.entries(application(runtime)).map(([name, run]) => [name, (...args: never[]) => asPerson(account?.person(), () => (run as (...args: never[]) => unknown)(...args))])) as unknown as ReturnType<typeof application>
   const desktop = {
@@ -242,6 +246,11 @@ export function serviceApplication(runtime: CoreRuntime, directory: string, secu
       const owner = rpcCaller()
       if (owner !== undefined) runtime.time.inputClosed(`desktop:${owner}:${window}`)
     },
+    'here:say': (said: HereSaid, window: number) => {
+      if (here === undefined) throw new Error('Unavailable.')
+      return here.say(`desktop:${rpcCaller() ?? ''}:${String(window)}`, { device: 'desktop', name: machineName(hostname()), person: () => account?.person() ?? { name: machineName(hostname()), email: '' } }, said)
+    },
+    'here:closed': (window: number) => here?.gone(`desktop:${rpcCaller() ?? ''}:${String(window)}`),
     'desktop:time': (session: string | undefined, idle: number, available: boolean) => {
       const owner = rpcCaller()
       if (owner !== undefined) runtime.time.desktop(owner, { device: timeDesktop(process.platform), session, idle, available })

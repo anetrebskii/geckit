@@ -4,6 +4,7 @@ import { DEFAULT_SETTINGS } from '../../shared/api'
 import type { ChatSession, Settings, Shortcut, TagChange, TaskTag } from '../../shared/api'
 import { changedTags, cleanTagName, findTag } from '../../shared/tags'
 import type { AccountView } from '../../shared/account'
+import type { Here } from '../../shared/here'
 import type { ChannelsView } from '../../shared/channels'
 import type { HostView } from '../../shared/hosts'
 import { DEFAULT_MANAGER_CONFIG, MANAGER_MAIN_THREAD } from '../../shared/manager'
@@ -124,12 +125,25 @@ let secrets: SecretMetadata[] = [
   { name: 'staging-password', kind: 'website', places: ['https://staging.example.com'], lifetime: 'keep', cleaned: true, createdAt: at - 3_600_000 },
 ]
 
+// With `here` and `cards`, others in this GeckIt: `here=one|same|page|away|five`; `preview.here()` moves them.
+const visitor = (id: string, person: Here['person'], place: Here['at'], since: number, away = false): Here => ({ id, person, device: 'MacBook Pro', at: place, away, since })
+const onCard = (key: string): Here['at'] => ({ task: `claude:${key}` })
+let here: readonly Here[] = ({
+  one: [visitor('dana', dana, onCard('c2'), 1)],
+  same: [visitor('dana', dana, onCard('c1'), 2), visitor('sam', sam, onCard('c1'), 1)],
+  page: [visitor('dana', dana, { page: 'scheduled' }, 1)],
+  away: [visitor('dana', dana, onCard('c2'), 1, true)],
+  five: [visitor('dana', dana, onCard('c1'), 5), visitor('sam', sam, onCard('c1'), 4), visitor('kim', { name: 'Kim Park', email: 'kim@example.com' }, onCard('c1'), 3), visitor('phone', { name: 'iPhone 3F2A9C', email: '' }, onCard('c1'), 2), visitor('lee', { name: 'Lee Ray', email: 'lee@example.com' }, onCard('c3'), 1)],
+} as Record<string, readonly Here[]>)[query.get('here') ?? ''] ?? []
+let mySaid: Pick<Here, 'at' | 'away'> = { at: { page: 'tasks' }, away: false }
+const everyoneHere = (): readonly Here[] => [{ id: 'me', person: me, device: 'This Mac', since: 0, ...mySaid }, ...here]
 const listeners = new Map<string, Set<(value: unknown) => void>>()
 const tell = (channel: string, value: unknown): void => { for (const one of listeners.get(channel) ?? []) one(value) }
 const unknown = new Set<string>()
 const calls = new Map<string, number>()
 const answers: Record<string, (...args: readonly RendererArgument[]) => unknown> = {
   'settings:get': () => settings,
+  'here:say': (said) => { mySaid = said as typeof mySaid; return { id: 'me', here: everyoneHere() } },
   'account:view': () => account,
   'account:signIn': () => { if (query.has('accountDown')) return Promise.reject(new Error('GeckIt could not reach the sign-in service. Check the connection and try again.')); account = { ...account, state: 'waiting' }; tell('account:changed', account); setTimeout(() => { if (account.state === 'waiting') { account = { state: 'signed', ...mine }; tell('account:changed', account) } }, number('signsIn', 4000)); return undefined },
   'account:cancel': () => { account = { state: 'out' }; tell('account:changed', account) },
@@ -269,6 +283,8 @@ Object.assign(window, {
     unknown: () => [...unknown],
     sessions: (next: ChatSession[]) => { sessions = next; tell('chat:sessions', sessions) },
     settings: () => settings,
+    said: () => mySaid,
+    here: (next: readonly Here[]) => { here = next; tell('here:changed', everyoneHere()) },
     calls: () => Object.fromEntries(calls),
     orders: () => orders,
   },

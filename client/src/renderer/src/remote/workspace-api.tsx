@@ -47,7 +47,7 @@ export async function workspaceApi(connection: WorkspaceConnection, server: Remo
     keeps: { prefix: `server:${server.id}`, read: readKept, keep },
   })
   onMe((email) => data.me(email))
-  connection.onReconnected?.(() => { outbox?.canSend(false); data.reconnected() })
+  connection.onReconnected?.(() => { outbox?.canSend(false); data.reconnected(); window.dispatchEvent(new CustomEvent('remote:chat:reconnected')) })
   const folderHost: HostView = { id: ':remote-server', name: server.name, address: '', user: '', port: 0, auth: 'key', state: 'up', remembered: false, canRemember: false }
   let noticeTimer: number | undefined
   const report = (error: Error): void => {
@@ -109,7 +109,7 @@ export async function workspaceApi(connection: WorkspaceConnection, server: Remo
       default: throw new Error('This action requires a desktop on the server.')
     }
   }
-  const quiet = new Set(['chat:listStatus'])
+  const quiet = new Set(['chat:listStatus', 'here:say'])
   const ownCalls = new Set(['chat:addProject', 'settings:accessibility', 'phone:state', 'update:view', 'settings:pickApp', 'configuration:reveal', 'configuration:export', 'configuration:import', 'update:check'])
   let watching: string | undefined
   // A conversation a notification opened, held until Chat listens for it, as the old phone link held it.

@@ -1,5 +1,6 @@
 import type { AccountView } from './account'
 import type { TimeMarkInput } from './time'
+import type { Here, HereAnswer, HereSaid } from './here'
 import type { ActivityDay } from './time-report'
 import type { TaskUsagePage, TaskUsageQuery } from './task-usage'
 import type { LinkKind } from './task-links'
@@ -109,6 +110,13 @@ return {
     today: (): Promise<ActivityDay | undefined> => rendererTransport.invoke('time:today'),
     activity: (): Promise<readonly ActivityDay[] | undefined> => rendererTransport.invoke('time:activity'),
     onChanged: (said: () => void): (() => void) => rendererTransport.listen('time:changed', said),
+  },
+  here: {
+    /** Says where the person at this window is, and answers which of the list it is; nothing from a computer that keeps none. */
+    say: (said: HereSaid): Promise<HereAnswer | undefined> => rendererTransport.invoke('here:say', said),
+    onChanged: (said: (here: readonly Here[]) => void): (() => void) => rendererTransport.listen('here:changed', said),
+    /** The computer came back and has to be told again. */
+    onReconnected: (said: () => void): (() => void) => rendererTransport.listen('chat:reconnected', said),
   },
   /** The home folder, for writing paths under it as ~. */
   home: native.home,

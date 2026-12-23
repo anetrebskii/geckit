@@ -8,7 +8,7 @@ import { Sheet } from './Sheet'
 
 const OFFER = 'Sign in so people you work with can see who is who. Optional: GeckIt works the same without an account.'
 const KEPT = 'GeckIt keeps your name, email, your devices, and when and with which version you last used it. Never your conversations or files.'
-const SEEN = 'People connected to the same computer see your name, email and picture.'
+const SEEN = 'People connected to the same computer see your name, email and picture, and which task or page you have open.'
 const GONE = 'Your name, email and devices are removed from our server. Conversations on your computers stay.'
 
 function Google({ size }: { readonly size: number }): React.JSX.Element {

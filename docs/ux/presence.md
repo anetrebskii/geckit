@@ -1,6 +1,6 @@
 ---
 type: spec
-status: draft, waiting for Alex's approval
+status: approved 2026-12-23, built, not released
 created: 2026-12-22
 ---
 
@@ -27,7 +27,7 @@ Several people can work in one GeckIt, each from their own phone or computer. A 
 | Top of the Chat window, before New task; phone's Tasks title bar | A row of faces, each the person's picture or initial | Someone else is here |
 | Card of the faces (new), a sheet on the phone | Name, email, device and where they are; a press goes there | The faces are pressed |
 | Board card | The face of each person who has that task open, ringed in their colour and set on the card's top left edge; the card outlined in the colour of whoever opened it last. The assignee stays inside the card with no ring (`task-card.md`) | They are in it |
-| Phone row | The same ringed face under the status dot, or a number for several people, and a line in their colour on the row's left edge | They are in it |
+| Phone card | The same faces on its top left edge and the same outline as on the board; the phone's rows are cards without a status dot since `task-card.md` | They are in it |
 | Sidebar item, item in the phone's menu | The face of each person on that page | They are on it |
 | Open task, beside its title | The faces of the others who have it open | They are in it |
 

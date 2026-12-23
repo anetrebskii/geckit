@@ -336,6 +336,7 @@ export function installGeckit(first: Link | undefined, boot: Boot, mac: string):
   const phone: Geckit = {
     account: ownAccount(),
     time: { mark: nothing, watch: nothing, watchManager: nothing, today: async () => undefined, activity: async () => undefined, onChanged: never },
+    here: { say: async () => undefined, onChanged: never, onReconnected: never },
     platform: boot.platform,
     home: boot.home,
     copy: (text) => void navigator.clipboard.writeText(text),

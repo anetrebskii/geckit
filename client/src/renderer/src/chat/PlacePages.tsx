@@ -1,4 +1,5 @@
 import { AccountButton } from '../ui/Account'
+import { HereOnPage } from '../ui/Here'
 import { useEffect, useState } from 'react'
 
 import { Activity } from './Activity'
@@ -103,6 +104,7 @@ export function AppNav({
       <button key={one.id} type="button" className={`nav-item no-drag${place === one.id ? ' on' : ''}`} aria-current={place === one.id ? 'page' : undefined} {...(said === undefined ? {} : { 'aria-label': said })} {...(folded ? { title: tip } : {})} onClick={() => onPlace(one.id)}>
         <Icon name={one.icon} />
         <span className="nav-name">{one.name}</span>
+        <HereOnPage page={one.id} />
         {count === 0 ? null : folded ? <span className={`nav-dot${one.id === 'scheduled' ? ' needs' : ''}`} aria-hidden="true" /> : <span className={`nav-count${one.id === 'scheduled' ? ' needs' : ''}`} aria-hidden="true" title={counted}>{waitingCount(count)}</span>}
       </button>
     )
@@ -130,6 +132,7 @@ export function AppNav({
         <button type="button" className={`nav-item no-drag${place === 'settings' ? ' on' : ''}`} aria-current={place === 'settings' ? 'page' : undefined} {...(folded ? { 'aria-label': 'Settings', title: `Settings (${MOD}+,)` } : {})} onClick={() => onPlace('settings')}>
           <Icon name="settings" />
           <span className="nav-name">Settings</span>
+          <HereOnPage page="settings" />
         </button>
         <AccountButton folded={folded} />
       </div>

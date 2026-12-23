@@ -27,6 +27,7 @@ import { serviceAccount } from './account'
 import type { ServiceAccount } from './account'
 import { accountPlaces } from '../shared/account'
 import { metPerson } from '../core/people'
+import { whoIsHere } from '../core/here'
 import { nativeIdle, nativeRequests, nativeScaler, serviceApplication, serviceSecurity } from './application'
 import { serveSecrets } from './secrets'
 import type { ServiceEvents, ServiceMethods } from './application'
@@ -130,9 +131,11 @@ async function main(): Promise<void> {
     runtime = await createRuntime(script, { vault: security.vault, secrets: security.secrets })
     rmSync(tokenPath, { force: true })
     writeFileSync(tokenPath, token, { mode: 0o600, flag: 'wx' })
-    remote = await remoteAccess(runtime, directory, security, application(runtime), scaler.scale, idler.idle)
+    const emit = runtime.emit
+    const here = whoIsHere((all) => emit('here:changed', all))
+    remote = await remoteAccess(runtime, directory, security, application(runtime), scaler.scale, idler.idle, here)
     const access = remote
-    account = serviceAccount(directory, security, version, (view) => { rpc?.broadcast('account:changed', view); runtime?.sessions.setOwner(view.state === 'signed' ? view.person?.email : account?.person()?.email); if (view.state === 'signed') metPerson(view.person, view.photo) }, accountPlaces(process.env['GECKIT_ACCOUNT_EMULATOR']))
+    account = serviceAccount(directory, security, version, (view) => { rpc?.broadcast('account:changed', view); runtime?.sessions.setOwner(view.state === 'signed' ? view.person?.email : account?.person()?.email); if (view.state === 'signed') metPerson(view.person, view.photo); here.named() }, accountPlaces(process.env['GECKIT_ACCOUNT_EMULATOR']))
     metPerson(account.person(), account.view().photo)
     runtime.sessions.setOwner(account.person()?.email)
     const targetRuntime = runtime
@@ -173,11 +176,11 @@ async function main(): Promise<void> {
       log: (line) => { console.log(line) },
     })
     listener = serveLocal(directory, serviceHandler(runtime, token, shutdown))
-    rpc = listenRpc<ServiceMethods, ServiceEvents>(directory, token, serviceApplication(runtime, directory, security, native, remote, computers, scaler, idler, account), {
+    rpc = listenRpc<ServiceMethods, ServiceEvents>(directory, token, serviceApplication(runtime, directory, security, native, remote, computers, scaler, idler, account, here), {
       drainOnClose: true,
       observeCloseAfter: 'service:bootstrap',
-      scoped: ['desktop:time', 'time:mark', 'time:inputClosed'],
-      onScopeClose: (owner) => targetRuntime.time.desktopClosed(owner),
+      scoped: ['desktop:time', 'time:mark', 'time:inputClosed', 'here:say', 'here:closed'],
+      onScopeClose: (owner) => { targetRuntime.time.desktopClosed(owner); here.lostAll(`desktop:${owner}:`) },
       onSocketClose: (details) => log.info('GeckIt service RPC socket closed', { pid: process.pid, ...details }),
       onAnswered: (method) => {
         if ((method === 'service:shutdownForUpdate' || method === 'service:importConfiguration') && runtime?.sessions.working().length === 0) shutdown()

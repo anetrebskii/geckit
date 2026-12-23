@@ -18297,3 +18297,192 @@ html.phone .task-assignee .account-face {
   color: var(--text-faint);
   font-size: 12px;
 }
+
+/* Someone else in this GeckIt now. The ring in their colour is what tells them from an assignee, who is inside the card with none. See docs/ux/presence.md. */
+.here-faces {
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+}
+
+.here {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--who);
+  background: var(--bg-raised);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--who);
+}
+
+.here .account-face {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  color: var(--bg-raised);
+  background: var(--who);
+}
+
+.here.away {
+  filter: grayscale(1);
+  opacity: 0.45;
+}
+
+.here.more {
+  color: var(--text-dim);
+  font-size: 10px;
+  font-weight: 700;
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+
+.here-now {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius);
+}
+
+.here-now:hover,
+.here-now[aria-expanded='true'] {
+  background: var(--bg-hover);
+}
+
+/* The card's outline in their colour, with their faces over its top edge. */
+.here-mark {
+  position: absolute;
+  inset: -1px;
+  border: 2px solid var(--who);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.here-mark > .here-faces {
+  position: absolute;
+  inset-block-start: -15px;
+  inset-inline-start: 12px;
+  pointer-events: auto;
+}
+
+/* A card kept out of layout while out of view clips what hangs over its edge. */
+.board-card:has(> .here-mark) {
+  content-visibility: visible;
+}
+
+/* Between cards the faces lie over the padding of the one above; under a heading or the column's top there is none. */
+.board:not(.tiled) :is(.board-day-head + .board-card, .board-card:first-child):has(> .here-mark) {
+  margin-block-start: 10px;
+}
+
+.board.tiled .board-day:has(> .board-card > .here-mark) {
+  row-gap: 18px;
+}
+
+.board.tiled .board-day:not(:has(> .board-day-head)):has(> .board-card > .here-mark) {
+  padding-block-start: 14px;
+}
+
+.talk-head > .here-faces {
+  margin-inline: 4px;
+}
+
+.nav-item .here,
+.place-menu-item .here {
+  width: 16px;
+  height: 16px;
+  box-shadow: 0 0 0 1.5px var(--who);
+}
+
+.nav-item .here .account-face {
+  font-size: 9px;
+}
+
+.nav-item .here > svg {
+  width: 10px;
+  height: 10px;
+  color: inherit;
+}
+
+.app-nav.rail .nav-item .here-faces {
+  position: absolute;
+  inset-block-end: 3px;
+  inset-inline-end: 3px;
+}
+
+.app-nav.rail .nav-item .here {
+  width: 12px;
+  height: 12px;
+}
+
+.app-nav.rail .nav-item .here ~ .here {
+  display: none;
+}
+
+html.phone .here-now {
+  height: 44px;
+  margin-inline-start: -8px;
+}
+
+html.phone .here-now .here {
+  width: 26px;
+  height: 26px;
+}
+
+html.phone .place-menu-item .here {
+  width: 22px;
+  height: 22px;
+}
+
+html.phone .place-menu-item .here .account-face {
+  width: 100%;
+  height: 100%;
+  font-size: 11px;
+}
+
+html.phone .place-menu-item .here > svg {
+  color: inherit;
+}
+
+.person-choice > .here {
+  margin: 2px;
+}
+
+html.phone .here-mark {
+  inset: 0;
+  border-radius: 14px;
+}
+
+/* Clipped at the sides alone, for the swipe, so the faces can stand over the top edge. */
+html.phone .phone-swipe:has(> .phone-row > .here-mark) {
+  overflow: clip visible;
+  content-visibility: visible;
+}
+
+html.phone .phone-row:has(> .here-mark) {
+  border-radius: 14px;
+}
+
+/* Under a heading there is no card's padding to lie over. */
+html.phone .phone-swipe:first-child:has(> .phone-row > .here-mark) {
+  margin-block-start: 12px;
+}
+
+.phone-nav-title b > .here-faces {
+  gap: 5px;
+  margin-inline: 3px 7px;
+  vertical-align: -2px;
+}
+
+.phone-nav-title .here {
+  width: 16px;
+  height: 16px;
+  box-shadow: 0 0 0 1.5px var(--who);
+}
+
+.phone-nav-title .here .account-face {
+  font-size: 9px;
+}

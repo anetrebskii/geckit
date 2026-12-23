@@ -1,4 +1,6 @@
 import { PhoneAccount } from '../ui/Account'
+import { hereIs } from '../here'
+import { HereOnPage } from '../ui/Here'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { Activity } from './Activity'
@@ -81,6 +83,7 @@ export function PhoneHome({
       // The place is only remembered where the web view keeps storage.
     }
   }, [])
+  useEffect(() => hereIs({ page: place }), [place])
   const edit = (draft: ShortcutDraft): void => setEditing({ draft, at: Date.now() })
   useEffect(() => {
     const open = (event: Event): void => {
@@ -109,6 +112,7 @@ export function PhoneHome({
     <button key={one.id} type="button" className={`place-menu-item${place === one.id ? ' on' : ''}`} aria-current={place === one.id ? 'page' : undefined} onClick={() => choose(one.id)}>
       <Icon name={one.icon} size={22} />
       <span className="place-menu-name">{one.name}</span>
+      <HereOnPage page={one.id} />
       {one.id === 'tasks' && waiting > 0 ? <span className="place-menu-count" aria-label={waitingSaid(waiting)}>{waitingCount(waiting)}</span> : null}
       {one.id === 'questions' && unread ? <span className="place-menu-dot" aria-label="A quick chat has an answer" /> : null}
       {one.id === 'scheduled' && needing > 0 ? <span className="place-menu-count needs" aria-label={needYouSaid(needing)}>{needing}</span> : null}
@@ -140,6 +144,7 @@ export function PhoneHome({
           onShortcut={shortcutFrom}
           onShortcuts={() => setShortcuts(true)}
           onSearch={() => setSearching(true)}
+          onPlace={choose}
         />
       </div>
       {place === 'tasks' && shortcuts ? (

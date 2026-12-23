@@ -8,6 +8,7 @@ import type { Shares } from '../main/shares'
 import type { ShortcutRun } from '../shared/shortcut-runs'
 import type { RpcEvent } from './rpc'
 import type { SessionListStatus } from '../shared/session-list'
+import type { Here } from '../shared/here'
 
 export interface CoreEvents {
   'time:changed': () => void
@@ -22,6 +23,8 @@ export interface CoreEvents {
   'chat:plans': (plans: readonly PlaceUsage[]) => void
   'chat:notice': (notice: SessionNotice) => void
   'lineup:changed': (lineup: Lineup) => void
+  /** Who has this computer's GeckIt open, and where they are. */
+  'here:changed': (here: readonly Here[]) => void
   'employees:changed': (view: ReturnType<Employees['list']>) => void
   'settings:changed': (settings: Settings) => void
   'hosts:changed': (hosts: readonly HostView[]) => void

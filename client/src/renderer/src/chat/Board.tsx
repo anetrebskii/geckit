@@ -1,5 +1,7 @@
 import { useAccount } from '../own-account'
 import { AssigneeTag, personChoices } from './Assignee'
+import { HereMark, HereNow } from '../ui/Here'
+import type { Place } from './places'
 import { modelLabel, useProviderModels } from '../provider-models'
 import { typed } from '../time-marks'
 import { EmployeeCardAssign, EmployeeFilter, EmployeeSelect } from '../employees/Employees'
@@ -77,9 +79,11 @@ export function TopBar({
   chat,
   onNew,
   onSeek,
+  onPlace,
 }: {
   readonly chat: Chat
   readonly onNew: () => void
+  readonly onPlace: (place: Place) => void
   /** A conversation opened on something said in it, marked there as the search panel marks it. */
   readonly onSeek: (seek: Seek) => void
 }): React.JSX.Element {
@@ -92,6 +96,7 @@ export function TopBar({
       {ON_PHONE ? <><Projects chat={chat} /><EmployeeFilter chat={chat} /><TagFilter chat={chat} /></> : <TaskFilters chat={chat} />}
       <BoardSearch chat={chat} onSeek={onSeek} />
       <span className="spacer" />
+      <HereNow tasks={chat.everyone} onTask={chat.goTo} onPage={onPlace} />
       {/* Writing it is the usual way; the arrow offers the others, each saying what it does, so recording and speaking read as ways to start a task. */}
       <span className="board-split no-drag">
         <button type="button" className="new-session board-new" onClick={onNew}>
@@ -722,6 +727,7 @@ function Card({
         if (event.key === 'Enter') live.current.show(session)
       }}
     >
+      <HereMark task={session.id} />
       <div className="board-card-head">
         {starred ? <Icon name="star" size={11} className="board-card-star" /> : null}
         <TaskNumber number={session.number} />

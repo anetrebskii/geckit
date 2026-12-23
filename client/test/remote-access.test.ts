@@ -21,6 +21,7 @@ import { forRemote, remoteAccess } from '../src/service/remote/access'
 import * as push from '../src/main/push'
 import { serviceSecurity } from '../src/service/application'
 import { coreEvents } from '../src/core/events'
+import { whoIsHere } from '../src/core/here'
 import { DEFAULT_MANAGER_CONFIG } from '../src/shared/manager'
 import { identity, sign, transcript } from '../src/shared/remote/identity'
 import { REMOTE_PROTOCOL, remoteRef, requestOf } from '../src/shared/remote/protocol'
@@ -372,6 +373,32 @@ it('lists the devices to a paired one without their addresses, keys or push toke
   const listed = said?.type === 'core-result' ? said.value as object[] : []
   expect(listed).toEqual([expect.objectContaining({ id: result.devices().find((one) => one.revoked === undefined)?.id, live: true })])
   expect(Object.keys(listed[0] ?? {}).filter((key) => !['id', 'name', 'created', 'seen', 'live', 'person'].includes(key))).toEqual([])
+})
+
+it('tells full devices who is here and where, by the name each is signed in with, and no other device', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'geckit-here-'))
+  folders.push(directory)
+  const security = serviceSecurity(directory, { key: Buffer.alloc(32, 96).toString('base64') })
+  const events = coreEvents()
+  const here = whoIsHere((all) => events.emit('here:changed', all))
+  const result = await remoteAccess({ ...runtime, subscribe: events.subscribe }, directory, security, {}, undefined, undefined, here)
+  opened.push(result)
+  const first = await enroll((await result.pair()).code)
+  const limited = await enroll(result.create(['/srv/allowed']).code)
+  const request = await pending(result)
+  await result.approve(request.id, request.phrase)
+  const second = await enroll((await result.pair()).code)
+  await vi.waitFor(() => { for (const one of [limited, first, second]) expect(one.responses.some((said) => said.type === 'trusted')).toBe(true) })
+  const dana = { name: 'Dana', email: 'dana@example.com' }
+  first.send({ type: 'core-call', id: 70, call: { method: 'account:me', args: [dana] } as never })
+  first.send({ type: 'core-call', id: 71, call: { method: 'here:say', args: [{ at: { task: 'claude:1' }, away: false }] } as never })
+  limited.send({ type: 'core-call', id: 72, call: { method: 'here:say', args: [{ at: { task: 'claude:2' }, away: false }] } as never })
+  const told = (link: typeof first) => link.responses.flatMap((one) => (one.type === 'core-event' && one.event.name === 'here:changed' ? [one.event.args[0]] : []))
+  await vi.waitFor(() => expect(told(second).at(-1)).toEqual([expect.objectContaining({ person: dana, at: { task: 'claude:1' }, away: false })]))
+  await vi.waitFor(() => expect(limited.responses.some((one) => one.type === 'core-failure' && one.id === 72)).toBe(true))
+  expect(told(limited)).toEqual([])
+  first.send({ type: 'core-call', id: 73, call: { method: 'account:me', args: [null] } as never })
+  await vi.waitFor(() => expect(told(second).at(-1)?.[0]?.person).toEqual({ name: expect.stringMatching(/^Isolated test client [0-9A-F]{6}$/) as string, email: '' }))
 })
 
 it('shows when a device was last here, and lets it take itself off the list', async () => {

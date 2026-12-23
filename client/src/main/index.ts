@@ -1,4 +1,5 @@
 import type { TimeMarkInput } from '../shared/time'
+import type { HereSaid } from '../shared/here'
 import './local-data'
 
 import { exec, execFile } from 'node:child_process'
@@ -537,6 +538,7 @@ function coreEvent(event: RpcEvent<ServiceEvents>): void {
       shownPeer()?.webContents.send('peer:tabVideo', video)
       return
     }
+    case 'here:changed': for (const window of chatPages()) window.webContents.send(event.name, event.args[0]); return
     case 'time:changed': tellChats('time:changed', undefined); return
     case 'core:idle': void invoke('desktop:idle', event.args[0], powerMonitor.getSystemIdleState(AWAY_AFTER) !== 'active').catch(report); return
     case 'core:trash': {
@@ -832,6 +834,18 @@ function wire(): void {
       contents.once('destroyed', () => { inputWindows.delete(contents); void invoke('time:inputClosed', windowId).catch(() => undefined) })
     }
     void invoke('time:mark', mark, contents.id).catch(() => undefined)
+  })
+  // Where the person at this computer is, for the others connected to it.
+  const hereWindows = new Set<Electron.WebContents>()
+  ipcMain.handle('here:say', (event, said: HereSaid) => {
+    const contents = event.sender
+    if (!isChatPage(contents)) return undefined
+    if (!hereWindows.has(contents)) {
+      hereWindows.add(contents)
+      const windowId = contents.id
+      contents.once('destroyed', () => { hereWindows.delete(contents); void invoke('here:closed', windowId).catch(() => undefined) })
+    }
+    return invoke('here:say', said, contents.id)
   })
   ipcMain.handle('time:today', (event) => isChatPage(event.sender) ? invoke('time:today') : undefined)
   ipcMain.handle('time:activity', (event) => isChatPage(event.sender) ? invoke('time:activity') : undefined)
