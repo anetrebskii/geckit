@@ -2,7 +2,7 @@ import { AssigneeTag } from './Assignee'
 import { checklistDone, checklistStopped } from '../../../shared/checklists'
 import { AssignSheet, EmployeeAvatar, EmployeeFilter } from '../employees/Employees'
 import { ProviderIcon } from './ProviderIcon'
-import { TagChips, Tags } from './Tags'
+import { TagChips } from './Tags'
 import { TagPicker, tagState } from './TagPicker'
 import { refsLine, StartAfterPicker } from './TaskRefs'
 import { checklistLabel } from './TaskChecklist'
@@ -643,7 +643,7 @@ export function RowBody({
   const employee = session.question === true || session.manager === true ? undefined : chat.employeesById.get(session.employeeId ?? '')
   const tags = chat.tagsOf(session)
   // With an answer to give, the buttons are the last line, and nothing can share it.
-  const marked = card !== undefined || tags.length > 0 || session.status === 'blocked' || (session.workItems?.length ?? 0) > 0 || session.work !== undefined
+  const marked = card !== undefined || tags.length > 0 || session.status === 'blocked'
   return (
     <div className={`phone-card${marked ? '' : ` bare${employee === undefined ? '' : ' staffed'}`}`}>
       <div className="phone-card-head">
@@ -702,7 +702,6 @@ export function RowBody({
       <div className="phone-card-foot">
         <span className="phone-card-marks">
           {session.status === 'blocked' ? <span className="phone-row-tag blocked">Blocked</span> : null}
-          <Tags session={session} marked={false} />
           <TagChips tags={tags} />
         </span>
         <span className="phone-row-by">

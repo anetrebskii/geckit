@@ -51,8 +51,7 @@ Manager is one conversation today. Telegram, every channel and the Manager windo
 | Manager window, Details popover | The assistant, its model and how many workers Manager manages, then the thread's labels as "key: value" lines. Ids are here rather than in the toolbar | Details pressed |
 | Manager window, a band under the toolbar | Only when there is something to say: Manager off, paused or unavailable, the thread's error, a retry notice, the channel off, with their buttons | One of these holds |
 | Worker's conversation info on the phone (existing) | "Reports to: Slack · Maria Ivanova" and one row per label; no "Reports to" while no thread tracks it | Managed worker |
-| Board card hover on the computer | The same lines as a tooltip over the "From Manager" line: the computer has no conversation info panel for workers | Managed worker |
-| Board card and worker header (existing "From Manager" line) | "From Manager · Slack · Maria Ivanova" for work a channel thread tracks | Worker started by a channel thread |
+| Worker's details on the computer, Properties | "Reports to Slack · Maria Ivanova", or "Reports to Manager" for GeckIt's own thread; the labels in its tooltip. The card does not say it (2026-12-23, Alex: "makes no sense") | Managed worker |
 | Search (existing) | Label values are found: a Slack thread id or a person's name finds the conversations it labels. Work Manager starts from a thread inherits the thread's labels | Always |
 | Settings, Channels | Telegram (moved from the Manager settings in Team) and Slack as built-in rows; Slack's row line counts threads: "Connected · 3 threads" | Always |
 | Phone, Manager page (existing) | The phone's own navigation bar, as on a conversation: "‹ Tasks" back in the accent colour, "Manager" centred with its state under it, settings at the end. Under it the thread toolbar, whose title is the open thread's name with a chevron that opens the thread menu | Manager on |
@@ -174,7 +173,7 @@ stateDiagram-v2
 
 - A new thread does not notify anyone in GeckIt: the person who wrote is already talking to it in the channel. Only "Needs your answer" counts toward the badge, as today.
 - Labels that are not text a person reads (ids, timestamps) are not on the card or the row; they are in Session info and found by Search.
-- Which thread an update was routed to is not shown on the worker; the "From Manager · Slack · Maria" line is enough to find it.
+- Which thread an update was routed to is not shown on the worker; the details' "Reports to Slack · Maria Ivanova" is enough to find it.
 - Alex's own message written into a channel thread is not posted to the channel; only Manager's answer is (Alex's decision, 2026-11-05).
 - Manager stays silent about answered questions, unrelated tasks and questions it already reminded the person about. A quiet thread does not start a new turn for a reminder.
 
@@ -201,7 +200,7 @@ stateDiagram-v2
 - Channel off: "Slack is off. Turn it on in Settings, Channels to reply in this thread."
 - Not allowed: "Slack may no longer talk to Manager. Allow it in Settings, Channels to reply in this thread."
 - Failed: "This thread stopped: <reason>" and the button "Try again"
-- Card parent line: "From Manager · Slack · Maria Ivanova"
+- Worker's Properties on the computer: "Reports to Slack · Maria Ivanova"
 - Work section: "Work", the workers this thread tracks
 - Worker's Session info: "Reports to: Slack · Maria Ivanova"
 - Follow refused: "Slack · Maria Ivanova already tracks this worker, and only one thread can track a worker. Ask there to unfollow it first."

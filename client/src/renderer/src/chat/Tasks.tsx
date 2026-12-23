@@ -54,14 +54,13 @@ export function Dot({ session }: { readonly session: ChatSession }): React.JSX.E
   )
 }
 
-/** What the card says is happening in it, in the words the rest of the window uses. */
+/** What the card says is happening in it, in the words the rest of the window uses. Which assistant does it is the mark beside it. */
 export function cardSays(session: ChatSession): { readonly words: string; readonly tone: string } | undefined {
-  const assistant = llmProviderInfo(providerOf(session.id), session.transport).shortName
   const children = session.tasks?.filter((task) => !scripted(task)) ?? []
   if (session.state === 'working' && children.some(running) && /^\d+ helpers? working$/.test(session.stands)) return { words: session.stands, tone: 'said-working' }
   if (session.state === 'asks' && session.stands === 'Helper waiting for input or permission') return { words: 'Helper waiting for input or permission', tone: 'said-asks' }
   if ((session.state === 'idle' || session.state === 'unread') && children.some((task) => task.status === 'unknown')) return { words: 'Helper activity unconfirmed', tone: '' }
-  if (session.state === 'working') return { words: `${assistant} is working`, tone: 'said-working' }
+  if (session.state === 'working') return { words: 'Working', tone: 'said-working' }
   if (session.state === 'asks') return { words: 'Asking you', tone: 'said-asks' }
   if (awaitingApproval(session.checklist) !== undefined) return { words: 'Waiting for your approval', tone: 'said-asks' }
   const waiting = afterSays(session)
@@ -69,7 +68,7 @@ export function cardSays(session: ChatSession): { readonly words: string; readon
   if (session.waits === true) return { words: 'Waiting for a slot', tone: '' }
   if (waitsOnHelpers(session)) {
     const count = session.tasks?.filter(helping).length ?? 0
-    return { words: `${assistant} is waiting on ${count === 1 ? 'a helper' : `${count} helpers`}`, tone: 'said-working' }
+    return { words: `Waiting on ${count === 1 ? 'a helper' : `${count} helpers`}`, tone: 'said-working' }
   }
   if (session.state === 'unread') return { words: scripts(session) === undefined ? 'Waiting for you' : `Waiting for you, ${scripts(session)}`, tone: 'said-unread' }
   if (session.state === 'failed') return { words: 'Stopped by an error', tone: 'said-failed' }

@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 
 import { DEFAULT_SETTINGS } from '../src/shared/api'
 import type { ChatSession } from '../src/shared/api'
-import { DEFAULT_MANAGER_CONFIG } from '../src/shared/manager'
+import { DEFAULT_MANAGER_CONFIG, managerThreadSaid } from '../src/shared/manager'
 import type { ManagerView } from '../src/shared/manager'
 import { managerAssistant, managerLabel } from '../src/renderer/src/chat/manager-label'
 import type { ChannelsApi } from '../src/renderer/src/ui/Channels'
@@ -256,17 +256,15 @@ describe('Manager source settings', () => {
   })
 })
 
-describe('Manager thread on a worker card', () => {
-  it('says which thread it reports to and what its channel labelled it', async () => {
-    const { From, managerFrom, managerTrace } = await import('../src/renderer/src/chat/Request')
-    expect(managerFrom(worker)).toBeUndefined()
-    expect(managerFrom({ managerThread: { id: 'main', said: 'GeckIt' } })).toBe('From Manager')
+describe('Manager thread of a worker', () => {
+  it('is said in the details with what its channel labelled it, and not on the card', async () => {
+    const { From, managerTrace } = await import('../src/renderer/src/chat/Request')
     const slack: ChatSession = { ...worker, managerManaged: true, managerThread: { id: 'channel:slack:C1:3.0', said: 'Slack · Maria Ivanova' }, labels: { thread: '3.0' } }
-    expect(managerFrom(slack)).toBe('From Manager · Slack · Maria Ivanova')
     expect(managerTrace(slack)).toEqual(['Reports to: Slack · Maria Ivanova', 'thread: 3.0'])
     const html = renderToStaticMarkup(createElement(From, { parent: originFor({ sessions: [slack] }, slack), session: slack, className: 'board-card-from', onGo: vi.fn() }))
-    expect(html).toContain('From Manager · Slack · Maria Ivanova<')
-    expect(html).toContain('title="Reports to: Slack · Maria Ivanova')
+    expect(html).toBe('')
+    expect(managerThreadSaid({ place: 'Morning plan', title: 'Morning plan' })).toBe('Morning plan')
+    expect(managerThreadSaid({ place: 'Slack', title: 'Release', from: 'Maria Ivanova' })).toBe('Slack · Maria Ivanova')
   })
 })
 

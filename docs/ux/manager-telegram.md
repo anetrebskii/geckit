@@ -28,7 +28,7 @@ Manager and project-worker providers are independent: the provider routing rule 
 | Desktop sidebar, above Favorites | "Manager", current state and unresolved question count; opens its conversation | Always; before configuration opens setup |
 | Settings > Manager, new section after Assistants | Assistant, model, All projects scope, delegation policy, role explanation, lifecycle controls and Telegram connection | Always |
 | Manager conversation | Short replies, source attribution on Telegram messages, task-bound questions, Start/Refuse proposals, result/evidence links, "Managed tasks" disclosure | After enable; preserved while paused/disabled |
-| Board/worker header | Existing parent link reads "From Manager" for managed work; existing task menus gain "Manage with Manager" | Manager-owned work, or attachable work |
+| Worker's details | "Reports to Manager" for managed work, not on the card since 2026-12-23; existing task menus gain "Manage with Manager" | Manager-owned work, or attachable work |
 | Manager header | Assistant, model, All projects, state, Session info, Pause/Resume and Settings; this page is the manager session | After setup |
 | Session info, desktop and phone | Logical manager ID, backing session ID, assistant/model, last activity, known context usage, workers/questions and recent CLI operations; Open session and confirmed Restart session | Configured, including paused/unavailable states |
 | Telegram private bot chat | Same messages, compact result updates and task-bound buttons; command menu | After pairing |

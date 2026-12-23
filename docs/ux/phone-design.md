@@ -171,7 +171,7 @@ stateDiagram-v2
 | Board title | "GeckIt" |
 | Needs you group | "Needs you" |
 | Row that asks | "Needs an answer" |
-| Row working | "Claude is working", or the assistant that is |
+| Row working | "Working"; the mark at the bottom right says which assistant |
 | Empty columns | "Nothing in progress.", "Nothing in review.", "Nothing done yet." |
 | Usage footer | "5-hour window 7%, week 44%" |
 | Usage banner | "5-hour window at 92%. Resets at 14:00." |

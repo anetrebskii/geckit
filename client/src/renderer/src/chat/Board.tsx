@@ -38,7 +38,7 @@ import { Projects } from './Projects'
 import { queueWhy } from './Queued'
 import { HostTag } from './HostTag'
 import { emptyProfile, hostName, projectLabel, projectName, tint } from './project'
-import { STATUS_ICONS, Tags, Views } from './Sidebar'
+import { STATUS_ICONS, Views } from './Sidebar'
 import { TagChips } from './Tags'
 import { TagPicker, tagState } from './TagPicker'
 import { LinkLines, TaskNumber } from './TaskRefs'
@@ -199,6 +199,8 @@ const BoardView = memo(function BoardView({
   const [renaming, setRenaming] = useState<string | undefined>()
   const [deleting, setDeleting] = useState<readonly ChatSession[] | undefined>()
   const [tagging, setTagging] = useState<{ readonly ids: readonly string[]; readonly at: DOMRect } | undefined>()
+  // The links written in one card's conversation, read when its menu asks for them; null where they could not be read.
+  const [linksOpen, setLinksOpen] = useState<{ readonly links: readonly Link[] | null; readonly at: DOMRect } | undefined>()
   // The cards being dragged, and the column the pointer is over.
   const held = useRef<readonly string[]>([])
   const [over, setOver] = useState<string | undefined>()
@@ -502,6 +504,7 @@ const BoardView = memo(function BoardView({
             ...(chat.everyone.some((session) => session.id === menu.id && session.manager !== true && session.question !== true && session.number !== undefined) && !(picked.has(menu.id) && picked.size > 1)
               ? [{ value: 'number', label: 'Copy number', icon: 'copy' }]
               : []),
+            ...(picked.has(menu.id) && picked.size > 1 ? [] : [{ value: 'links', label: 'Links...', icon: 'link' }]),
             ...(targets(menu.id).every((id) => columnHolding(menu.id)?.rows.some((session) => session.id === id) === true)
               ? [
                   {
@@ -560,6 +563,10 @@ const BoardView = memo(function BoardView({
             }
             if (value.startsWith('assignee:')) void window.geckit.chat.assignPerson(targets(menu.id), value.slice('assignee:'.length) || null)
             if (value === 'tags') setTagging({ ids: targets(menu.id), at: menu.at })
+            if (value === 'links') {
+              const { id, at } = menu
+              void window.geckit.chat.links(id).catch(() => null).then((links) => setLinksOpen({ links, at }))
+            }
             if (value === 'number') {
               const number = chat.everyone.find((session) => session.id === menu.id)?.number
               if (number !== undefined) void navigator.clipboard.writeText(taskNumber(number))
@@ -581,6 +588,24 @@ const BoardView = memo(function BoardView({
             }
           }}
           onClose={() => setMenu(undefined)}
+        />
+      )}
+
+      {linksOpen === undefined ? null : (
+        <Menu
+          anchor={linksOpen.at}
+          title="Links in this conversation"
+          choices={
+            linksOpen.links === null || linksOpen.links.length === 0
+              ? [{ value: '', label: linksOpen.links === null ? 'Cannot read its links' : 'No links yet', disabled: true }]
+              : linksOpen.links.map((link) => ({
+                  value: link.url,
+                  label: link.text ?? shortUrl(link.url),
+                  ...(link.text === undefined ? {} : { says: shortUrl(link.url) }),
+                }))
+          }
+          onPick={(url) => window.geckit.chat.openLink(url)}
+          onClose={() => setLinksOpen(undefined)}
         />
       )}
 
@@ -663,19 +688,7 @@ function Card({
   readonly onRenamed: (id: string, name: string) => void
   readonly onStopRenaming: () => void
 }): React.JSX.Element {
-  // The links written in it, counted on the card and listed where the button opens.
-  const [links, setLinks] = useState<readonly Link[]>([])
-  const [listing, setListing] = useState<DOMRect | undefined>()
   const [kids, setKids] = useState<DOMRect | undefined>()
-  useEffect(() => {
-    let gone = false
-    void window.geckit.chat.links(session.id).then((found) => {
-      if (!gone && found !== null) setLinks(found)
-    }, () => undefined)
-    return () => {
-      gone = true
-    }
-  }, [session.id, session.at])
   // Out of reach, what was working or asking there still is, and the card says so in place of what it last said.
   const away = host !== undefined && outOfReach(host.state) && (session.state === 'working' || session.state === 'asks')
   const said = cardSays(session)
@@ -685,10 +698,9 @@ function Card({
   // The state before it already says it is working, so what it says it is doing does not say it again.
   const detail = stands?.tone === 'said-working' ? session.stands.replace(/^Working( - |$)/, '') : session.stands
   const goal = session.goal?.condition ?? session.goalMet
-  const marked = tags.length > 0 || links.length > 0 || (session.workItems?.length ?? 0) > 0 || session.work !== undefined
   return (
     <div
-      className={`board-card${marked ? '' : ` bare${employee === undefined ? '' : ' staffed'}`}${starred ? ' starred' : ''}${open ? ' on' : ''}${picked ? ' picked' : ''}${landing ? ' landing' : ''}${session.state === 'asks' || session.state === 'unread' ? ` waits ${session.state}` : asking !== undefined ? ' waits asks' : ''}`}
+      className={`board-card${tags.length > 0 ? '' : ` bare${employee === undefined ? '' : ' staffed'}`}${starred ? ' starred' : ''}${open ? ' on' : ''}${picked ? ' picked' : ''}${landing ? ' landing' : ''}${session.state === 'asks' || session.state === 'unread' ? ` waits ${session.state}` : asking !== undefined ? ' waits asks' : ''}`}
       draggable={!renaming}
       role="button"
       tabIndex={0}
@@ -766,18 +778,6 @@ function Card({
           )}
         </div>
       )}
-      {listing === undefined ? null : (
-        <Menu
-          anchor={listing}
-          choices={links.map((link) => ({
-            value: link.url,
-            label: link.text ?? shortUrl(link.url),
-            ...(link.text === undefined ? {} : { says: shortUrl(link.url) }),
-          }))}
-          onPick={(url) => window.geckit.chat.openLink(url)}
-          onClose={() => setListing(undefined)}
-        />
-      )}
       {session.checklist !== undefined && session.checklist.items.length > 0 ? (
         <div className={`board-card-goal${checklistDone(session.checklist) ? ' met' : ''}`} title={session.checklist.items.map((one, at) => `${one.state === 'passed' ? '✓' : String(at + 1)} ${one.title}${one.state !== 'passed' && checklistStopped(session.status) ? ' (skipped)' : ''}`).join('\n')}>
           <Icon name={checklistDone(session.checklist) ? 'done' : 'goal'} size={10} />
@@ -812,23 +812,7 @@ function Card({
       )}
       <div className="board-card-foot">
         <span className="board-card-marks">
-          <Tags session={session} marked={false} />
           <TagChips tags={tags} />
-          {links.length === 0 ? null : (
-            <button
-              type="button"
-              className="board-card-links"
-              aria-label={`${links.length} links in this conversation`}
-              title="Links in this conversation, the newest first"
-              onClick={(event) => {
-                event.stopPropagation()
-                setListing(event.currentTarget.getBoundingClientRect())
-              }}
-            >
-              <Icon name="link" size={11} />
-              {links.length}
-            </button>
-          )}
         </span>
         <span className="board-card-by">
           {showProviders ? <ProviderIcon id={session.id} transport={session.transport} /> : null}

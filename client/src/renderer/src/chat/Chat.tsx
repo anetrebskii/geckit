@@ -39,7 +39,7 @@ import { projectColor } from '../../../shared/project-color'
 import { hostOf, isRemote } from '../../../shared/hosts'
 import { HostChip, HostPromptCard, HostTroubleCard } from './HostParts'
 import { PhoneHostSheet } from './PhoneHostSheet'
-import { RequestChat } from './Request'
+import { managerTrace, RequestChat } from './Request'
 import { computerName, needsComputer } from './PhoneHosts'
 import { homePath, projectLabel, projectName, tint } from './project'
 import { Sidebar, Tags } from './Sidebar'
@@ -1079,6 +1079,7 @@ export function Chat(): React.JSX.Element {
                   <EmployeeAssignment key={chat.session.id} chat={chat} onManage={openTeam} />
                   {chat.session.by === undefined ? null : <div className="task-prop" title={chat.session.by.email}><PersonFace person={chat.session.by} /><span>Created by {chat.session.by.name}</span></div>}
                   {mover === undefined ? null : <div className="task-prop" title={mover.email}><PersonFace person={mover} /><span>Last moved by {mover.name}</span></div>}
+                  {chat.session.managerThread === undefined ? null : <div className="task-prop" title={managerTrace(chat.session).join('\n')}><Icon name="manager" size={14} /><span>Reports to {chat.session.managerThread.said === 'GeckIt' ? 'Manager' : chat.session.managerThread.said}</span></div>}
                 </section>
                 {chat.session.manager === true ? null : <><TaskTags session={chat.session} tags={chat.tagsOf(chat.session)} catalog={chat.settings.taskTags} everyone={chat.everyone} />{chat.session.number === undefined || chat.session.question === true ? null : <TaskLinks session={chat.session} sessions={chat.everyone} colors={chat.settings.projectColors} onGo={chat.goTo} />}</>}
               </>}

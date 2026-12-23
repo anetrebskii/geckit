@@ -356,12 +356,6 @@ export function originFor(chat: Pick<Chat, 'sessions'>, session: ChatSession): C
   return up === undefined ? undefined : chat.sessions.find((one) => one.id === up && one.manager !== true)
 }
 
-/** "From Manager · Slack · Maria Ivanova": the one Manager thread that tracks a managed conversation. */
-export function managerFrom(session: Pick<ChatSession, 'managerThread'>): string | undefined {
-  if (session.managerThread === undefined) return undefined
-  return `From Manager${session.managerThread.said === 'GeckIt' ? '' : ` · ${session.managerThread.said}`}`
-}
-
 /** Who it reports to and what its channel said about it, one per line. */
 export function managerTrace(session: Pick<ChatSession, 'managerThread' | 'labels'>): readonly string[] {
   return [
@@ -382,8 +376,6 @@ export function From({
   readonly className: string
   readonly onGo: (id: string) => void
 }): React.JSX.Element | null {
-  const manager = managerFrom(session)
-  if (parent === undefined && manager !== undefined) return <div className={className} title={managerTrace(session).join('\n')}>{manager}</div>
   if (parent === undefined) return null
   return (
     <div className={className}>

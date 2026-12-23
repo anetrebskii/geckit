@@ -109,7 +109,8 @@ export function managerLabels(labels: unknown): { readonly labels: ManagerLabels
 
 export function managerThreadSaid(thread: Pick<ManagerThread, 'place' | 'from' | 'title'>): string {
   if (thread.place === undefined) return 'GeckIt'
-  return [thread.place, thread.from ?? thread.title].join(' · ')
+  // A scheduled run's thread has its shortcut's name as both.
+  return [...new Set([thread.place, thread.from ?? thread.title])].join(' · ')
 }
 
 export interface ManagerView extends Pick<ManagerThread, 'historyPending' | 'historyRevision'> {

@@ -48,7 +48,7 @@ block-beta
   t1["T-142  Write tests"] t2["T-143  Ship client"] t3["T-140  Fix login"]
   p1["geckit"] p2["geckit"] p3["geckit"]
   a1["Blocked by T-140 Fix login"] a2["Blocked by T-140 Fix login"] a3["Blocks T-142 Write tests and 1 more"]
-  s1[" "] s2["Waiting for T-140 · 1 queued"] s3["Claude is working"]
+  s1[" "] s2["Waiting for T-140 · 1 queued"] s3["Working"]
   style a1 fill:#e5e7eb,stroke:#9ca3af
   style a2 fill:#fef3c7,stroke:#d97706
   style s2 fill:#fef3c7,stroke:#d97706

@@ -1,5 +1,7 @@
 # Work links on conversation cards
 
+> Since 2026-12-23 the badges are in the conversation's header and the sidebar, no longer on the board's or the phone's cards ([task-card.md](task-card.md), Rules). The rest holds.
+
 Reuse Tags on desktop and phone, preserving project, status and links menu. Keep the first recognized subject and latest distinct related work item, capped at two. Labels: OPS-12, #3914, !42. GitLab tooltip: Open server/project merge request 42. Canonical fragments/queries collapse. Tool output and unsent prompts add nothing.
 
 Update silently during work. Persist discovered badges in existing notes. Recover old first-prompt links on listing, later history on read. Clear resets the new card. Existing menu retains all URLs. No loading/error UI or notification is needed for local extraction.

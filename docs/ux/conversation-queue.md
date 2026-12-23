@@ -17,7 +17,7 @@ Every task Alex starts runs at once. With ten started in a morning, ten conversa
 |---|---|---|
 | Settings, Chat (`SettingsDialog.tsx`), existing | "Conversations working at once": No limit, 1 to 10; 6 until changed | Always |
 | Board, In progress column (`Board.tsx`), existing | The column keeps the order it is dragged into, with a line where a dragged card would land. The count in its head reads "2 of 3 working" when a limit is set. There is no separate queue: a conversation whose messages wait is a card like any other | Always |
-| Card, existing | "Waiting for a slot" where "Claude is working" would stand, and "N queued" beside it | While its messages wait for a slot |
+| Card, existing | "Waiting for a slot" where "Working" would stand, and "N queued" beside it | While its messages wait for a slot |
 | Queued messages under the transcript, existing | "1 queued, waiting for a slot: 3 of 3 conversations working, the limit in Settings. The first goes when one of them stops." Each message can be changed or taken back as before | While they wait for a slot |
 | Queued messages under the transcript, desktop and phone | When two or more messages wait, each row has a reorder handle. Drag a handle to place the message before or after another row; a line shows the landing place. With the handle focused, Up and Down move the message one place. The order changes immediately and is saved with the queue | While at least two messages wait |
 | Composer, New task and Ask forms, existing | Send and Start read "Queue", with "3 of 3 working. This waits until one of them stops." | When the limit is full and the message would wait |
@@ -28,7 +28,7 @@ Nothing is kept apart from the conversations. A task started while full is a con
 
 ## 3. The rule
 
-A conversation holds a slot only while Claude works in it. What the count says is what the cards say: "2 of 3 working" is two cards with "Claude is working".
+A conversation holds a slot only while Claude works in it. What the count says is what the cards say: "2 of 3 working" is two cards with "Working".
 
 When a job is done, GeckIt waits a random 3 to 10 seconds, then looks at the cards from the top of In progress and starts those with queued messages, as many as there is room for. Answering the conversation that just finished within that pause goes at once, since its slot is free.
 
@@ -89,7 +89,7 @@ stateDiagram-v2
 
 | Not said | Why |
 |---|---|
-| A notice when a waiting conversation starts | It moves to "Claude is working" on its card, which is where he looks |
+| A notice when a waiting conversation starts | It moves to "Working" on its card, which is where he looks |
 | A warning that answering a permission card goes over the limit | An answer in the middle of a turn is never held; the head already says "4 of 3 working" |
 
 ## 7. Edge cases

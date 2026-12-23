@@ -8033,25 +8033,6 @@ html.phone .board-search-key {
   inset-block-end: 0;
 }
 
-.board-card-links {
-  display: flex;
-  flex-shrink: 0;
-  gap: 3px;
-  align-items: center;
-  height: 18px;
-  margin-inline-start: -5px;
-  padding: 0 5px;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-faint);
-  border-radius: 5px;
-}
-
-.board-card-links:hover {
-  color: var(--text);
-  background: var(--bg-hover);
-}
-
 .board-card-goal {
   display: flex;
   gap: 5px;
