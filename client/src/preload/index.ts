@@ -33,6 +33,8 @@ const rendererApi = createRendererApi(transport, {
 
 const geckit = {
   connectionStorage,
+  /** Shows a paired computer in its own window, a new one when `open`; false when it has none and the window asking should show it. */
+  showComputer: (id: string, open: boolean): Promise<boolean> => ipcRenderer.invoke('computer:show', id, open),
   ...rendererApi,
   browser: {
     ...rendererApi.browser,
@@ -71,4 +73,4 @@ const geckit = {
 
 contextBridge.exposeInMainWorld('geckit', geckit)
 
-export type Geckit = Omit<typeof geckit, 'connectionStorage'> & Partial<Pick<typeof geckit, 'connectionStorage'>>
+export type Geckit = Omit<typeof geckit, 'connectionStorage' | 'showComputer'> & Partial<Pick<typeof geckit, 'connectionStorage' | 'showComputer'>>

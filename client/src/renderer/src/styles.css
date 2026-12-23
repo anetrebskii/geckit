@@ -460,6 +460,13 @@ textarea {
   white-space: nowrap;
 }
 
+/* A choice with a second thing to do at its end, each lit on its own. */
+.menu-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
 .menu-item:hover,
 .menu-item.open {
   background: var(--bg-hover);

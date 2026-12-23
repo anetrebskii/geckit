@@ -90,3 +90,17 @@ The existing remote guidance stays "Update the GeckIt service on the server." Re
 | Workspace | Reopen Settings | Reading metadata | Fresh metadata request |
 
 What stays silent: metadata transport details and client build number. What is deliberately absent: a second version screen, notifications, new timers and remote restart controls. No new thresholds. The server remains responsible for its own update procedure. Apple UX checks: the existing entry point, hierarchy and local feedback remain; no destructive action or permission is added; absent metadata is explicit; wording names the missing value. Existing reconnect feedback handles a lost link.
+
+## A computer in its own window, 2026-12-23
+Alex asked to open a computer in a separate window, by an icon of its own in the list and never by the default press. In the desktop computer menu each saved computer's row ends with an icon, "Open <name> in New Window". It opens that computer's workspace in a window named after it, a little down and right of Chat, with its own link; Chat keeps what it shows, and other computers can be open beside it. Pressing the row itself switches the window it is pressed in, as before.
+
+| From | Event | To | What the user sees |
+|---|---|---|---|
+| Chat | Pressed a computer's window icon | Own window | A new window with that computer's workspace |
+| Chat showing that computer | Pressed its window icon | Own window | Its new window; Chat returns to This computer |
+| Any | Pressed the row or the icon of a computer that has its own window | Own window | That window comes to the front; there is never a second one |
+| Own window | Pressed another computer's row | Own window | The same window shows that computer |
+| Own window | Pressed This computer | Own window | Chat comes to the front; the window stays |
+| Own window | Closed, or GeckIt quit | Closed | Nothing; pressing the computer shows it in Chat again |
+
+A computer's own window has no icon on the computer it shows, and no Connect Computer… or Manage Computers…; those are in Chat. From the keyboard, Tab moves from a row to its icon. Phone and browser clients have no icon. Deliberately absent: reopening these windows at the next start, and remembering where each was left.

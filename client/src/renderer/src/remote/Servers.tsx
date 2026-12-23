@@ -15,7 +15,8 @@ import { forgetServer, nameServer, savedServers, shownName } from './storage'
 import { Cell, FullSheet, Page } from '../chat/PhoneKit'
 import { SwipeRow } from '../chat/SwipeRow'
 import { Menu } from '../ui/Menu'
-import { computerName } from './Computer'
+import { computerName, showElsewhere } from './Computer'
+import { COMPUTER } from '../chat/solo'
 import '../chat/phone-home.css'
 interface ServersProps {
   readonly onClose: () => void
@@ -135,7 +136,11 @@ export function Servers({ onClose, onWorkspace, onConnected, onForgotten, scan, 
   useEffect(() => { onWorkspace?.(openServer !== undefined, openServer) }, [onWorkspace, openServer])
   useEffect(() => { if (showForm && snapshot === undefined) setTimeout(() => input.current?.focus(), 0) }, [showForm, snapshot])
   const leave = (): void => { disconnect(); onClose() }
-  const choose = (id: string): void => {
+  const choose = async (id: string): Promise<void> => {
+    const where = await showElsewhere(id)
+    // The computer shown here moved to its own window, so Chat goes back to this computer.
+    if (where === 'moved' && COMPUTER === undefined && id.endsWith(`:${shownServer?.id ?? ''}`)) leave()
+    if (where !== 'here') return
     if (id === ':local') { leave(); return }
     if (id === ':add') { disconnect(); setServer(undefined); setAdding(true); return }
     if (id === ':manage') { disconnect(); setServer(undefined); setAdding(false); return }
@@ -162,13 +167,15 @@ export function Servers({ onClose, onWorkspace, onConnected, onForgotten, scan, 
     void forgetServer(id).then(() => { onForgotten?.(id); refreshSaved() })
   }
   const labelled = (one: RemoteServer): RemoteServer => { const found = saved?.find((item) => item.server.id === one.id); return found === undefined ? one : { ...one, name: shownName(found) } }
+  const windowName = COMPUTER === undefined || shownServer === undefined ? undefined : computerName(labelled(shownServer).name)
+  useEffect(() => { if (windowName !== undefined) document.title = windowName }, [windowName])
   const busy = ['connecting', 'pending', 'reconnecting'].includes(view.state)
   const failed = FAILED.includes(view.state)
   const pillStep = (name: string): string => { const step = view.steps?.at(-1); return step === undefined || step.stage === 'ready' ? 'Trying again' : `${stageSaid(name)[step.stage]}…` }
   const feedback = (here: boolean): React.JSX.Element | null => here && (failed || (view.state === 'reconnecting' && (view.steps ?? []).length === 0)) ? <p className={`remote-feedback${failed ? ' failed' : ''}`} role="status">{view.message}</p> : null
   if (shownServer !== undefined && workspace !== undefined) return <main className="remote-clients">
     {view.state !== 'reconnecting' && view.state !== 'connecting' ? null : <Dropped key={view.state} head={`${view.state === 'connecting' ? 'Connecting' : 'Reconnecting'} to ${computerName(labelled(shownServer).name)}`} step={pillStep(shownServer.name)} />}
-    <Workspace key={round} quick={snapshot === undefined} connection={workspace} server={shownServer} steps={view.steps ?? []} onSignIn={openSignIn} onCancel={ON_PHONE() ? () => choose(':manage') : leave} source={{ server: labelled(shownServer), state: view.state, choices: (saved ?? []).map((one) => ({ server: labelled(one.server) })), onChoose: choose }} onClose={leave} />
+    <Workspace key={round} quick={snapshot === undefined} connection={workspace} server={shownServer} steps={view.steps ?? []} onSignIn={openSignIn} onCancel={ON_PHONE() ? () => void choose(':manage') : leave} source={{ server: labelled(shownServer), state: view.state, choices: (saved ?? []).map((one) => ({ server: labelled(one.server) })), onChoose: (id) => void choose(id), ...(window.geckit?.showComputer === undefined ? {} : { windows: COMPUTER === undefined ? 'chat' as const : 'own' as const }) }} onClose={leave} />
     {signing === undefined || signing.computer !== shownServer.id ? null : <LiveView
       name={signing.profile}
       token={signing.token}
@@ -192,7 +199,10 @@ export function Servers({ onClose, onWorkspace, onConnected, onForgotten, scan, 
   const back = (): void => { if (removingOne !== undefined || editingOne !== undefined || (adding && !empty)) toList(); else leave() }
   const startAdding = (keep = ''): void => { setView({ state: 'disconnected', message: '' }); setTarget(''); setLabel(keep); setAdding(true) }
   const status = (one: SavedServer, going: boolean): React.ReactNode => going ? 'Connecting…' : !one.full ? <span className="host-state trouble">Needs a new code</span> : one.label === undefined ? 'Saved' : computerName(one.server.name)
-  const openOne = (one: SavedServer): void => { if (one.full) connect(one); else startAdding(one.label ?? '') }
+  const openOne = (one: SavedServer): void => {
+    if (!one.full) { startAdding(one.label ?? ''); return }
+    void showElsewhere(one.server.id).then((where) => { if (where === 'here') connect(one); else if (COMPUTER === undefined) leave() })
+  }
   const details = (one: SavedServer): void => { setDraft(one.label ?? ''); setEditing(one.server.id) }
   const forgetSaid = scan === undefined ? 'To use it again, run geckit pair there and paste a new code.' : 'To use it again, scan the code in GeckIt Settings, Devices, there.'
   const connectReady = !busy && code.trim() !== '' && view.state !== 'pending'

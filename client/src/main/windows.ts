@@ -242,6 +242,55 @@ export function chatShowsAway(away: boolean): void {
   for (const one of keptWindows()) conversationWindow(one.id, one.bounds, false)
 }
 
+/** Paired computers open in windows of their own, by id. Each has its own link, so they stay whatever Chat shows. */
+const computers = new Map<string, BrowserWindow>()
+
+/** Shows a computer in its own window: that window brought to the front, or a new one where `open` asks for it. False when the page `asking` is to show it itself; a computer's own window then becomes that one's. */
+export function showComputerWindow(id: string, open: boolean, asking?: Electron.WebContents): boolean {
+  const own = computers.get(id)
+  if (own !== undefined && !own.isDestroyed()) {
+    if (!open && own.webContents === asking) return false
+    if (own.isMinimized()) own.restore()
+    own.show()
+    own.focus()
+    return true
+  }
+  if (!open) {
+    for (const [was, one] of computers) {
+      if (one.isDestroyed() || one.webContents !== asking) continue
+      computers.delete(was)
+      computers.set(id, one)
+      break
+    }
+    return false
+  }
+  const beside = shownChat()?.getNormalBounds()
+  const window = new BrowserWindow({
+    width: 1100,
+    height: 760,
+    minWidth: 760,
+    minHeight: 520,
+    show: false,
+    title: 'GeckIt',
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 16, y: 16 } } : {}),
+    backgroundColor: '#ffffff',
+    webPreferences: { preload, sandbox: false },
+    // Down and right of Chat, so it does not look as if Chat itself had changed.
+    ...onScreen(beside === undefined ? undefined : { ...beside, x: beside.x + 28, y: beside.y + 28 }),
+  })
+  computers.set(id, window)
+  load(window, 'chat', { computer: id })
+  outside(window)
+  window.once('ready-to-show', () => window.show())
+  window.on('closed', () => { for (const [key, one] of computers) if (one === window) computers.delete(key) })
+  return true
+}
+
+/** The window is a paired computer's own. */
+export const isComputerPage = (contents: Electron.WebContents): boolean =>
+  [...computers.values()].some((one) => !one.isDestroyed() && one.webContents === contents)
+
 export const conversationWindows = (): BrowserWindow[] => [...conversations.values()].filter((one) => !one.isDestroyed())
 
 /** The window showing this page: Chat, or a conversation's own. */

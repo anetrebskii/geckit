@@ -37,7 +37,7 @@ import { getSettings, onSettings, configureSettingsClient } from './store'
 import { drawTray, startTray } from './tray'
 import { geckoListens, startGecko, tellGecko } from './gecko'
 import { checkForUpdates, follow, restartToUpdate, startUpdates, updateView } from './updates'
-import { chatListening, chatPages, chatShowsAway, chatWindow, closePeer, conversationWindows, focusedChat, isChatPage, openConversationWindow, closeVoice, everyWindow, openChat, panelWindow, peerWindow, personWindows, shownChat, shownPeer, listeningVoice, sizeVoice, tellChat, voiceWindow, watchingChat } from './windows'
+import { chatListening, chatPages, chatShowsAway, chatWindow, closePeer, conversationWindows, focusedChat, isChatPage, isComputerPage, openConversationWindow, showComputerWindow, closeVoice, everyWindow, openChat, panelWindow, peerWindow, personWindows, shownChat, shownPeer, listeningVoice, sizeVoice, tellChat, voiceWindow, watchingChat } from './windows'
 import { badgeIcon } from './overlay'
 import { connectionStorage } from './connection-storage'
 import type { ConnectionStorage } from '../shared/remote/storage'
@@ -596,8 +596,16 @@ function registerCore<K extends typeof CORE_CHANNELS[number]>(channel: K): void 
 function wire(): void {
   const storedConnections = connectionStorage()
   ipcMain.handle('remote:storage', (event, method: keyof ConnectionStorage, ...args: Parameters<ConnectionStorage[typeof method]>) => {
-    if (event.sender !== shownChat()?.webContents) throw new Error('Connection storage is only available in Chat.')
+    if (event.sender !== shownChat()?.webContents && !isComputerPage(event.sender)) throw new Error('Connection storage is only available in Chat.')
     return storedConnections(method, ...args)
+  })
+  // A computer's own window never shows this computer, so choosing that there brings Chat forward.
+  ipcMain.handle('computer:show', (event, id: string, open: boolean) => {
+    const own = isComputerPage(event.sender)
+    if (typeof id !== 'string' || (!own && event.sender !== shownChat()?.webContents)) return false
+    if (id !== ':local') return showComputerWindow(id, open === true, event.sender)
+    if (own) openChat()
+    return own
   })
   const configuration = configurationActions({
     directory: app.getPath('userData'),

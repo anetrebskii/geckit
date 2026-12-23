@@ -48,6 +48,8 @@ From `mobile/` (needs `client/node_modules`): `npm run build` into `www/`, `npm 
 - **Chat** (`renderer/chat.html`): its own resizable window, sidebar plus transcript plus composer.
 - **Voice** (`renderer/voice.html`): the frameless capsule the dictation shortcut opens.
 
+A conversation (`chat.html?conversation=<id>`) and a paired computer (`chat.html?computer=<id>`, only `Servers`, with its own link) can each have a window of their own.
+
 `main/windows.ts` owns all three and remembers their bounds. `main/index.ts` is the native desktop adapter: it connects through `main/service-client.ts` to the independent service, forwards core IPC and consumes snapshots/events. `core/runtime.ts` and `core/application.ts` own sessions, Manager, employees, settings and scheduling. Desktop starts the service when absent; closing desktop leaves accepted work running. See `docs/headless-service.md`. Native desktop owns the global shortcuts: `Cmd/Ctrl+C+D` picks up the selection and fills Correct, `Cmd/Ctrl+Alt+V` opens the dictation capsule and pastes back what it heard.
 
 ### Sessions

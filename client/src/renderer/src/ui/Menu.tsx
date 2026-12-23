@@ -30,6 +30,8 @@ export interface Choice {
   readonly divided?: boolean
   /** Opened beside it on hover rather than chosen itself. On the phone they are listed in its place. */
   readonly choices?: readonly Choice[]
+  /** A second thing to do with it, as an icon at the row's end; not drawn on the phone. */
+  readonly aside?: { readonly value: string; readonly label: string; readonly icon: string }
 }
 
 export function Menu({
@@ -119,7 +121,8 @@ export function Menu({
       }
       if (!autoFocus || menu.current === null || !menu.current.contains(document.activeElement)) return
       const rows = [...menu.current.querySelectorAll<HTMLButtonElement>('.menu-item:not(:disabled)')]
-      const index = rows.findIndex((one) => one === document.activeElement)
+      const at = document.activeElement?.closest('.menu-row')?.querySelector('.menu-item') ?? document.activeElement
+      const index = rows.findIndex((one) => one === at)
       const next = event.key === 'ArrowDown' ? (index + 1) % rows.length
         : event.key === 'ArrowUp' ? (index - 1 + rows.length) % rows.length
           : event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1 : undefined
@@ -182,8 +185,8 @@ export function Menu({
         {title === undefined ? null : <div className="menu-title">{title}</div>}
         {head}
         {search === undefined ? null : <input className="menu-search" aria-label={search.placeholder} placeholder={search.placeholder} value={search.value} onChange={(event) => search.onChange(event.target.value)} />}
-        {choices.map((choice) => (
-          <button
+        {choices.map((choice) => {
+          const item = <button
             key={choice.value}
             type="button"
             role="menuitem"
@@ -211,7 +214,16 @@ export function Menu({
           >
             {row(choice, chosen)}
           </button>
-        ))}
+          const { aside } = choice
+          return aside === undefined ? item : (
+            <div key={choice.value} className="menu-row" role="none">
+              {item}
+              <button type="button" role="menuitem" className="icon-button" aria-label={aside.label} title={aside.label} onClick={() => { onPick(aside.value); onClose() }}>
+                <Icon name={aside.icon} size={13} />
+              </button>
+            </div>
+          )
+        })}
         {children}
         {note === undefined ? null : <div className="menu-note">{note}</div>}
       </div>

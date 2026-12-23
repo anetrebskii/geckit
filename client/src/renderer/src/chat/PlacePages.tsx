@@ -71,7 +71,7 @@ export function AppNav({
   readonly reading: unknown
 }): React.JSX.Element {
   const folded = rail && !over
-  const { source, computers, choose } = useComputers(reading, onComputer)
+  const { source, computers, windows, choose } = useComputers(reading, onComputer)
   const shown = source?.server.id ?? ':local'
   const [switching, setSwitching] = useState<DOMRect>()
   const name = source === undefined ? 'This computer' : computerName(source.server.name)
@@ -119,7 +119,7 @@ export function AppNav({
         {WORKSPACE_PLACES.map(item)}
         <span className="nav-space" />
       </div>
-      {switching === undefined ? null : <Menu anchor={switching} autoFocus title="Computer" chosen={shown} choices={computerChoices(computers, true)} onPick={choose} onClose={() => setSwitching(undefined)} />}
+      {switching === undefined ? null : <Menu anchor={switching} autoFocus title="Computer" chosen={shown} choices={computerChoices(computers, true, windows, shown)} onPick={choose} onClose={() => setSwitching(undefined)} />}
       <div className="nav-foot">
         {chat.settings.showGecko ? null : (
           <button type="button" className="nav-item no-drag" {...(folded ? { 'aria-label': 'Show the gecko', title: 'Show the gecko' } : {})} onClick={() => chat.change({ showGecko: true })}>

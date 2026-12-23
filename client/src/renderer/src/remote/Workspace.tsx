@@ -4,6 +4,8 @@ import type { SignInLink } from '../../../shared/live-view'
 import type { connectRemote } from './client'
 import type { RemoteComputer } from './Computer'
 import { ConnectProgress } from './ConnectProgress'
+import { DragRegions } from './DragRegions'
+import { ON_PHONE } from '../on-phone'
 import { computerName } from './Computer'
 import type { ConnectSteps } from './client'
 
@@ -49,11 +51,11 @@ export function Workspace({ connection, server, onSignIn, onClose, onCancel, sou
     return () => clearTimeout(wait)
   }, [mounted])
   useEffect(() => { if (source !== undefined) frame.current?.contentWindow?.updateRemoteComputer?.(source) }, [source])
-  const cancel = onCancel === undefined ? null : <button type="button" className="quiet" onClick={onCancel}>Cancel</button>
+  const cancel = onCancel === undefined ? null : <button type="button" className="quiet no-drag" onClick={onCancel}>Cancel</button>
   return <section className="remote-full-workspace" aria-label={`${server.name} workspace`}>
     {trouble === '' ? null : <p className="remote-feedback failed" role="alert">{trouble}</p>}
-    {opening && trouble === '' && !quick ? <div className="remote-opening" role="status"><h2>Opening {source?.server.name ?? server.name}</h2><ConnectProgress name={source?.server.name ?? server.name} steps={steps} />{cancel}</div> : null}
-    {opening && trouble === '' && quick && slow ? <div className="remote-opening quick" role="status"><span className="remote-opening-line"><span className="phone-spin" aria-hidden="true" /><span>Opening {computerName(source?.server.name ?? server.name)}…</span></span>{cancel}</div> : null}
+    {opening && trouble === '' && !quick ? <div className="remote-opening drag" role="status"><h2>Opening {source?.server.name ?? server.name}</h2><ConnectProgress name={source?.server.name ?? server.name} steps={steps} />{cancel}</div> : null}
+    {opening && trouble === '' && quick && slow ? <div className="remote-opening quick drag" role="status"><span className="remote-opening-line"><span className="phone-spin" aria-hidden="true" /><span>Opening {computerName(source?.server.name ?? server.name)}…</span></span>{cancel}</div> : null}
     <iframe
       ref={frame}
       className={opening ? 'opening' : undefined}
@@ -67,5 +69,6 @@ export function Workspace({ connection, server, onSignIn, onClose, onCancel, sou
         void mount({ connection, server, onSignIn, phone: document.documentElement.classList.contains('phone'), ...(onClose === undefined ? {} : { onClose }), ...(source === undefined ? {} : { source }) }).then(() => setMounted(true), (error: Error) => setTrouble(error.message))
       }}
     />
+    {shown && !ON_PHONE ? <DragRegions frame={frame} /> : null}
   </section>
 }
