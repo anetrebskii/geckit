@@ -22,6 +22,17 @@ function connection() {
 
 afterEach(() => { vi.unstubAllGlobals() })
 
+it("lists the computer's devices without offering to remove them, and an older computer's as unknown", async () => {
+  const remote = connection()
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { parent: {} }))
+  const api = await workspaceApi(remote.link, server, false)
+  const devices = [{ id: 'a', name: 'Mac', created: 1, live: true }]
+  remote.call.mockImplementation(async (method) => ((method as string) === 'remote:devices' ? devices : metadata) as never)
+  expect(await api.phone.state()).toEqual({ count: 0, listOnly: true, devices })
+  remote.call.mockRejectedValue(new Error('Unknown GeckIt method.'))
+  expect(await api.phone.state()).toEqual({ count: 0, listOnly: true })
+})
+
 it('only follows a replacement of the task open here and still opens local notifications', async () => {
   const remote = connection()
   const frame = Object.assign(new EventTarget(), { parent: {}, geckitPhone: undefined as PhoneCalls | undefined })

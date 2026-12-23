@@ -881,8 +881,8 @@ const TESTFLIGHT = 'https://testflight.apple.com/join/7B7vbk2e'
 
 type DeviceView = NonNullable<PhoneView['devices']>[number]
 
-/** A device as the computer knows it: the name it gave, whether it is here now or when it last was, and Remove in its menu after a question, as Secrets' rows. */
-function DeviceRow({ device }: { readonly device: DeviceView }): React.JSX.Element {
+/** A device as the computer knows it: the name it gave, whether it is here now or when it last was, and Remove in its menu after a question, as Secrets' rows, unless it is only listed. */
+function DeviceRow({ device, listOnly }: { readonly device: DeviceView; readonly listOnly: boolean }): React.JSX.Element {
   const [asking, setAsking] = useState(false)
   const [more, setMore] = useState<DOMRect>()
   const phone = /phone/i.test(device.name)
@@ -898,7 +898,7 @@ function DeviceRow({ device }: { readonly device: DeviceView }): React.JSX.Eleme
           </div>
           <p className="secret-row-line faint">{[`ID ${deviceCode(device.id)}`, ...(device.address === undefined ? [] : [`IP ${device.address}`]), device.live || device.seen === undefined ? `Added ${dayOf(device.created)}` : `Last connected ${whenOf(device.seen)}`].join(' · ')}</p>
         </div>
-        {asking ? null : <div className="browser-profile-actions">
+        {asking || listOnly ? null : <div className="browser-profile-actions">
           <button type="button" className="icon-button" aria-label={`More for ${device.name}`} aria-haspopup="menu" aria-expanded={more !== undefined} onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setMore((was) => was === undefined ? box : undefined) }}><Icon name="more" size={16} /></button>
         </div>}
       </div>
@@ -963,15 +963,24 @@ export function PhoneAccess(): React.JSX.Element {
   const [copied, setCopied] = useState(false)
 
   useEffect(() => {
-    void window.geckit.phone.state().then(setView)
-    // A device connects without telling this window, so the list is asked for again while it is open.
-    const again = window.setInterval(() => void window.geckit.phone.state().then(setView), 30_000)
-    const off = window.geckit.phone.onState(setView)
+    let known: ReadonlySet<string> | undefined
+    const show = (next: PhoneView): void => {
+      // The device the code was for is in the list now, so the code goes.
+      if (known !== undefined && next.devices?.some((one) => known?.has(one.id) === false) === true) setAdding(false)
+      if (next.devices !== undefined) known = new Set([...(known ?? []), ...next.devices.map((one) => one.id)])
+      // Why there is no code stays said until there is one, though the list is asked for again.
+      setView((was) => adding && next.code === undefined && was.trouble !== undefined ? { trouble: was.trouble, ...next } : next)
+    }
+    const ask = (): void => { void window.geckit.phone.state().then(show) }
+    ask()
+    // A device connects without telling this window, so the list is asked for again while it is open, and often while one is expected.
+    const again = window.setInterval(ask, adding ? 3000 : 30_000)
+    const off = window.geckit.phone.onState(show)
     return () => {
       window.clearInterval(again)
       off()
     }
-  }, [])
+  }, [adding])
 
   useEffect(() => {
     if (!adding) return
@@ -999,7 +1008,7 @@ export function PhoneAccess(): React.JSX.Element {
           <h4 id="devices-title">Devices</h4>
           <p>Phones and computers that open your tasks and conversations from this computer.</p>
         </div>
-        <button type="button" className="quiet browser-profiles-new" disabled={adding} onClick={() => setAdding(true)}><Icon name="plus" size={14} />Connect device</button>
+        {adding ? null : <button type="button" className="quiet browser-profiles-new" onClick={() => setAdding(true)}><Icon name="plus" size={14} />Connect device</button>}
       </header>
       <div className="browser-profiles-group">
         {!adding ? null : (
@@ -1015,12 +1024,12 @@ export function PhoneAccess(): React.JSX.Element {
             <div className="phone-pair-foot">
               <span>Or copy the code and paste it in the app. It works once, for five minutes.</span>
               <button type="button" className="quiet" disabled={view.code === undefined} onClick={() => copy(view.code ?? '')}>{copied ? 'Copied' : 'Copy code'}</button>
-              <button type="button" className="quiet" onClick={() => setAdding(false)}>Cancel</button>
+              <button type="button" className="quiet" autoFocus onClick={() => setAdding(false)}>Cancel</button>
             </div>
           </div>
         )}
         {devices === undefined ? null : devices.length === 0 ? (adding ? null : <p className="secrets-empty">No devices yet. Connect your phone to follow conversations away from this computer.</p>)
-          : <ul className="browser-profiles-list">{devices.map((one) => <DeviceRow key={one.id} device={one} />)}</ul>}
+          : <ul className="browser-profiles-list">{devices.map((one) => <DeviceRow key={one.id} device={one} listOnly={view.listOnly === true} />)}</ul>}
       </div>
       {view.trouble === undefined ? null : <p className="secret-error" role="alert">{view.trouble}</p>}
     </section>

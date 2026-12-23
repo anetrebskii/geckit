@@ -1226,8 +1226,10 @@ export interface PhoneView {
   readonly qr?: string
   readonly code?: string
   readonly count: number
-  /** Absent where this client cannot list them, as in a workspace on a server. */
+  /** Absent where they cannot be listed, as in a workspace on an older server. */
   readonly devices?: readonly { readonly id: string; readonly name: string; readonly created: number; readonly seen?: number; readonly live: boolean; readonly person?: Person; readonly address?: string }[]
+  /** Set in a workspace on another computer, which lists that computer's devices and may not remove them. */
+  readonly listOnly?: true
   /** Why phones cannot find this Mac, when they cannot. */
   readonly trouble?: string
 }

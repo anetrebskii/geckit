@@ -354,6 +354,26 @@ it('lets a device with full control make a code that pairs another device', asyn
   await vi.waitFor(() => expect(second.responses.some((one) => one.type === 'trusted')).toBe(true))
 })
 
+it('lists the devices to a paired one without their addresses, keys or push tokens', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'geckit-devices-from-device-'))
+  folders.push(directory)
+  const security = serviceSecurity(directory, { key: Buffer.alloc(32, 99).toString('base64') })
+  const result = await remoteAccess(runtime, directory, security, {})
+  opened.push(result)
+  const gone = await enroll((await result.pair()).code)
+  await vi.waitFor(() => expect(gone.responses.some((one) => one.type === 'trusted')).toBe(true))
+  result.revoke(result.devices()[0]?.id ?? '')
+  const first = await enroll((await result.pair()).code)
+  await vi.waitFor(() => expect(first.responses.some((one) => one.type === 'trusted')).toBe(true))
+  first.send({ type: 'core-call', id: 55, call: { method: 'push:token', args: ['a'.repeat(64)] } as never })
+  first.send({ type: 'core-call', id: 56, call: { method: 'remote:devices', args: [] } as never })
+  await vi.waitFor(() => expect(first.responses.some((one) => one.type === 'core-result' && one.id === 56)).toBe(true))
+  const said = first.responses.find((one) => one.type === 'core-result' && one.id === 56)
+  const listed = said?.type === 'core-result' ? said.value as object[] : []
+  expect(listed).toEqual([expect.objectContaining({ id: result.devices().find((one) => one.revoked === undefined)?.id, live: true })])
+  expect(Object.keys(listed[0] ?? {}).filter((key) => !['id', 'name', 'created', 'seen', 'live', 'person'].includes(key))).toEqual([])
+})
+
 it('shows when a device was last here, and lets it take itself off the list', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'geckit-device-leave-'))
   folders.push(directory)

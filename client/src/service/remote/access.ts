@@ -275,6 +275,12 @@ export async function remoteAccess(runtime: ObservationRuntime & Partial<Pick<Co
                 if (!ended) send(channel, { type: 'core-result', id: request.id, value })
                 return
               }
+              // Which devices are connected, as Settings lists them; where each connects from is told to none of the others.
+              if ((method as string) === 'remote:devices') {
+                const value = active().devices.filter((one) => one.revoked === undefined).map(({ id, name, created, seen, person }) => ({ id, name, created, live: (channels.get(id)?.size ?? 0) > 0, ...(seen === undefined ? {} : { seen }), ...(person === undefined ? {} : { person }) })) as RemoteResult
+                if (!ended) send(channel, { type: 'core-result', id: request.id, value })
+                return
+              }
               if ((method as string) === 'link:can') {
                 const platform: unknown = (args as readonly unknown[])[1]
                 phone = platform === 'iphone' || platform === 'android' ? platform : undefined

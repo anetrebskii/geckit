@@ -85,19 +85,20 @@ export async function workspaceApi(connection: WorkspaceConnection, server: Remo
     })
   }
   // A code the server makes for another device, shown a minute as on the computer itself.
-  let pairing: { view: PhoneView; made: number } | undefined
+  let pairing: { view: Pick<PhoneView, 'qr' | 'code'>; made: number } | undefined
   const phoneView = async (fresh: boolean): Promise<PhoneView> => {
-    if (!fresh) return pairing !== undefined && Date.now() - pairing.made < CODE_SHOWN ? pairing.view : { count: 0 }
-    try {
+    let trouble: string | undefined
+    if (fresh) try {
       const { code } = await call<{ code: string }>('remote:pair')
       const { default: QRCode } = await import('qrcode')
       const qr = await QRCode.toDataURL(code.startsWith('geckit://') ? code : invitationLink(code, SIGNAL), { margin: 1, width: 400 })
-      pairing = { view: { qr, code, count: 0 }, made: Date.now() }
-      return pairing.view
+      pairing = { view: { qr, code }, made: Date.now() }
     } catch (error) {
       const said = error instanceof Error ? error.message : String((error as { message?: unknown } | null)?.message ?? error)
-      return { count: 0, trouble: said === 'Unknown GeckIt method.' ? 'GeckIt on the server cannot make a code from here yet. Update it there, or run geckit pair on the server.' : said }
+      trouble = said === 'Unknown GeckIt method.' ? 'GeckIt on the server cannot make a code from here yet. Update it there, or run geckit pair on the server.' : said
     }
+    const devices = await call<NonNullable<PhoneView['devices']>>('remote:devices').catch(() => undefined)
+    return { count: 0, listOnly: true, ...(devices === undefined ? {} : { devices }), ...(pairing !== undefined && Date.now() - pairing.made < CODE_SHOWN ? pairing.view : {}), ...(trouble === undefined ? {} : { trouble }) }
   }
   const localInvoke = async (channel: string, fresh = false): Promise<RendererArgument> => {
     switch (channel) {
@@ -168,13 +169,9 @@ export async function workspaceApi(connection: WorkspaceConnection, server: Remo
         if (typeof root === 'string' && typeof path === 'string') void showFile(root, path).catch(report)
         return
       }
-      if (channel === 'phone:newCode') {
-        void localInvoke('phone:state', true).then((view) => { window.dispatchEvent(new CustomEvent('remote:phone:state', { detail: view })) })
-        return
-      }
-      if (channel === 'phone:hideCode') {
-        pairing = undefined
-        window.dispatchEvent(new CustomEvent('remote:phone:state', { detail: { count: 0 } }))
+      if (channel === 'phone:newCode' || channel === 'phone:hideCode') {
+        if (channel === 'phone:hideCode') pairing = undefined
+        void localInvoke('phone:state', channel === 'phone:newCode').then((view) => { window.dispatchEvent(new CustomEvent('remote:phone:state', { detail: view })) })
         return
       }
       if (channel === 'errors:hold') { console.error(...args); return }
