@@ -1,6 +1,6 @@
 import { canStartChecklistGoal, shownChecklist, TaskChecklistEditor } from './TaskChecklist'
 import { Servers } from '../remote/Servers'
-import { readPhotos, useMover } from '../own-account'
+import { readPhotos, useMe, useMover } from '../own-account'
 import { hereIs } from '../here'
 import { PersonFace } from '../ui/Account'
 import { HereInTask } from '../ui/Here'
@@ -35,6 +35,8 @@ import { EdgeInfo, PhoneNav } from './PhoneNav'
 import { Screen } from './Screen'
 import { FileView } from './FileView'
 import { Composer } from './Composer'
+import { ChatComments } from './ChatComments'
+import type { ChatComment } from './comments'
 import { SelectionBar } from './SelectionBar'
 import { NameField } from './NameField'
 import { projectColor } from '../../../shared/project-color'
@@ -221,6 +223,13 @@ export function Chat(): React.JSX.Element {
   // The chat a New task form follows up, and the queued message it was opened from.
   // Text selected in the chat, quoted under the cursor in New task.
   const [quote, setQuote] = useState<string>()
+  // The comment being written, in the conversation it belongs to.
+  const [commenting, setCommenting] = useState<{ readonly session: ChatSession['id']; readonly comment: ChatComment }>()
+  const commentOn = chat.session?.id
+  const me = useMe()
+  const editComment = useCallback((comment: ChatComment | undefined) => {
+    setCommenting(comment === undefined || commentOn === undefined ? undefined : { session: commentOn, comment })
+  }, [commentOn])
   const [follow, setFollow] = useState<{ readonly session: ChatSession; readonly queued?: QueuedMessage; readonly quoted?: true }>()
   // The conversation whose terminal command was just copied, for the check that says so.
   const [copied, setCopied] = useState<string | undefined>()
@@ -1018,19 +1027,22 @@ export function Chat(): React.JSX.Element {
             <SelectionBar
               name={chat.session.title}
               onTask={(quote) => followUp(undefined, quote)}
-              onQuote={(quote) => {
-                chat.setDraft([chat.draft.trimEnd(), `${quote}\n\n`].filter((part) => part !== '').join('\n\n'))
-                // After the draft is drawn, so the cursor lands under the quote.
-                requestAnimationFrame(() => {
-                  const field = document.querySelector<HTMLTextAreaElement>('.composer textarea')
-                  field?.focus()
-                  field?.setSelectionRange(field.value.length, field.value.length)
-                })
-              }}
+              onComment={(quote, place) => editComment({ id: crypto.randomUUID(), quote, text: '', ...(me === undefined ? {} : { by: me }), ...(place === undefined ? {} : { place }) })}
+            />
+          )}
+          {ON_PHONE || commentOn === undefined || making ? null : (
+            <ChatComments
+              key={commentOn}
+              comments={chat.comments}
+              editing={commenting?.session === commentOn ? commenting.comment : undefined}
+              loaded={chat.itemsFor}
+              onEdit={editComment}
+              onKeep={(comment) => chat.keepComment(commentOn, comment)}
+              onDrop={(id) => chat.dropComment(commentOn, id)}
             />
           )}
           {chat.session === undefined || making ? null : <GoalSafeguard key={`${chat.session.id}:${String(chat.session.goalSignInUntil ?? '')}`} task={chat.session} />}
-          <Composer chat={chat} onContinue={followUp} onChecklist={ON_PHONE ? undefined : () => showChecklist(!checklistShown)} checklistShown={checklistShown} />
+          <Composer chat={chat} onContinue={followUp} onComment={ON_PHONE ? undefined : editComment} onChecklist={ON_PHONE ? undefined : () => showChecklist(!checklistShown)} checklistShown={checklistShown} />
           {ON_PHONE ? null : <TalkStatus chat={chat} {...(SOLO === undefined ? { onClear: () => setClearing(true) } : {})} />}
           </div>
           {checklistShown && !ON_PHONE && chat.session !== undefined && chat.root !== undefined ? (

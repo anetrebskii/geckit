@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 
 import { Icon } from '../ui/Icon'
 import { MOD } from '../ui/Shortcuts'
+import { placeOf } from './comment-place'
+import type { CommentPlace } from './comments'
 import { quoteOf } from './quote'
 import { type Rich, richSelection } from './rich'
 
@@ -23,15 +25,15 @@ function transcriptOf(range: Range): HTMLElement | null {
 
 /**
  * A bar over text selected in the conversation: New task follows this chat up
- * with the words quoted, Quote puts them in the reply, Export saves them as
- * a Markdown file. Desktop only; the
- * design is docs/ux/selection-task.md.
+ * with the words quoted, Comment keeps a note on them for the next message,
+ * Export saves them as a Markdown file. Desktop only; the design is
+ * docs/ux/selection-task.md, and docs/ux/chat-comments.md for comments.
  */
-export function SelectionBar({ name, onTask, onQuote }: {
+export function SelectionBar({ name, onTask, onComment }: {
   /** What an exported file is called: the conversation's title. */
   readonly name: string
   readonly onTask: (quote: string) => void
-  readonly onQuote: (quote: string) => void
+  readonly onComment: (quote: string, place: CommentPlace | undefined) => void
 }): React.JSX.Element | null {
   const [shown, setShown] = useState<Shown>()
   // The check on Copy, for a moment after it copied.
@@ -141,6 +143,14 @@ export function SelectionBar({ name, onTask, onQuote }: {
     act(shown.quote)
   }
 
+  const comment = (): void => {
+    const selection = document.getSelection()
+    if (selection === null || selection.rangeCount === 0) return
+    // Read before the selection is cleared.
+    const place = placeOf(selection.getRangeAt(0))
+    take((quote) => onComment(quote, place))
+  }
+
   useEffect(() => {
     if (shown?.on !== true) return
     const key = (event: KeyboardEvent): void => {
@@ -176,8 +186,8 @@ export function SelectionBar({ name, onTask, onQuote }: {
       <button type="button" className="selection-bar-icon" tabIndex={shown?.on === true ? 0 : -1} title={copied ? 'Copied' : `Copy with formatting (${MOD}+C)`} aria-label={copied ? 'Copied' : 'Copy with formatting'} onClick={copy}>
         <Icon name={copied ? 'check' : 'copy'} size={14} />
       </button>
-      <button type="button" className="selection-bar-icon" tabIndex={shown?.on === true ? 0 : -1} title="Quote in your reply" aria-label="Quote in your reply" onClick={() => take(onQuote)}>
-        <Icon name="quote" size={14} />
+      <button type="button" className="selection-bar-icon" tabIndex={shown?.on === true ? 0 : -1} title="Comment" aria-label="Comment" onClick={comment}>
+        <Icon name="comment" size={14} />
       </button>
       <button type="button" className="selection-bar-icon" tabIndex={shown?.on === true ? 0 : -1} title="Export as Markdown" aria-label="Export as Markdown" onClick={exportMarkdown}>
         <Icon name="download" size={14} />

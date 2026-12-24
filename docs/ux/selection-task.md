@@ -25,9 +25,8 @@ Reading a long answer, Alex spots one line that is its own piece of work: "Jay i
 
 | Surface | What appears | When seen |
 |---|---|---|
-| Transcript, new: selection bar | A pill over the end of the selection with four icon buttons: New task (branch icon, accent), Copy, Quote (quotation mark) and Export (download arrow) | A selection of at least 2 visible characters inside the transcript, mouse or keyboard released |
+| Transcript, new: selection bar | A pill over the end of the selection with four icon buttons: New task (branch icon, accent), Copy, Comment (speech bubble, `chat-comments.md`) and Export (download arrow) | A selection of at least 2 visible characters inside the transcript, mouse or keyboard released |
 | New task form, existing | Sub-line "Follows up <source title>"; prompt = an empty first line with the cursor, a blank line, then the selection as a Markdown quote (`> `); Name placeholder = the first line written, or the quote's first line while nothing is | Opened from the bar |
-| Composer, existing | Quote puts the selection as `> ` lines at the cursor, then a blank line, and focuses it | Quote pressed |
 
 The bar is the only new surface. It shows at half opacity and turns solid while the pointer is over it or a button has keyboard focus, so it does not cover the words being read. Its look matches the existing tooltip and menu tokens: `--menu` background, `--lift` shadow, 8 px radius, 28 px tall, 12 px text.
 
@@ -36,11 +35,11 @@ The bar is the only new surface. It shows at half opacity and turns solid while 
 | State | When it happens | What the person sees | What to do |
 |---|---|---|---|
 | No selection | Default | The transcript | Select text |
-| Bar shown | A selection ≥ 2 visible characters inside the transcript ends (mouseup, or Shift+arrows then 300 ms still) | The bar 8 px above the selection's first line, so no selected word is covered, centred across from where the pointer let go (the selection's end for a keyboard selection); below the last line when the first is scrolled out of view | New task, Quote, or Esc |
+| Bar shown | A selection ≥ 2 visible characters inside the transcript ends (mouseup, or Shift+arrows then 300 ms still) | The bar 8 px above the selection's first line, so no selected word is covered, centred across from where the pointer let go (the selection's end for a keyboard selection); below the last line when the first is scrolled out of view | New task, Comment, or Esc |
 | Bar hidden by Esc | Esc pressed while the bar shows | The selection stays, the bar goes until the selection changes | Cmd+C, or select again |
 | Form open | New task pressed | The follow-up form, the cursor on the first line, the quote below it | Write, Start or Cancel |
 | Copied | Copy pressed | The check on Copy for 1.2 s, the bar and the selection kept; the clipboard holds the selection formatted (bold, lists, headings, links, code, tables) and as plain text, as Cmd+C gives | Paste in Slack, Docs, mail, or go on to New task |
-| Quoted | Quote pressed | The quote in the composer, focused, the selection cleared | Write and send |
+| Commenting | Comment pressed | The comment field at the words, the selection cleared (`chat-comments.md`) | Write, Enter |
 | Exporting | Export pressed | The system Save dialog, offering `<conversation title>.md`; the file holds the selection as Markdown (bold, italics, lists, headings, links, code blocks, quotes, tables); the bar and the selection kept | Save or Cancel |
 
 The rest (Starting, Queued, Start failed) is the follow-up form's own, `follow-up-task.md` section 3.
@@ -54,14 +53,14 @@ stateDiagram-v2
   state "Bar shown" as bar
   state "Hidden by Esc" as esc
   state "Form open" as form
-  state "Quoted" as quoted
+  state "Commenting" as commenting
   none --> bar: select text
   bar --> none: click elsewhere / selection collapses
   bar --> bar: selection changes (bar moves)
   bar --> esc: Esc
   esc --> bar: selection changes
   bar --> form: New task / Cmd+N
-  bar --> quoted: Quote
+  bar --> commenting: Comment
   form --> none: Cancel / Start
 ```
 
@@ -86,7 +85,7 @@ stateDiagram-v2
 |---|---|
 | Primary button | Child-task icon (an arrow going under with a plus), name "Create child task from the selection", tooltip "Create child task from the selection (Cmd+N)"; Cmd+N (Ctrl+N) is New task's own shortcut, and while the bar shows it takes the selection |
 | Copy button | Copy icon, name "Copy with formatting", tooltip "Copy with formatting (Cmd+C)"; a check and "Copied" for 1.2 s after it copied; the bar stays |
-| Quote button | Quotation-mark icon, name and tooltip "Quote in your reply" |
+| Comment button | Speech-bubble icon, name and tooltip "Comment"; it took the place of Quote on 2026-12-24, since one comment sent alone is a quote with words under it |
 | Export button | Download-arrow icon, name and tooltip "Export as Markdown" |
 | Form sub-line | "Follows up <source title>" (unchanged) |
 | Prompt | The cursor on an empty first line, a blank line, then `> <selection, each line prefixed>`; what Alex writes comes first and names the task; then the follow-up link block on Start, as `follow-up-task.md` section 7 |

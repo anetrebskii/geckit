@@ -54,7 +54,8 @@ let guest: Person | undefined
 export const setGuest = (one: Person | undefined): void => { guest = one; for (const listener of said) listener() }
 /** Hears who is signed in on this device each time the computer shown is told, and nobody while no one is. */
 export const onMe = (listener: (email: string | undefined) => void): void => { said.add(() => listener(guest?.email || undefined)) }
-const useMe = (): Person | undefined => {
+/** The person on this device, or the device itself while nobody is signed in on it; nobody at the computer itself without a sign-in. */
+export const useMe = (): Person | undefined => {
   const { person } = useAccount()
   const device = useSyncExternalStore(follow, () => guest, () => undefined)
   return person ?? device
@@ -63,7 +64,7 @@ const useMe = (): Person | undefined => {
 const isOther = (one: Person | undefined, me: Person | undefined): one is Person => one !== undefined && !samePerson(one, me)
 
 /** Someone else, or nothing where it is the person looking: their own name tells them nothing. */
-function useOther(one: Person | undefined): Person | undefined {
+export function useOther(one: Person | undefined): Person | undefined {
   return isOther(one, useMe()) ? one : undefined
 }
 

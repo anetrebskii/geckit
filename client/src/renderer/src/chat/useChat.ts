@@ -36,9 +36,12 @@ import { isCodexProvider, modelPreference, providerModel, providerReasoning, rea
 import { hostOf, isRemote } from '../../../shared/hosts'
 import type { HostPrompt, HostView } from '../../../shared/hosts'
 import { asImage, canShow } from '../pictures'
+import { useMe } from '../own-account'
 import { useSettings } from '../settings'
 import type { Settings, TaskTag } from '../../../shared/api'
 import { matchesTags, tagLookup } from '../../../shared/tags'
+import { type ChatComment, withComments } from './comments'
+import { readKept, useKeep } from './kept'
 import { hostName } from './project'
 import { useHosts } from './useHosts'
 import { updatedItems } from '../../../shared/transcript-items'
@@ -73,16 +76,11 @@ const NOTICE_FOR = 8000
 
 const NONE: readonly SessionImage[] = []
 
-const DRAFTS = 'drafts'
+const NO_COMMENTS: readonly ChatComment[] = []
 
-/** What was typed and not sent, kept across a restart. */
-function keptDrafts(): Record<string, string> {
-  try {
-    return JSON.parse(localStorage.getItem(DRAFTS) ?? '{}') as Record<string, string>
-  } catch {
-    return {}
-  }
-}
+const blank = (text: string): boolean => text.trim() === ''
+const without = (comments: readonly ChatComment[]): boolean => comments.length === 0
+
 const keyOf = (shown: Shown): string => (shown.kind === 'new' ? NEW : shown.id)
 
 /** What New task adds to a task beyond its words: the name it is given, and the chat it follows up. */
@@ -142,6 +140,8 @@ export interface Chat {
   /** Puts the steps of a run the phone was sent as one line where the line is. */
   readonly loadSteps: (run: Extract<SessionItem, { kind: 'steps' }>) => void
   readonly draft: string
+  /** On words in the open conversation, waiting to go with its next message. */
+  readonly comments: readonly ChatComment[]
   /** Pictures pasted or dropped into the field, waiting to go with the message. */
   readonly pictures: readonly SessionImage[]
   readonly checkingIp: boolean
@@ -192,6 +192,9 @@ export interface Chat {
   dismiss: (session: string) => void
   startNew: () => void
   setDraft: (text: string) => void
+  /** Adds a comment to a conversation, or puts the changed one in its place. */
+  keepComment: (session: string, comment: ChatComment) => void
+  dropComment: (session: string, id: ChatComment['id']) => void
   /** Dropped or pasted: pictures are carried, anything else goes into the field as its path. */
   addFiles: (files: readonly File[]) => void
   dropPicture: (at: number) => void
@@ -325,21 +328,11 @@ export function useChat(): Chat {
   const items = showingTranscript ? transcript.items : NO_ITEMS
   const itemsFor = showingTranscript && transcript.status !== 'loading' ? transcript.id : NEW
   const [earlier, setEarlier] = useState({ id: '', left: 0 })
-  const [drafts, setDrafts] = useState<Record<string, string>>(keptDrafts)
-  // Only what this window changed is written, so a conversation's own window and Chat keep each other's drafts.
-  const draftsWritten = useRef(drafts)
-  useEffect(() => {
-    const was = draftsWritten.current
-    draftsWritten.current = drafts
-    const stored = keptDrafts()
-    for (const key of new Set([...Object.keys(was), ...Object.keys(drafts)])) {
-      const text = drafts[key]
-      if (was === drafts || was[key] === text) continue
-      if (text !== undefined && text.trim() !== '') stored[key] = text
-      else Reflect.deleteProperty(stored, key)
-    }
-    localStorage.setItem(DRAFTS, JSON.stringify(Object.fromEntries(Object.entries(stored).filter(([, kept]) => kept.trim() !== ''))))
-  }, [drafts])
+  // What was typed and not sent, and the comments the next message carries.
+  const [drafts, setDrafts] = useState(() => readKept<string>('drafts'))
+  useKeep('drafts', drafts, blank)
+  const [comments, setComments] = useState(() => readKept<readonly ChatComment[]>('comments'))
+  useKeep('comments', comments, without)
   const [pictures, setPictures] = useState<Record<string, readonly SessionImage[]>>({})
   const [trouble, setTrouble] = useState('')
   const [pendingSends, setPendingSends] = useState<ReadonlyMap<string, string>>(new Map())
@@ -721,10 +714,11 @@ export function useChat(): Chat {
   // What Send needs, kept where a callback can read it without being made
   // again: a callback made again on every keystroke draws the whole
   // conversation again with it.
-  const held = useRef({ drafts, pictures, mode, model, provider, reasoning: pickedReasoning, settings, prepared: session?.prepared === true })
+  const me = useMe()
+  const held = useRef({ me, drafts, comments, pictures, mode, model, provider, reasoning: pickedReasoning, settings, prepared: session?.prepared === true })
   useEffect(() => {
-    held.current = { drafts, pictures, mode, model, provider, reasoning: pickedReasoning, settings, prepared: session?.prepared === true }
-  }, [drafts, pictures, mode, model, provider, pickedReasoning, settings, session?.prepared])
+    held.current = { me, drafts, comments, pictures, mode, model, provider, reasoning: pickedReasoning, settings, prepared: session?.prepared === true }
+  }, [me, drafts, comments, pictures, mode, model, provider, pickedReasoning, settings, session?.prepared])
 
   const setDraft = useCallback(
     (text: string) => {
@@ -735,6 +729,16 @@ export function useChat(): Chat {
     },
     [],
   )
+
+  const keepComment = useCallback((id: string, comment: ChatComment): void => {
+    setComments((all) => {
+      const now = all[id] ?? NO_COMMENTS
+      return { ...all, [id]: now.some((one) => one.id === comment.id) ? now.map((one) => (one.id === comment.id ? comment : one)) : [...now, comment] }
+    })
+  }, [])
+  const dropComment = useCallback((id: string, comment: ChatComment['id']): void => {
+    setComments((all) => ({ ...all, [id]: (all[id] ?? NO_COMMENTS).filter((one) => one.id !== comment) }))
+  }, [])
 
   useEffect(() => {
     const id = session?.prepared === true ? session.id : undefined
@@ -867,7 +871,10 @@ export function useChat(): Chat {
       if (again !== undefined && original === undefined) return
       const fromDraft = again === undefined && said === undefined
       // Words given here, as Continue gives them, go without touching what is typed in the field.
-      const text = original?.text ?? said ?? now.drafts[key] ?? ''
+      const draft = now.drafts[key] ?? ''
+      // A command after ! goes to the folder, not the assistant, so the comments wait for the message after it.
+      const noted = fromDraft && !draft.trim().startsWith('!') ? now.comments[key] ?? NO_COMMENTS : NO_COMMENTS
+      const text = original?.text ?? said ?? withComments(draft, noted, now.me)
       const carried = original !== undefined ? original.images ?? [] : fromDraft ? now.pictures[key] ?? [] : []
       // The path of a file still on its way to the host is not in the words yet; it goes once it is.
       if (fromDraft && (uploadsRef.current[key] ?? 0) > 0) return
@@ -893,6 +900,7 @@ export function useChat(): Chat {
       if (fromDraft) {
         setDraft('')
         setPictures((all) => ({ ...all, [key]: [] }))
+        if (noted.length > 0) setComments((all) => ({ ...all, [key]: NO_COMMENTS }))
       }
       setTrouble('')
       const into = shownRef.current
@@ -924,12 +932,14 @@ export function useChat(): Chat {
             }
             setDrafts((all) => ({ ...all, [id]: all[key] ?? '' }))
             setPictures((all) => ({ ...all, [id]: all[key] ?? [] }))
+            setComments((all) => ({ ...all, [id]: all[key] ?? NO_COMMENTS }))
             if (keyOf(shownRef.current) === key) open({ kind: 'session', id })
           },
           (error: Error) => {
             if (fromDraft) {
-              setDrafts((all) => ({ ...all, [key]: all[key] === '' || all[key] === undefined ? text : all[key] }))
+              setDrafts((all) => ({ ...all, [key]: all[key] === '' || all[key] === undefined ? draft : all[key] }))
               setPictures((all) => ({ ...all, [key]: carried }))
+              if (noted.length > 0) setComments((all) => ({ ...all, [key]: [...noted, ...(all[key] ?? NO_COMMENTS)] }))
             }
             setTrouble(error.message)
           },
@@ -961,6 +971,7 @@ export function useChat(): Chat {
       }
       setDrafts((all) => ({ ...all, [id]: all[shown.id] ?? '' }))
       setPictures((all) => ({ ...all, [id]: all[shown.id] ?? [] }))
+      setComments((all) => ({ ...all, [id]: all[shown.id] ?? NO_COMMENTS }))
       if (shownRef.current.kind === 'session' && shownRef.current.id === shown.id) open({ kind: 'session', id })
     }).catch((error: Error) => setTrouble(error.message)).finally(() => { retrying.current.delete(shown.id); setRetryingSessions(new Set(retrying.current)) })
   }, [open])
@@ -1205,6 +1216,7 @@ export function useChat(): Chat {
     itemsFor,
     loadingTranscript: showingTranscript && (transcript.status === 'loading' || transcript.status === 'refreshing'),
     draft,
+    comments: comments[keyOf(shown)] ?? NO_COMMENTS,
     pictures: pictures[keyOf(shown)] ?? NONE,
     trouble,
     checkingIp: session?.checkingIp === true || pendingSends.has(keyOf(shown)),
@@ -1289,6 +1301,8 @@ export function useChat(): Chat {
     ask,
     startTask,
     clearDraft,
+    keepComment,
+    dropComment,
     planTask,
     say: (text: string) => {
       const where = rootRef.current

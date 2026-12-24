@@ -260,6 +260,8 @@ export const ipcRenderer = {
     if (channel === 'settings:accessibility' || channel === 'chat:exists') return true
     if (['chat:plans', 'chat:cutOff', 'chat:links', 'chat:files', 'chat:commands', 'hosts:list', 'hosts:prompts'].includes(channel)) return []
     if (['chat:plan', 'chat:git', 'chat:repo', 'chat:waiting', 'errors:question'].includes(channel)) return undefined
+    // Read as an older service answers, so the client asks for the whole of chat:items instead.
+    if (channel === 'link:can') throw new Error('No such call: link:can')
     fixture.unexpectedCalls.push(channel)
     throw new Error(`Unconfigured fixture IPC: ${channel}`)
   },

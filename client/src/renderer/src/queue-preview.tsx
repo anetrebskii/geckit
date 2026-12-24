@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { DEFAULT_SETTINGS } from '../../shared/api'
 import type { BackgroundTask, ChatSession, QueuedMessage, SessionItem } from '../../shared/api'
+import type { ChatComment } from './chat/comments'
 import type { Chat } from './chat/useChat'
 import { registerProviderInfo } from '../../shared/providers'
 import './styles.css'
@@ -18,6 +19,8 @@ const { cardSays } = await import('./chat/Tasks')
 const { Composer } = await import('./chat/Composer')
 const { Transcript } = await import('./chat/Transcript')
 const { SelectionBar } = await import('./chat/SelectionBar')
+const { ChatComments } = await import('./chat/ChatComments')
+const { withComments } = await import('./chat/comments')
 const scenarios = ['ready', 'unsupported', 'idle', 'approval', 'pending', 'failure', 'many', 'helpers'] as const
 type Scenario = typeof scenarios[number]
 const initial: readonly QueuedMessage[] = [
@@ -44,6 +47,8 @@ function Preview(): React.JSX.Element {
   const [queued, setQueued] = useState(initial)
   const [items, setItems] = useState(transcript)
   const [draft, setDraft] = useState('')
+  const [comments, setComments] = useState<readonly ChatComment[]>([])
+  const [commenting, setCommenting] = useState<ChatComment>()
   const [pending, setPending] = useState<string>()
   const [trouble, setTrouble] = useState('')
   const [mode, setMode] = useState<Chat['mode']>('auto')
@@ -64,8 +69,8 @@ function Preview(): React.JSX.Element {
     mode, transport: 'stream', provider: scenario === 'helpers' ? 'plugin:claude-tmux' : 'codex', showProviders: true, reasoning: '', setReasoning: noop, model, working: session.state !== 'idle', focusSeed: 0, chosen: [session.root],
     setScope: noop, alsoScope: noop, choose: noop, setRoot: noop, addProject: noop, forgetProject: noop, open: noop, show: noop, goTo: noop, dismiss: noop, startNew: noop,
     setDraft, addFiles: noop, dropPicture: noop, setMode, setModel, setProvider: noop, askModels: noop,
-    send: () => { if (draft.trim() === '') return; setQueued((rows) => [...rows, { id: `queued:${String(Date.now())}`, text: draft, images: 0 }]); setDraft('') },
-    ask: async () => undefined, startTask: async () => undefined, planTask: async () => undefined, clearDraft: noop, say: noop, answer: noop, stop: noop,
+    send: () => { const text = withComments(draft, comments); if (text.trim() === '') return; setQueued((rows) => [...rows, { id: `queued:${String(Date.now())}`, text, images: 0 }]); setDraft(''); setComments([]) },
+    ask: async () => undefined, startTask: async () => undefined, planTask: async () => undefined, clearDraft: noop, comments, keepComment: (_session, comment) => setComments((all) => all.some((one) => one.id === comment.id) ? all.map((one) => one.id === comment.id ? comment : one) : [...all, comment]), dropComment: (_session, id) => setComments((all) => all.filter((one) => one.id !== id)), say: noop, answer: noop, stop: noop,
     unqueue: (id) => setQueued((rows) => rows.filter((row) => row.id !== id)),
     injectQueued: async (id) => {
       const selected = shownQueue.find((row) => row.id === id)
@@ -91,8 +96,9 @@ function Preview(): React.JSX.Element {
     <div className="talk talk-column" style={{ flex: 1, minHeight: 0, minWidth: 0, width: '100%' }}>
       <header className="talk-head" style={{ flexWrap: 'wrap', minWidth: 0, height: 'auto', minHeight: 'var(--topbar)', paddingBlock: 8 }}><strong style={{ minWidth: 0, flexShrink: 1, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{session.title}</strong>{scenario === 'helpers' ? <span className={cardSays(session)?.tone} style={{ minWidth: 0, flexShrink: 1, whiteSpace: 'normal' }}>{cardSays(session)?.words}</span> : null}<span className="place">geckit / client</span></header>
       <Transcript at={session.id} items={items} working={chat.working} onAnswer={noop} onAgain={noop} onFile={noop} onStopShell={noop} onTypeShell={noop} onBackground={noop} onContinue={noop} onRetry={noop} tasks={undefined} onTasks={noop} />
-      <SelectionBar name="Preview" onTask={(quote) => { document.body.dataset.took = `task:${quote}` }} onQuote={(quote) => { document.body.dataset.took = `quote:${quote}` }} />
-      <Composer chat={chat} />
+      <SelectionBar name="Preview" onTask={(quote) => { document.body.dataset.took = `task:${quote}` }} onComment={(quote, place) => setCommenting({ id: crypto.randomUUID(), quote, text: '', ...(place === undefined ? {} : { place }) })} />
+      <ChatComments comments={comments} editing={commenting} loaded={session.id} onEdit={setCommenting} onKeep={(comment) => chat.keepComment(session.id, comment)} onDrop={(id) => chat.dropComment(session.id, id)} />
+      <Composer chat={chat} onComment={setCommenting} />
     </div>
   </main>
 }

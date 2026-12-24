@@ -20,6 +20,8 @@ import { awaitingApproval, checklistStopped, currentItem } from '../../../shared
 import { MOD } from '../ui/Shortcuts'
 import { hostOf, isRemote } from '../../../shared/hosts'
 import { HostDot } from './HostParts'
+import { CommentRows } from './ChatComments'
+import type { ChatComment } from './comments'
 import { DictatingStrip, fitField, KeptRecording, PhoneDictationStatus, SendControls, useDictation } from './MessageControls'
 import { computerName, needsComputer } from './PhoneHosts'
 import { Preview } from './Preview'
@@ -119,11 +121,13 @@ function checklistHasFocus(): boolean {
  * Whose plan is about to answer is said here and not in a settings page,
  * because here is where the question is asked.
  */
-export function Composer({ chat, onContinue, onChecklist, checklistShown = false }: {
+export function Composer({ chat, onContinue, onChecklist, onComment, checklistShown = false }: {
   readonly chat: Chat
   readonly onContinue?: (queued?: QueuedMessage) => void
   /** On the desktop the checklist opens in the panel beside the conversation, not a dialog. */
   readonly onChecklist?: (() => void) | undefined
+  /** Opens a comment waiting over the field, at the words it is on. */
+  readonly onComment?: ((comment: ChatComment) => void) | undefined
   readonly checklistShown?: boolean
 }): React.JSX.Element {
   const providerInfo = llmProviderInfo(chat.provider, chat.transport, chat.settings.providerPlugins)
@@ -627,6 +631,7 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
           </div>
         </div>
       )}
+      {session === undefined || onComment === undefined ? null : <CommentRows comments={chat.comments} onEdit={onComment} onDrop={(id) => chat.dropComment(session, id)} />}
       {chat.root === undefined || (phrases.length === 0 && !keepable) ? null : (
         <div className="phrases">
           {phrases.map((phrase, at) => (
@@ -951,7 +956,7 @@ export function Composer({ chat, onContinue, onChecklist, checklistShown = false
           )}
           <SendControls
             dictation={dictation}
-            typed={chat.draft.trim() !== ''}
+            typed={chat.draft.trim() !== '' || chat.comments.length > 0}
             pictures={chat.pictures.length}
             working={chat.working}
             cannot={cannot}
