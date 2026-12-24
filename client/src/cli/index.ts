@@ -1,11 +1,12 @@
 import { proxyServe } from './proxy-serve'
 import { product } from './product'
 import { productCommand, PRODUCT_COMMANDS } from '../shared/product-cli'
-import { formatStatusMove } from '../shared/status-history'
+import { formatStatusMove, namesOnly } from '../shared/status-history'
 import { remoteCli, remoteCommand } from './remote'
 import { defaultDataDirectory } from '../core/platform'
 import { TIME_USAGE, timeCommand } from '../core/time-command'
 import { readPreferences } from '../core/configuration'
+import { identities } from '../core/identities'
 import { service } from './service'
 import { readSettings } from './settings'
 import { readEmployees } from './employees'
@@ -92,6 +93,7 @@ async function rows(): Promise<Row[]> {
   const projects = settings.projects ?? []
   const favorites = new Set(settings.favorites ?? [])
   const notes = kept<Record<string, SessionNote>>('sessions.json', {})
+  const people = identities(data())
   const found: (Found & { root: string; created?: number; below?: string })[] = []
   if (settings.chatProviders === undefined || settings.chatProviders.includes('claude')) for (const root of projects) found.push(...(await projectRows(root)).map((one) => ({ ...one, root })))
   if (settings.chatProviders === undefined || settings.chatProviders.includes('codex')) found.push(...await codexClient().list(projects.filter((root) => !isRemote(root))))
@@ -110,7 +112,7 @@ async function rows(): Promise<Row[]> {
       title: note?.title ?? one.title,
       ...(note?.status === undefined ? {} : { status: note.status }),
       ...(note?.created === undefined ? {} : { created: note.created }),
-      moves: note?.moves ?? [],
+      moves: people.moves(note?.moves ?? []),
       favorite: favorites.has(one.id),
     })
   }
@@ -318,7 +320,7 @@ async function sessions(args: readonly string[]): Promise<string> {
       history: await history(row),
     })),
   )
-  return JSON.stringify(said, undefined, 2)
+  return JSON.stringify(said, namesOnly, 2)
 }
 
 async function show(args: readonly string[]): Promise<string> {
@@ -352,7 +354,7 @@ async function show(args: readonly string[]): Promise<string> {
   const said = args.includes('--last') && Number.isInteger(last) && last > 0 ? every.slice(-last) : every
   const moved = await history(row)
   if (args.includes('--json')) {
-    return JSON.stringify({ id: row.id, provider, project: basename(row.root), status: standing(row), title: row.title, favorite: row.favorite, history: moved, said }, undefined, 2)
+    return JSON.stringify({ id: row.id, provider, project: basename(row.root), status: standing(row), title: row.title, favorite: row.favorite, history: moved, said }, namesOnly, 2)
   }
   return [
     `${row.title}  (${basename(row.root)}, ${standing(row)}, ${row.favorite ? 'favorite, ' : ''}${when(row.at)})`,

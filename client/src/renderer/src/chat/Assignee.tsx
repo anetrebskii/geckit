@@ -1,6 +1,7 @@
 import { useState } from 'react'
 
 import type { ChatSession } from '../../../shared/api'
+import { samePerson } from '../../../shared/account'
 import type { Person } from '../../../shared/account'
 import type { KnownPerson } from '../../../shared/people'
 import { useAccount } from '../own-account'
@@ -10,8 +11,11 @@ import type { Choice } from '../ui/Menu'
 
 export const NO_PEOPLE = 'People appear here once they sign in to GeckIt and connect to this computer.'
 
+/** How the computer is told who: a computer from before IDs gives none. */
+export const personKey = (person: Person | undefined): string => person?.id ?? person?.email ?? ''
+
 export const personChoices = (people: readonly KnownPerson[], me: Person | undefined): readonly Choice[] => [
-  ...people.map((one) => ({ value: one.email, label: <span className="person-choice"><PersonFace person={one} /><span>{one.email === me?.email ? `${one.name} (you)` : one.name}</span></span>, says: one.email })),
+  ...people.map((one) => ({ value: personKey(one), label: <span className="person-choice"><PersonFace person={one} /><span>{samePerson(one, me) ? `${one.name} (you)` : one.name}</span></span>, says: one.email })),
   { value: '', label: 'No one', divided: people.length > 0 },
 ]
 
@@ -32,12 +36,12 @@ export function AssigneePicker({ session, people, className }: { readonly sessio
       label={<>{person === undefined ? <span className="account-face none" /> : <PersonFace person={person} />}<span>{person?.name ?? 'No assignee'}</span></>}
       title="Assignee"
       tip={person === undefined ? 'Choose who this task is for' : `Assigned to ${person.name} (${person.email})`}
-      chosen={person?.email ?? ''}
+      chosen={personKey(person)}
       choices={personChoices(people, me)}
       explained
       {...(people.length === 0 ? { note: NO_PEOPLE } : {})}
       className={`${className} assignee-pick${person === undefined ? ' unset' : ''}`}
-      onPick={(email) => { setError(false); void window.geckit.chat.assignPerson([session.id], email === '' ? null : email).catch(() => setError(true)) }}
+      onPick={(who) => { setError(false); void window.geckit.chat.assignPerson([session.id], who === '' ? null : who).catch(() => setError(true)) }}
     />
     {error ? <span className="employee-alert" role="alert">Could not change assignee. Try again.</span> : null}
   </>

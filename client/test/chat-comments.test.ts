@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { nearest, whereSaid, withComments } from '../src/renderer/src/chat/comments'
+import { authorNamed, authorOf, nearest, whereSaid, withAuthorIds, withComments } from '../src/renderer/src/chat/comments'
 
 const retries = { id: 'a', quote: '> The sync script retries\n> three times', text: 'Make this configurable' }
 const token = { id: 'b', quote: '> We store the token\n>\n> in settings.json', text: 'No.\nUse the vault' }
@@ -77,6 +77,47 @@ describe('where the commented words are', () => {
 
   it('sends a comment kept by an earlier build as it was', () => {
     expect(withComments('', [{ ...retries, place: { item: 'one', words: 'x', from: 0 } }])).toBe(withComments('', [retries]))
+  })
+})
+
+describe('an author kept by ID', () => {
+  const dana = { name: 'Dana Whitfield', email: 'dana@example.com', id: 'danaUid' }
+  const names = { me: { client: 'phone' }, users: { danaUid: dana }, clients: { phone: 'iPhone 3F2A9C' } }
+
+  const own = { me: { client: 'own' }, users: {}, clients: {} }
+
+  it('is this device, with whoever is signed in on it, and named when it is sent', () => {
+    expect(authorOf(dana, names)).toEqual({ client: 'phone', user: 'danaUid' })
+    expect(authorOf(undefined, names)).toEqual({ client: 'phone' })
+    // Before the computer says the names: the device by an ID of its own, and never a name or an email.
+    const sam = { name: 'Sam', email: 'sam@example.com' }
+    expect(authorOf(dana, own)).toEqual({ client: 'own', user: 'danaUid' })
+    expect(authorOf(sam, own)).toEqual({ client: 'own', user: '' })
+    expect(authorOf({ name: 'iPhone 3F2A9C', email: '' }, own)).toEqual({ client: 'own' })
+    const comment = { ...retries, by: { client: 'phone', user: 'danaUid' } }
+    expect(withComments('', [comment], dana, names)).toBe(withComments('', [retries]))
+    expect(withComments('', [comment], undefined, names)).toContain('Dana Whitfield: Make')
+    // The computer itself without a sign-in has no name to give.
+    expect(authorNamed({ client: 'studio' }, names)).toBeUndefined()
+  })
+
+  it('replaces the name on comments from before, where the ID is known', () => {
+    const guest = { name: 'iPhone 3F2A9C', email: '' }
+    const other = { name: 'Kim', email: 'kim@example.com' }
+    const all = { one: [{ ...retries, by: { name: 'Dana', email: dana.email } }, { ...token, by: guest }], two: [{ ...retries, by: other }] }
+    expect(withAuthorIds(all, own)['one']?.[0]?.by).toEqual({ name: 'Dana', email: dana.email })
+    const now = withAuthorIds(all, names)
+    expect(now['one']?.map((one) => one.by)).toEqual([{ client: 'phone', user: 'danaUid' }, { client: 'phone' }])
+    expect(now['two']?.[0]?.by).toEqual(other)
+    expect(withAuthorIds(now, names)).toBe(now)
+    // Written before the names were read: signed in with the ID known and not, and not signed in.
+    const early = withAuthorIds({ one: [{ ...retries, by: { client: 'own', user: 'danaUid' } }, { ...token, by: { client: 'own', user: '' } }, { ...token, by: { client: 'own' } }] }, names, dana)
+    expect(early['one']?.map((one) => one.by)).toEqual([{ client: 'phone', user: 'danaUid' }, { client: 'phone', user: 'danaUid' }, { client: 'phone' }])
+    // Still not known, or signed out since: said again as it was, and not over and over.
+    const waiting = { one: [{ ...token, by: { client: 'own', user: '' } }] }
+    expect(withAuthorIds(waiting, own, { name: 'Sam', email: 'sam@example.com' })).toBe(waiting)
+    expect(withAuthorIds(waiting, names)['one']?.[0]?.by).toEqual({ client: 'phone', user: '' })
+    expect(withAuthorIds({ one: [retries] }, names)['one']?.[0]?.by).toEqual({ client: 'phone' })
   })
 })
 

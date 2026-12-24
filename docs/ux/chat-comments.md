@@ -84,7 +84,7 @@ A message starting with `!` runs in the folder and is not for the assistant, so 
 
 ## 6. Author
 
-Alex, 2026-12-24: "It should keep author of the comment." Each comment keeps who wrote it, name and email, from the account signed in on the device, or the device's own name where nobody is signed in ("iPhone 3F2A9C", `accounts.md`). At the computer itself without a sign-in there is no author to keep.
+Alex, 2026-12-24: "It should keep author of the comment." Each comment keeps who wrote it by ID, as every record does (`accounts.md`): the device always, and the account when someone is signed in on it. The name is looked up when it is shown or sent; a device nobody is signed in on goes by its own name ("iPhone 3F2A9C"). At the computer itself without a sign-in there is an ID and no name. A name or email is never kept. Until the computer says the IDs, which an older GeckIt does not, the device goes by an ID of its own, and the real one takes its place on the comments when it comes.
 
 The picture and name show on the row and in the field only when it is not the person looking, as everywhere in GeckIt. Someone who edits another person's comment does not become its author.
 

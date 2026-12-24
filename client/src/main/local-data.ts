@@ -5,6 +5,7 @@ import { app, shell } from 'electron'
 
 import { configureCorePlatform } from '../core/platform'
 import { copyConfiguration } from '../core/configuration'
+import { copyPeople } from '../core/identities'
 
 /**
  * Run from the source, GeckIt keeps a folder of its own, so it can run beside
@@ -27,6 +28,7 @@ if (process.env['GECKIT_DATA']) {
     if (existsSync(join(installed, 'sessions.json'))) copyFileSync(join(installed, 'sessions.json'), join(local, 'sessions.json'))
     try {
       copyConfiguration(installed, local)
+      copyPeople(installed, local)
     } catch {
       // Nothing installed to copy, so it starts empty.
     }

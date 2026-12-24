@@ -1,11 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
-import type { Person } from '../../../shared/account'
-import { useOther } from '../own-account'
+import { useOther, usePeopleNames } from '../own-account'
 import { PersonFace } from '../ui/Account'
 import { Icon } from '../ui/Icon'
 import { rangeOf } from './comment-place'
-import { whereSaid } from './comments'
+import { authorNamed, whereSaid } from './comments'
 import type { ChatComment } from './comments'
 import { fitField } from './MessageControls'
 
@@ -206,8 +205,8 @@ function CommentField({ ref, comment, kept, onKeep, onDrop, onClose }: {
 }
 
 /** Who wrote a comment, where it is not the person looking. */
-function Author({ by }: { readonly by: Person | undefined }): React.JSX.Element | null {
-  const other = useOther(by)
+function Author({ by }: { readonly by: ChatComment['by'] }): React.JSX.Element | null {
+  const other = useOther(authorNamed(by, usePeopleNames()))
   return other === undefined ? null : <span className="comment-by" title={other.email}><PersonFace person={other} /><span>{other.name}</span></span>
 }
 

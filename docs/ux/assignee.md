@@ -30,7 +30,7 @@ On the phone the employee's row is called Employee, as on the computer. It used 
 | From | Event | To | What is seen |
 |---|---|---|---|
 | Not in the list | Connected while signed in | In the list | First in the list |
-| In the list | Removed in Settings, People | Not in the list | Tasks they already have keep their name |
+| In the list | Removed in Settings, People | Not in the list | Tasks they already have keep their name; their picture is deleted |
 | Not in the list, removed | Connected again while signed in | In the list | First in the list |
 | No assignee | A person chosen | Assigned | Their picture on the card |
 | Assigned | "No one" chosen | No assignee | The picture goes from the card |
@@ -51,7 +51,8 @@ On the phone the employee's row is called Employee, as on the computer. It used 
 
 ## 6. Edge cases
 
-- **The person's email is what their device says.** It names people inside a team and proves nothing, as in `accounts.md`.
+- **A task keeps the person's user ID**, and their name, email and picture are looked up when it is shown (`accounts.md`), so a changed name shows on every task.
+- **Who the person is, is what their device says.** It names people inside a team and proves nothing, as in `accounts.md`.
 - **A planned task sent:** keeps its assignee. `/clear` starts a new conversation without one.
 - **More than 100 people:** the ones who connected longest ago leave the list.
 - **An older GeckIt on the computer:** the list is empty.

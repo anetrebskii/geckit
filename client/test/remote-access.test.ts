@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -7,17 +7,20 @@ import type { ManagerView } from '../src/shared/manager'
 import type { RemoteChannel, RemoteIdentity, RemoteResponse, RemoteSignal } from '../src/shared/remote/protocol'
 import type { RemoteAccess } from '../src/service/remote/access'
 import type { ObservationRuntime } from '../src/service/remote/gateway'
+import type { Identities } from '../src/core/identities'
+import type { Person } from '../src/shared/account'
 
 const transport = vi.hoisted(() => ({ listeners: [] as { pairing: RemoteSignal; joined: (channel: RemoteChannel) => void; stopped: boolean }[] }))
 vi.mock('../src/service/remote/transport', () => ({ disposeTransport: () => undefined, nodeListen: (pairing: RemoteSignal, joined: (channel: RemoteChannel) => void) => { const listener = { pairing, joined, stopped: false }; transport.listeners.push(listener); return () => { listener.stopped = true } } }))
 vi.mock('../src/main/store', () => ({ getSettings: () => ({ projects: ['/srv/allowed', '/srv/private'], profiles: [] }) }))
-vi.mock('../src/core/people', () => ({ metPerson: vi.fn() }))
+vi.mock('../src/core/people', () => ({ metPerson: vi.fn((person: Person | undefined, photo: string | undefined, people: Identities) => (person === undefined ? undefined : people.met(person, photo).user)) }))
 vi.mock('../src/core/application', () => ({ application: () => ({}) }))
 
 import { metPerson } from '../src/core/people'
-import { personNow } from '../src/core/person'
+import { actorNow } from '../src/core/person'
+import { identities } from '../src/core/identities'
 import type { CoreMethods } from '../src/core/application'
-import { forRemote, remoteAccess } from '../src/service/remote/access'
+import { forRemote, readAccess, remoteAccess } from '../src/service/remote/access'
 import * as push from '../src/main/push'
 import { serviceSecurity } from '../src/service/application'
 import { coreEvents } from '../src/core/events'
@@ -257,7 +260,7 @@ it('names what a signed-in device sends, and pushes to it though this computer i
   folders.push(directory)
   const security = serviceSecurity(directory, { key: Buffer.alloc(32, 98).toString('base64') })
   const seen: unknown[] = []
-  const core = { 'chat:rename': (() => { seen.push(personNow()) }) as unknown as CoreMethods['chat:rename'] }
+  const core = { 'chat:rename': (() => { seen.push(actorNow()) }) as unknown as CoreMethods['chat:rename'] }
   const result = await remoteAccess({ ...runtime, subscribe: events.subscribe }, directory, security, core, undefined, async () => false)
   opened.push(result)
   const phone = await enroll((await result.pair()).code)
@@ -268,7 +271,7 @@ it('names what a signed-in device sends, and pushes to it though this computer i
     phone.send({ type: 'core-call', id: mine, call: { method, args } } as never)
     await vi.waitFor(() => expect(phone.responses.some((one) => one.type === 'core-result' && one.id === mine)).toBe(true))
   }
-  const dana = { name: 'Dana Example', email: 'dana@example.com' }
+  const dana = { name: 'Dana Example', email: 'dana@example.com', id: 'danaUid' }
   await call('push:token', 'b'.repeat(64))
   await call('push:here', true)
   const sent = vi.spyOn(push, 'pushWith').mockResolvedValue([])
@@ -279,9 +282,9 @@ it('names what a signed-in device sends, and pushes to it though this computer i
     expect(sent).not.toHaveBeenCalled()
     const photo = 'data:image/jpeg;base64,AAAA'
     await call('account:me', { ...dana, admin: true, photo })
-    expect(metPerson).toHaveBeenLastCalledWith(dana, photo)
+    expect(metPerson).toHaveBeenLastCalledWith(dana, photo, identities(directory))
     await call('account:me', { ...dana, photo: 'https://example.com/me.jpg' })
-    expect(metPerson).toHaveBeenLastCalledWith(dana, undefined)
+    expect(metPerson).toHaveBeenLastCalledWith(dana, undefined, identities(directory))
     expect(result.devices()[0]?.person).toEqual(dana)
     await call('chat:rename', 'task', 'New name')
     events.emit('chat:notice', notice)
@@ -292,7 +295,10 @@ it('names what a signed-in device sends, and pushes to it though this computer i
     // Signed out, the device is named by its own ID, which its record maps to an address, and it is told so.
     const device = result.devices()[0]
     const guest = { name: `Isolated test client ${device?.id.slice(0, 6).toUpperCase() ?? ''}`, email: '' }
-    expect(seen).toEqual([dana, guest])
+    expect(seen).toEqual([{ client: device?.id, user: dana.id }, { client: device?.id }])
+    // What was done under either name keeps it once the device is gone.
+    result.revoke(device?.id ?? '')
+    expect((seen as { client: string }[]).map((one) => identities(directory).named(one))).toEqual([dana, guest])
     expect(phone.responses).toContainEqual({ type: 'core-result', id: 6, value: guest })
     expect(device?.address).toBe('203.0.113.7')
   } finally { sent.mockRestore() }
@@ -394,7 +400,7 @@ it('tells full devices who is here and where, by the name each is signed in with
   first.send({ type: 'core-call', id: 71, call: { method: 'here:say', args: [{ at: { task: 'claude:1' }, away: false }] } as never })
   limited.send({ type: 'core-call', id: 72, call: { method: 'here:say', args: [{ at: { task: 'claude:2' }, away: false }] } as never })
   const told = (link: typeof first) => link.responses.flatMap((one) => (one.type === 'core-event' && one.event.name === 'here:changed' ? [one.event.args[0]] : []))
-  await vi.waitFor(() => expect(told(second).at(-1)).toEqual([expect.objectContaining({ person: dana, at: { task: 'claude:1' }, away: false })]))
+  await vi.waitFor(() => expect(told(second).at(-1)).toEqual([expect.objectContaining({ person: expect.objectContaining(dana) as Person, at: { task: 'claude:1' }, away: false })]))
   await vi.waitFor(() => expect(limited.responses.some((one) => one.type === 'core-failure' && one.id === 72)).toBe(true))
   expect(told(limited)).toEqual([])
   first.send({ type: 'core-call', id: 73, call: { method: 'account:me', args: [null] } as never })
@@ -453,4 +459,23 @@ it('keeps checklist progress in Manager worker updates without sending the check
     { id: 'build', title: 'Build passes', check: 'command', state: 'passed', final: true },
     { id: 'verify', title: 'Verify the result', check: 'none' },
   ] })
+})
+
+it('converts the person on a device of an older build once, and knows its devices before anything connects', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'geckit-device-converted-'))
+  folders.push(directory)
+  const security = serviceSecurity(directory, { key: Buffer.alloc(32, 96).toString('base64') })
+  const result = await remoteAccess(runtime, directory, security, {})
+  opened.push(result)
+  await enroll((await result.pair()).code)
+  await vi.waitFor(() => expect(result.devices()).toHaveLength(1))
+  const path = join(directory, 'remote-access.sealed')
+  const kept = JSON.parse(security.vault.decrypt(readFileSync(path))) as { devices: { id: string }[] }
+  const dana = { name: 'Dana', email: 'dana@example.com' }
+  writeFileSync(path, security.vault.encrypt(JSON.stringify({ ...kept, devices: kept.devices.map((one) => ({ ...one, person: dana })) })))
+  const device = readAccess(directory, security)?.devices[0]
+  expect(device).not.toHaveProperty('person')
+  expect(identities(directory).named({ client: device?.id ?? '', user: device?.user ?? '' })).toMatchObject(dana)
+  expect(security.vault.decrypt(readFileSync(path))).not.toContain(dana.email)
+  expect(readAccess(directory, security)?.devices[0]).toEqual(device)
 })

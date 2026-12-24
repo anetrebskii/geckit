@@ -403,7 +403,7 @@ function People({ people, back, onBack }: Pick<Chat['settings'], 'people'> & { r
         </div>
       )}
       <div className="phone-note">{people.length === 0 ? NO_PEOPLE : `${PEOPLE_SAID} ${PEOPLE_KEPT}`}</div>
-      {removing === undefined ? null : <Menu anchor={new DOMRect()} title={removing.name} choices={[{ value: 'remove', label: 'Remove', says: 'Keeps the tasks they have', danger: true }]} onPick={() => void window.geckit.chat.removePerson(removing.email)} onClose={() => setRemoving(undefined)} />}
+      {removing === undefined ? null : <Menu anchor={new DOMRect()} title={removing.name} choices={[{ value: 'remove', label: 'Remove', says: 'Keeps the tasks they have', danger: true }]} onPick={() => void window.geckit.chat.removePerson(removing.id ?? removing.email)} onClose={() => setRemoving(undefined)} />}
     </Page>
   )
 }

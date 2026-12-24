@@ -42,6 +42,7 @@ import { hostOf, isRemote } from '../shared/hosts'
 import { managerProjects } from '../shared/manager'
 import { keptOrder } from '../shared/order'
 import { createCoreHosts } from './hosts'
+import { identities } from './identities'
 import { dataDirectory } from './platform'
 import { createCoreSessions } from './sessions'
 import { ParentUpdates } from '../main/parent-updates'
@@ -190,6 +191,7 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
     const parentUpdates = new ParentUpdates({ isManager: (id) => sessions?.isManager(id) ?? false, send: (message) => sessions?.send(message) ?? Promise.resolve() })
     sessions = await createCoreSessions(routes, {
       notes,
+      people: identities(directory),
       messageAccepted: (session, message) => time.message({ ...message, session }),
       validateEmployee: (id) => { employees.active(id) },
       lineup: (now) => { lineup = now; events.emit('lineup:changed', now) },
@@ -293,8 +295,11 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
     stopSpeech = onSpeechModel((model) => events.emit('speech:model', model))
     const guideKey = (): string => { const settings = getSettings(); return JSON.stringify([settings.chromeBridge, settings.guideClaude, settings.guideCodex, settings.guidePlugins, settings.browserNames, settings.providerPlugins.map((one) => one.id)]) }
     let guided = guideKey()
+    let people = getSettings().people
     stopSettings = onSettings((settings) => {
       events.emit('settings:changed', settings)
+      // Rows carry names, and whoever connected may have a new one.
+      if (settings.people !== people) { people = settings.people; started.renamed() }
       const guide = guideKey()
       if (guide !== guided) {
         guided = guide

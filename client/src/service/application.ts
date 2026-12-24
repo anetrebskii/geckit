@@ -12,8 +12,9 @@ import { application } from '../core/application'
 import { exportConfiguration, stageConfigurationImport } from '../core/configuration-transfer'
 import type { CoreEvents } from '../core/events'
 import type { CoreRuntime } from '../core/runtime'
-import { asPerson } from '../core/person'
-import type { AccountView } from '../shared/account'
+import { asActor } from '../core/person'
+import { identities } from '../core/identities'
+import type { AccountView, Actor } from '../shared/account'
 import type { ServiceAccount } from './account'
 import { hostname } from 'node:os'
 import { machineName } from '../shared/hosts'
@@ -200,8 +201,14 @@ export function migrateSecrets(directory: string, security: ServiceSecurity, req
 }
 
 export function serviceApplication(runtime: CoreRuntime, directory: string, security: ServiceSecurity, native: ReturnType<typeof nativeRequests>, remote?: RemoteAccess, computers?: RemoteComputers, scaler?: ReturnType<typeof nativeScaler>, idler?: ReturnType<typeof nativeIdle>, account?: ServiceAccount, here?: WhoIsHere) {
-  // What the desktop asks for is asked by the person signed in here.
-  const core = Object.fromEntries(Object.entries(application(runtime)).map(([name, run]) => [name, (...args: never[]) => asPerson(account?.person(), () => (run as (...args: never[]) => unknown)(...args))])) as unknown as ReturnType<typeof application>
+  // What the desktop asks for is asked at this computer, by the person signed in here.
+  const actor = (): Actor | undefined => {
+    if (account === undefined) return undefined
+    const person = account.person()
+    const user = person === undefined ? undefined : identities().find(person)
+    return { client: account.client, ...(user === undefined ? {} : { user }) }
+  }
+  const core = Object.fromEntries(Object.entries(application(runtime)).map(([name, run]) => [name, (...args: never[]) => asActor(actor(), () => (run as (...args: never[]) => unknown)(...args))])) as unknown as ReturnType<typeof application>
   const desktop = {
     'remote:pair': () => { if (remote === undefined) throw new Error('Remote access unavailable.'); return remote.pair() },
     'remote:enable': (signal?: string) => { if (remote === undefined) throw new Error('Remote access unavailable.'); return remote.enable(signal) },

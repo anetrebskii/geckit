@@ -15,13 +15,15 @@ interface Kept { readonly device: string; readonly account?: KeptAccount }
 const KINDS = { darwin: 'mac', win32: 'windows' } as const
 
 /** The account of the person at this computer, kept sealed beside the service's other secrets. */
-export function serviceAccount(directory: string, security: Pick<ServiceSecurity, 'vault'>, version: string, changed: (view: AccountView) => void, places?: AccountPlaces) {
+export function serviceAccount(directory: string, security: Pick<ServiceSecurity, 'vault'>, version: string, changed: (view: AccountView) => void, places?: AccountPlaces, computer: (given?: string) => string = (given) => given ?? randomUUID()) {
   const path = join(directory, 'account.sealed')
-  let kept: Kept = { device: randomUUID() }
+  let opened: Kept | undefined
   if (existsSync(path)) {
-    try { kept = JSON.parse(security.vault.decrypt(readFileSync(path))) as Kept }
+    try { opened = JSON.parse(security.vault.decrypt(readFileSync(path))) as Kept }
     catch { console.warn('The saved account could not be opened; sign in again.') }
   }
+  // The ID this computer is known by, with or without an account; the one the account server knows, where it does.
+  let kept: Kept = { ...opened, device: computer(opened?.device) }
   const keep = (account: KeptAccount | undefined): void => {
     kept = { device: kept.device, ...(account === undefined ? {} : { account }) }
     if (account === undefined) { rmSync(path, { force: true }); return }
@@ -40,6 +42,8 @@ export function serviceAccount(directory: string, security: Pick<ServiceSecurity
   const page = places?.page ?? 'https://geckit-signal.firebaseapp.com/signin'
   return {
     ...account,
+    /** This computer's client ID. */
+    client: kept.device,
     /** The page to open. Its answer comes to an address only this link knows, on this computer alone. */
     signIn: async (): Promise<string> => {
       if (!security.vault.available()) throw new Error('Secure storage is unavailable.')

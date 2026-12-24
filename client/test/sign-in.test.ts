@@ -18,6 +18,7 @@ let directory: string
 let told: { action: string; here: boolean }[]
 let refused: string | undefined
 let down: boolean
+let uid: string | undefined
 const made: ReturnType<typeof serviceAccount>[] = []
 
 beforeEach(() => {
@@ -25,10 +26,11 @@ beforeEach(() => {
   told = []
   refused = undefined
   down = false
+  uid = undefined
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     if (url.startsWith('http://127.0.0.1')) return real(url, init)
     if (down) throw new Error('offline')
-    if (url.startsWith(places.tokens)) return refused === undefined ? Response.json({ id_token: 'id', expires_in: '3600' }) : Response.json({ error: { message: refused } }, { status: 400 })
+    if (url.startsWith(places.tokens)) return refused === undefined ? Response.json({ id_token: 'id', expires_in: '3600', user_id: uid }) : Response.json({ error: { message: refused } }, { status: 400 })
     const { action, here } = JSON.parse(String(init?.body)) as { action: string; here: boolean }
     told.push({ action, here })
     return Response.json({ done: true })
@@ -143,9 +145,25 @@ it('signs out with no network, but deletes only what the server confirmed', asyn
   expect(account.view()).toEqual({ state: 'out' })
 })
 
+it('learns the ID of the account with its first token, also for someone signed in before it was kept', async () => {
+  const { account, views } = fixture()
+  await answer(await account.signIn())
+  uid = 'hasOwnProperty'
+  account.here(true)
+  await vi.waitFor(() => expect(told).toHaveLength(1))
+  expect(account.person()).toEqual(dana)
+  uid = 'tRcfmLH7o2XrNELi'
+  const again = fixture()
+  again.account.here(true)
+  await vi.waitFor(() => expect(again.account.person()).toEqual({ ...dana, id: uid }))
+  expect(again.views.at(-1)?.person?.id).toBe(uid)
+  expect(views.at(-1)?.person).toEqual(dana)
+  expect(fixture().account.person()?.id).toBe(uid)
+})
+
 it('names a message read back under a new id, and not the same words sent by someone else later', () => {
-  const said = withSaid(undefined, ' yes ', dana, 1_000)
-  const [mine, later, other] = namedItems([{ kind: 'mine', id: 'new', text: 'yes', at: 2_000 }, { kind: 'mine', id: 'late', text: 'yes', at: 3_600_000 }, { kind: 'mine', id: 'no', text: 'no', at: 1_000 }], said)
+  const said = withSaid(undefined, ' yes ', { user: 'dana' }, 1_000)
+  const [mine, later, other] = namedItems([{ kind: 'mine', id: 'new', text: 'yes', at: 2_000 }, { kind: 'mine', id: 'late', text: 'yes', at: 3_600_000 }, { kind: 'mine', id: 'no', text: 'no', at: 1_000 }], said, (by) => (by.user === 'dana' ? dana : undefined))
   expect(mine).toMatchObject({ by: dana })
   expect(later).not.toHaveProperty('by')
   expect(other).not.toHaveProperty('by')

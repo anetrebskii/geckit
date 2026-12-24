@@ -3,13 +3,19 @@ import { receiver } from './secret-seal'
 import type { SealedValue } from './secret-seal'
 
 /** Who someone is to the people they work with, as they are signed in on their own device; with no email, the device itself (`guestOf`). */
-export interface Person { readonly name: string; readonly email: string }
+export interface Person { readonly name: string; readonly email: string; /** Their account's ID, where it is known. */ readonly id?: string }
+
+/** Who did something, as a record keeps it: the device it came from, and the account signed in on it. Names are looked up when it is shown (`core/identities.ts`). */
+export interface Actor { readonly client?: string; readonly user?: string }
+
+/** An account's ID said by another device, or undefined for anything else. */
+export const userIdOf = (said: unknown): string | undefined => (typeof said === 'string' && /^[A-Za-z0-9][\w-]{0,127}$/.test(said) && !(said in {}) ? said : undefined)
 
 /** The short ID a paired device goes by. It is the device's and not its address's, since a phone changes networks and an office shares one address. */
 export const deviceCode = (id: string): string => id.slice(0, 6).toUpperCase()
 /** Who acts from a device nobody is signed in on: "iPhone 3F2A9C". */
 export const guestOf = ({ id, name }: { readonly id: string; readonly name: string }): Person => ({ name: `${name} ${deviceCode(id)}`, email: '' })
-export const samePerson = (one: Person, other: Person | undefined): boolean => one.email === other?.email && (one.email !== '' || one.name === other.name)
+export const samePerson = (one: Person, other: Person | undefined): boolean => (one.id !== undefined && one.id === other?.id) || one.email === other?.email && (one.email !== '' || one.name === other.name)
 
 export interface AccountView {
   readonly state: 'out' | 'waiting' | 'signed' | 'late' | 'expired'
@@ -43,10 +49,11 @@ export const PHOTO_MOST = 9_000
 /** A small picture said by a page or another device, or undefined for anything else. */
 export const photoOf = (said: unknown): string | undefined => (typeof said === 'string' && said.length <= PHOTO_MOST && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(said) ? said : undefined)
 
-/** A name and email said by another device, or undefined for anything else. */
+/** A name and email said by another device, with the account's ID where it knows it, or undefined for anything else. */
 export function personOf(said: unknown): Person | undefined {
-  const { name, email } = (said ?? {}) as { name?: unknown; email?: unknown }
-  return typeof name === 'string' && typeof email === 'string' && email !== '' && name.length <= 200 && email.length <= 320 ? { name: name.trim() || email, email } : undefined
+  const { name, email, id: given } = (said ?? {}) as { name?: unknown; email?: unknown; id?: unknown }
+  const id = userIdOf(given)
+  return typeof name === 'string' && typeof email === 'string' && email !== '' && name.length <= 200 && email.length <= 320 ? { name: name.trim() || email, email, ...(id === undefined ? {} : { id }) } : undefined
 }
 
 interface AccountDeps {
@@ -79,10 +86,17 @@ export function deviceAccount(deps: AccountDeps) {
     if (token !== undefined && token.until > Date.now()) return token.id
     const used = kept.refresh
     const answer = await fetch(`${places.tokens}?key=${FIREBASE_KEY}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: used }), signal: AbortSignal.timeout(15_000) })
-    const said = await answer.json().catch(() => ({})) as { id_token?: string; expires_in?: string; error?: { message?: string } }
+    const said = await answer.json().catch(() => ({})) as { id_token?: string; user_id?: string; expires_in?: string; error?: { message?: string } }
     if (kept?.refresh !== used) throw new Error('The account changed.')
     if (answer.ok && said.id_token !== undefined) {
       token = { id: said.id_token, until: Date.now() + (Number(said.expires_in ?? 3600) - 120) * 1000 }
+      // The page does not say the account's ID, so it is learned here, by those who signed in before it was kept too.
+      const id = userIdOf(said.user_id)
+      if (id !== undefined && kept.person.id !== id) {
+        kept = { ...kept, person: { ...kept.person, id } }
+        await deps.keep(kept)
+        deps.changed(view())
+      }
       return said.id_token
     }
     if (/TOKEN_EXPIRED|USER_DISABLED|USER_NOT_FOUND|INVALID_REFRESH_TOKEN/.test(said.error?.message ?? '')) become('expired')

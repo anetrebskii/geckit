@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { CoreMethods } from './application'
 import type { ProductAuthority } from '../shared/product-cli'
 import type { ChatSession, PreparedConversationDraft, SessionMessage, TaskTag } from '../shared/api'
+import { namesOnly } from '../shared/status-history'
 import { findTag, knownTags } from '../shared/tags'
 import { providerOf } from '../shared/api'
 import { getSettings } from '../main/store'
@@ -30,7 +31,7 @@ export async function productSessions(api: CoreMethods, args: readonly string[],
   if (command === undefined || !Object.hasOwn(SESSION_COMMANDS, command)) throw new Error('Unsupported session command. Run capabilities on this target.')
   if (authority === 'manager' && !SESSION_READS.includes(command)) throw new Error('Remote Manager session writes require target Manager ownership and approvals. Use manager send --text; no operator fallback was used.')
   const flags = flagsFrom(rest, SESSION_COMMANDS[command as keyof typeof SESSION_COMMANDS])
-  const json = <T>(value: T): string => JSON.stringify(value ?? null)
+  const json = <T>(value: T): string => JSON.stringify(value ?? null, namesOnly)
   const project = flags.get('--project')
   if (project !== undefined && !getSettings().projects.includes(project)) throw new Error('Choose an exact registered project root from projects list.')
   const catalog = getSettings().taskTags

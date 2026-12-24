@@ -1,6 +1,6 @@
-import { personNow } from './person'
-import { peoplePhotos, removePerson } from './people'
-import type { Person } from '../shared/account'
+import { actorNow } from './person'
+import { knownPerson, removePerson } from './people'
+import { identities } from './identities'
 import { timeDesktop } from '../shared/time'
 import type { TimeDevice } from '../shared/time'
 import { version } from '../shared/version'
@@ -130,8 +130,8 @@ export function application(runtime: CoreRuntime) {
     return [...sessions.queuedHolding(roots, asked).filter((hit) => !found.some((one) => one.id === hit.id)), ...found].filter((one) => assistantsIn(getSettings()).includes(providerOf(one.id)))
   }
   // Said by the computer that takes it: what a client writes there itself is dropped.
-  const signed = ({ by: _said, ...message }: SessionMessage): SessionMessage => ((by) => (by === undefined ? message : { ...message, by }))(personNow())
-  const moved = (origin: 'desktop' | 'phone' | 'geckit') => ((person) => ({ executor: 'user' as const, origin, ...(person === undefined ? {} : { person }) }))(personNow())
+  const signed = ({ by: _said, ...message }: SessionMessage): SessionMessage => ((by) => (by === undefined ? message : { ...message, by }))(actorNow())
+  const moved = (origin: 'desktop' | 'phone' | 'geckit') => ((by) => ({ executor: 'user' as const, origin, ...(by === undefined ? {} : { by }) }))(actorNow())
   const typed = (message: SessionMessage, source: 'desktop' | 'phone', device?: TimeDevice): Promise<SessionMessage> => followUp({
     ...signed(message), timeSource: { source, via: 'geckit', by: 'you', device: source === 'desktop' ? timeDesktop(process.platform) : device, chars: message.text.length },
   }, exportDeps())
@@ -387,8 +387,8 @@ export function application(runtime: CoreRuntime) {
     'chat:markPhone': (id: string, status: Parameters<Sessions['mark']>[1] | null) => sessions.mark(id, status ?? undefined, moved('phone')),
     'chat:keep': (...args: Parameters<Sessions['keep']>) => sessions.keep(...args),
     'chat:followParent': (...args: Parameters<Sessions['followParent']>) => sessions.followParent(...args),
-    'chat:watching': (...args: Parameters<Sessions['watching']>) => sessions.watching(...args),
-    'chat:read': (...args: Parameters<Sessions['read']>) => sessions.read(...args),
+    'chat:watching': (id: ChatSession['id'] | undefined) => sessions.watching(id, actorNow()),
+    'chat:read': (id: ChatSession['id']) => sessions.read(id, actorNow()),
     'chat:remote': (...args: Parameters<Sessions['remote']>) => sessions.remote(...args),
     'chat:handOver': (...args: Parameters<Sessions['handOver']>) => sessions.handOver(...args),
     'chat:shell': (...args: Parameters<Sessions['shell']>) => sessions.shell(...args),
@@ -407,19 +407,22 @@ export function application(runtime: CoreRuntime) {
       setSettings({ taskTags: usedTags(made.catalog, add, Date.now()) })
       return made.tags
     },
-    'chat:assignPerson': (ids: readonly ChatSession['id'][], email: Person['email'] | null) => {
-      const person = getSettings().people.find((one) => one.email === email)
-      if (email !== null && person === undefined) throw new Error('This person has not signed in and connected to this computer.')
-      sessions.assignPerson(ids, person === undefined ? undefined : { name: person.name, email: person.email })
+    // By ID, or by email from a client that knows no ID.
+    'chat:assignPerson': (ids: readonly ChatSession['id'][], who: string | null) => {
+      const person = who === null ? undefined : knownPerson(who)
+      if (who !== null && person === undefined) throw new Error('This person has not signed in and connected to this computer.')
+      sessions.assignPerson(ids, person?.id)
     },
     'chat:readAs': (reads: readonly (readonly [ChatSession['id'], number])[]) => {
-      const email = personNow()?.email
+      const { client, user } = actorNow() ?? {}
       // A device nobody is signed in on has no one to share its reading with.
-      if (email === undefined || email === '' || !Array.isArray(reads)) return
-      sessions.readAs(email, reads.filter((one) => Array.isArray(one) && typeof one[0] === 'string' && Number.isFinite(one[1])))
+      if (user === undefined || !Array.isArray(reads)) return
+      sessions.readAs({ ...(client === undefined ? {} : { client }), user }, reads.filter((one) => Array.isArray(one) && typeof one[0] === 'string' && Number.isFinite(one[1])))
     },
-    'people:remove': (email: Person['email']) => removePerson(email),
-    'people:photos': () => peoplePhotos(),
+    'people:remove': (who: string) => removePerson(who),
+    'people:photos': () => identities().photos(),
+    /** The names behind the IDs a client keeps by itself, as its unsent comments do, and who it is taken for. */
+    'people:names': () => identities().names(actorNow()),
     'tags:edit': (id: TaskTag['id'], change: { readonly name?: string; readonly color?: number }) => {
       const taskTags = editTag(getSettings().taskTags, id, change)
       setSettings({ taskTags })

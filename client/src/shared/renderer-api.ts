@@ -1,3 +1,4 @@
+import type { PeopleNames } from './people'
 import type { AccountView } from './account'
 import type { TimeMarkInput } from './time'
 import type { Here, HereAnswer, HereSaid } from './here'
@@ -366,12 +367,14 @@ return {
     mode: (id: string, mode: SessionMode): void => rendererTransport.send('chat:mode', id, mode),
     transport: (id: string, transport: ClaudeTransport): void => rendererTransport.send('chat:transport', id, transport),
     assignEmployee: (id: string, employeeId: string | null): Promise<void> => rendererTransport.invoke('chat:assignEmployee', id, employeeId),
-    /** Says whom these tasks are for, by the email of one of the settings' people, or nobody. */
-    assignPerson: (ids: readonly string[], email: string | null): Promise<void> => rendererTransport.invoke('chat:assignPerson', ids, email),
+    /** Says whom these tasks are for, by the ID of one of the settings' people, their email where the computer gives no ID, or nobody. */
+    assignPerson: (ids: readonly string[], who: string | null): Promise<void> => rendererTransport.invoke('chat:assignPerson', ids, who),
     /** The pictures of this computer's people, by email. */
     peoplePhotos: (): Promise<Readonly<Record<string, string>>> => rendererTransport.invoke('people:photos'),
-    /** Takes someone out of those tasks can be assigned to. */
-    removePerson: (email: string): Promise<void> => rendererTransport.invoke('people:remove', email),
+    /** The names behind the IDs this device keeps by itself, and who it is taken for. */
+    peopleNames: (): Promise<PeopleNames> => rendererTransport.invoke('people:names'),
+    /** Takes someone out of those tasks can be assigned to, by ID or email as above. */
+    removePerson: (who: string): Promise<void> => rendererTransport.invoke('people:remove', who),
     /** Puts tags on these tasks, takes others off and makes the named ones that do not exist yet, which it answers with. */
     tag: (ids: readonly string[], change: TagChange): Promise<readonly TaskTag[]> => rendererTransport.invoke('chat:tag', ids, change),
     /** Sets the tasks this one starts after; none takes every link off. Answers with the tasks it now waits for. */

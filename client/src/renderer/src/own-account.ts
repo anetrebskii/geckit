@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 
 import { samePerson } from '../../shared/account'
 import type { AccountView, Person } from '../../shared/account'
+import type { PeopleNames } from '../../shared/people'
 import type { ChatSession } from '../../shared/api'
 import type { RendererApi } from '../../shared/renderer-api'
 
@@ -48,6 +49,27 @@ export function usePhoto({ email }: Pick<Person, 'email'>): string | undefined {
   const kept = useSyncExternalStore(follow, () => photos[email], () => undefined)
   return own.person?.email === email ? own.photo ?? kept : kept
 }
+
+// The names behind the IDs kept on this device, read with the pictures. Until the computer says this device's ID, or where
+// it is too old to, the device goes by one of its own, kept for that computer and replaced by the real one (`withAuthorIds`).
+const CLIENT = 'client'
+let names: PeopleNames | undefined
+const namesNow = (): PeopleNames => {
+  if (names !== undefined) return names
+  let client: string | null = null
+  try { client = localStorage.getItem(CLIENT) } catch { /* storage unavailable */ }
+  client ??= crypto.randomUUID()
+  keepClient(client)
+  return names = { me: { client }, users: {}, clients: {} }
+}
+const keepClient = (client: string): void => { try { localStorage.setItem(CLIENT, client) } catch { /* kept for this launch */ } }
+// Called inside then: a dev app started before peopleNames existed has no such method, and that must not blank the window.
+export const readNames = (): void => { void Promise.resolve().then(() => window.geckit.chat.peopleNames()).then((now) => {
+  if (now.me?.client !== undefined) keepClient(now.me.client)
+  names = { ...now, me: now.me?.client === undefined ? namesNow().me ?? {} : now.me }
+  for (const listener of said) listener()
+}).catch(() => undefined) }
+export const usePeopleNames = (): PeopleNames => useSyncExternalStore(follow, namesNow, namesNow)
 
 // What the computer shown calls this device while nobody is signed in on it.
 let guest: Person | undefined

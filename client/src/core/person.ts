@@ -1,9 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 
-import type { Person } from '../shared/account'
+import type { Actor } from '../shared/account'
 
-const acting = new AsyncLocalStorage<Person>()
+const acting = new AsyncLocalStorage<Actor>()
 
-/** Who asked for what runs now, where they are signed in on the device it came from. */
-export const personNow = (): Person | undefined => acting.getStore()
-export const asPerson = <Result>(person: Person | undefined, run: () => Result): Result => (person === undefined ? run() : acting.run(person, run))
+/** Who asked for what runs now: the device it came from, and who is signed in on it. */
+export const actorNow = (): Actor | undefined => acting.getStore()
+export const asActor = <Result>(actor: Actor | undefined, run: () => Result): Result => (actor === undefined ? run() : acting.run(actor, run))

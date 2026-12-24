@@ -1,4 +1,4 @@
-import { forRemote, remoteAccess } from './remote/access'
+import { forRemote, readAccess, remoteAccess } from './remote/access'
 import { remoteComputers } from './remote/computers'
 import type { RemoteComputers } from './remote/computers'
 import { setLiveServer, setTabHandoff } from '../cli/live-view'
@@ -27,6 +27,8 @@ import { serviceAccount } from './account'
 import type { ServiceAccount } from './account'
 import { accountPlaces } from '../shared/account'
 import { metPerson } from '../core/people'
+import { identities } from '../core/identities'
+import { machineName } from '../shared/hosts'
 import { whoIsHere } from '../core/here'
 import { nativeIdle, nativeRequests, nativeScaler, serviceApplication, serviceSecurity } from './application'
 import { serveSecrets } from './secrets'
@@ -128,6 +130,8 @@ async function main(): Promise<void> {
     applyConfigurationImport(directory)
     const security = serviceSecurity(directory)
     delete process.env['GECKIT_VAULT_KEY']
+    // The paired devices are known before the notes are read, since older ones say a device only by its name.
+    readAccess(directory, security)
     runtime = await createRuntime(script, { vault: security.vault, secrets: security.secrets })
     rmSync(tokenPath, { force: true })
     writeFileSync(tokenPath, token, { mode: 0o600, flag: 'wx' })
@@ -135,9 +139,14 @@ async function main(): Promise<void> {
     const here = whoIsHere((all) => emit('here:changed', all))
     remote = await remoteAccess(runtime, directory, security, application(runtime), scaler.scale, idler.idle, here)
     const access = remote
-    account = serviceAccount(directory, security, version, (view) => { rpc?.broadcast('account:changed', view); runtime?.sessions.setOwner(view.state === 'signed' ? view.person?.email : account?.person()?.email); if (view.state === 'signed') metPerson(view.person, view.photo); here.named() }, accountPlaces(process.env['GECKIT_ACCOUNT_EMULATOR']))
-    metPerson(account.person(), account.view().photo)
-    runtime.sessions.setOwner(account.person()?.email)
+    // Who is signed in at this computer, kept among the accounts its client ID has had.
+    const met = (...who: Parameters<typeof metPerson>): string | undefined => {
+      const user = metPerson(...who)
+      if (user !== undefined && account !== undefined) identities().client(account.client, machineName(hostname()), user)
+      return user
+    }
+    account = serviceAccount(directory, security, version, (view) => { rpc?.broadcast('account:changed', view); runtime?.sessions.setOwner(view.state === 'signed' ? met(view.person, view.photo) : undefined); here.named() }, accountPlaces(process.env['GECKIT_ACCOUNT_EMULATOR']), (given) => identities().computer(machineName(hostname()), given))
+    runtime.sessions.setOwner(met(account.person(), account.view().photo))
     const targetRuntime = runtime
     const linkCompleted = (session: string, text: string): void => {
       if (stopping !== undefined) return

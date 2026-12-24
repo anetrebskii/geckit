@@ -11,7 +11,7 @@ export const PREFERENCE_SECTIONS = {
   integrations: ['browserNames', 'guideClaude', 'guideCodex', 'guidePlugins', 'chromeBridge', 'chromeBridgeDefault', 'phone', 'vpnIpCheck', 'vpnAllowedIps', 'channels', 'channelAutoUpdate'],
 } as const satisfies { readonly [section: string]: readonly (keyof Settings)[] }
 
-export const LOCAL_SETTINGS = ['audioDevices', 'client', 'transcriptions', 'favorites', 'phoneKey', 'progressOrder', 'columnOrders', 'providerUpdatesReady', 'providerRemovalPending', 'conversationWindows', 'people', 'taskTags', 'tagFilter'] as const satisfies readonly (keyof Settings)[]
+export const LOCAL_SETTINGS = ['audioDevices', 'client', 'transcriptions', 'favorites', 'phoneKey', 'progressOrder', 'columnOrders', 'providerUpdatesReady', 'providerRemovalPending', 'conversationWindows', 'taskTags', 'tagFilter'] as const satisfies readonly (keyof Settings)[]
 
 type ShortcutHistory = Pick<Shortcut, 'id' | 'since' | 'lastRun' | 'lastSession' | 'runSessions'>
 export type ConfiguredShortcut = Omit<Shortcut, Exclude<keyof ShortcutHistory, 'id'>>
@@ -30,5 +30,6 @@ export type Configuration = PreferenceSections & Partial<Pick<Settings, 'hosts' 
   readonly manager?: Partial<ManagerConfig>
 }
 
-type CoveredSettings = typeof PREFERENCE_SECTIONS[keyof typeof PREFERENCE_SECTIONS][number] | typeof LOCAL_SETTINGS[number] | 'shortcuts' | 'hosts' | 'phrases' | 'checklists' | 'calendarTimeZone' | 'calendarRecurrenceVersion' | 'cronStartWindowVersion' | 'promptKindsVersion' | 'managerShortcutsVersion' | 'shortcutDestinationsVersion' | 'shortcutVersions'
+// The people are kept apart, in `core/identities.ts`.
+type CoveredSettings = 'people' | typeof PREFERENCE_SECTIONS[keyof typeof PREFERENCE_SECTIONS][number] | typeof LOCAL_SETTINGS[number] | 'shortcuts' | 'hosts' | 'phrases' | 'checklists' | 'calendarTimeZone' | 'calendarRecurrenceVersion' | 'cronStartWindowVersion' | 'promptKindsVersion' | 'managerShortcutsVersion' | 'shortcutDestinationsVersion' | 'shortcutVersions'
 export type UnsectionedSettings = Exclude<keyof Settings, CoveredSettings>

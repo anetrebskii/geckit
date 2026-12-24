@@ -1,5 +1,5 @@
 import type { TimeMessageInput } from './time'
-import type { Person } from './account'
+import type { Actor, Person } from './account'
 import type { KnownPerson } from './people'
 import type { ShortcutDestination } from './shortcut-destinations'
 import { isRemote } from './hosts'
@@ -402,7 +402,9 @@ export interface StatusAttribution {
   readonly operation?: string
   readonly message?: string
   readonly channel?: string
-  /** Who did it, where they were signed in. */
+  /** Who did it, as it is kept. */
+  readonly by?: Actor
+  /** Who did it, as it is told: a device nobody is signed in on by its name, and nobody for the computer itself. */
   readonly person?: Person
 }
 
@@ -647,7 +649,7 @@ export interface ChatFound {
 /** What is sent when Send is pressed. */
 export interface SessionMessage {
   /** Who sends it, set by the computer that takes it and never by the sender. */
-  readonly by?: Person
+  readonly by?: Actor
   readonly timeSource?: TimeMessageInput
   readonly employeeId?: Employee['id']
   /** A new task's tags. */

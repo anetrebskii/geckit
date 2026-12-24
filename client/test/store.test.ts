@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -459,4 +459,29 @@ it('keeps the place shown and hidden names across a restart', async () => {
   } finally {
     rmSync(state.folder, { recursive: true, force: true })
   }
+})
+
+it('writes the names before the notes that have only their IDs, also when everyone was known already', async () => {
+  const dana = { name: 'Dana', email: 'dana@example.com' }
+  state.folder = mkdtempSync(join(tmpdir(), 'geckit-people-kept-'))
+  vi.resetModules()
+  const old = JSON.stringify({ a: { title: 'Kept', assignee: dana, by: dana } })
+  writeFileSync(join(state.folder, 'settings.json'), JSON.stringify({ version: 1 }))
+  writeFileSync(join(state.folder, 'local-state.json'), JSON.stringify({ people: [{ ...dana, seen: 5 }] }))
+  writeFileSync(join(state.folder, 'sessions.json'), old)
+  const first = await import('../src/main/store')
+  expect(first.getSettings().people).toMatchObject([dana])
+  first.notesStore()
+  expect(readFileSync(join(state.folder, 'sessions.json'), 'utf8')).not.toContain(dana.email)
+  // A restart, with nothing left in memory.
+  vi.resetModules()
+  const { getSettings, notesStore } = await import('../src/main/store')
+  const { identities } = await import('../src/core/identities')
+  const note = notesStore().all()['a']
+  expect(identities(state.folder).person(note?.assignee)).toMatchObject(dana)
+  expect(identities(state.folder).named(note?.by)).toMatchObject(dana)
+  expect(getSettings().people).toMatchObject([dana])
+  const [backup = ''] = readdirSync(join(state.folder, 'backups')).filter((one) => one.startsWith('people-'))
+  expect(readFileSync(join(state.folder, 'backups', backup, 'sessions.json'), 'utf8')).toBe(old)
+  rmSync(state.folder, { recursive: true, force: true })
 })

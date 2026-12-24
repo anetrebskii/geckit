@@ -1,6 +1,6 @@
 import { canStartChecklistGoal, shownChecklist, TaskChecklistEditor } from './TaskChecklist'
 import { Servers } from '../remote/Servers'
-import { readPhotos, useMe, useMover } from '../own-account'
+import { readNames, readPhotos, useMe, useMover, usePeopleNames } from '../own-account'
 import { hereIs } from '../here'
 import { PersonFace } from '../ui/Account'
 import { HereInTask } from '../ui/Here'
@@ -36,6 +36,7 @@ import { Screen } from './Screen'
 import { FileView } from './FileView'
 import { Composer } from './Composer'
 import { ChatComments } from './ChatComments'
+import { authorOf } from './comments'
 import type { ChatComment } from './comments'
 import { SelectionBar } from './SelectionBar'
 import { NameField } from './NameField'
@@ -103,7 +104,7 @@ export function Chat(): React.JSX.Element {
   useEffect(() => window.geckit.signIn?.onOpen((url) => { const link = readSignIn(url); if (link !== undefined) { setSignIn(link); setServers(link.computer) } }), [])
   const chat = useChat()
   const peopleKey = chat.settings.people.map((one) => `${one.email} ${String(one.seen)}`).join()
-  useEffect(readPhotos, [peopleKey])
+  useEffect(() => { readPhotos(); readNames() }, [peopleKey])
   const mover = useMover(chat.session ?? {})
   // This computer's conversation windows close while Chat shows another computer, and come back with it.
   const away = servers !== undefined && remote
@@ -226,7 +227,7 @@ export function Chat(): React.JSX.Element {
   // The comment being written, in the conversation it belongs to.
   const [commenting, setCommenting] = useState<{ readonly session: ChatSession['id']; readonly comment: ChatComment }>()
   const commentOn = chat.session?.id
-  const me = useMe()
+  const author = authorOf(useMe(), usePeopleNames())
   const editComment = useCallback((comment: ChatComment | undefined) => {
     setCommenting(comment === undefined || commentOn === undefined ? undefined : { session: commentOn, comment })
   }, [commentOn])
@@ -1027,7 +1028,7 @@ export function Chat(): React.JSX.Element {
             <SelectionBar
               name={chat.session.title}
               onTask={(quote) => followUp(undefined, quote)}
-              onComment={(quote, place) => editComment({ id: crypto.randomUUID(), quote, text: '', ...(me === undefined ? {} : { by: me }), ...(place === undefined ? {} : { place }) })}
+              onComment={(quote, place) => editComment({ id: crypto.randomUUID(), quote, text: '', by: author, ...(place === undefined ? {} : { place }) })}
             />
           )}
           {ON_PHONE || commentOn === undefined || making ? null : (

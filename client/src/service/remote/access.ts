@@ -1,9 +1,10 @@
 import type { CoreRuntime } from '../../core/runtime'
 import type { SessionMessage } from '../../shared/api'
-import { asPerson } from '../../core/person'
+import { asActor } from '../../core/person'
 import { metPerson } from '../../core/people'
+import { identities } from '../../core/identities'
 import { guestOf, personOf, photoOf } from '../../shared/account'
-import type { Person } from '../../shared/account'
+import type { Actor, Person } from '../../shared/account'
 import type { ManagerSendRequest } from '../../shared/manager'
 import type { TimeMarkInput } from '../../shared/time'
 import { randomUUID } from 'node:crypto'
@@ -53,19 +54,44 @@ export function forRemote(view: ManagerView): ManagerView {
 }
 import type { ManagerView } from '../../shared/manager'
 import { pushWith, tokenOf } from '../../main/push'
-interface Device { readonly id: string; readonly name: string; readonly publicKey: string; readonly key: string; readonly projects: readonly string[]; readonly manager: boolean; readonly created: number; readonly seen?: number; readonly revoked?: number; readonly full?: true; readonly push?: readonly string[]; /** Who is signed in on it, as it says: a name to show, and no proof of anything. */ readonly person?: Person; /** The IP address it was last connected from, where the link told it. */ readonly address?: string | undefined }
+interface Device { readonly id: string; readonly name: string; readonly publicKey: string; readonly key: string; readonly projects: readonly string[]; readonly manager: boolean; readonly created: number; readonly seen?: number; readonly revoked?: number; readonly full?: true; readonly push?: readonly string[]; /** The ID of who is signed in on it, as it says: someone to name, and no proof of anything. */ readonly user?: string; /** The IP address it was last connected from, where the link told it. */ readonly address?: string | undefined }
 interface AccessRecord { readonly server: RemoteServer; readonly identity: RemoteIdentity; readonly enabled: boolean; readonly signal: string; readonly devices: readonly Device[] }
 interface Invitation { readonly id: string; readonly key: string; readonly expires: number; readonly projects: readonly string[]; readonly manager: boolean; readonly full?: true; consumed: string | undefined; readonly stop: () => void }
 interface Pending { readonly id: string; readonly name: string; readonly publicKey: string; readonly phrase: string; readonly invitation: Invitation; readonly approve: (device: Device) => Promise<void>; readonly close: () => void }
+function writeAccess(directory: string, security: ServiceSecurity, record: AccessRecord): void {
+  const path = join(directory, 'remote-access.sealed')
+  writeFileSync(`${path}.new`, security.vault.encrypt(JSON.stringify(record)), { mode: 0o600 })
+  renameSync(`${path}.new`, path)
+}
+/** The devices and trust as kept, each device known by its ID from here on; nothing where it cannot be opened. */
+export function readAccess(directory: string, security: ServiceSecurity): AccessRecord | undefined {
+  const path = join(directory, 'remote-access.sealed')
+  if (!existsSync(path)) return undefined
+  let record: AccessRecord
+  try { record = JSON.parse(security.vault.decrypt(readFileSync(path))) as AccessRecord }
+  catch { console.warn('Remote access is locked; existing trust was preserved.'); return undefined }
+  const people = identities(directory)
+  // Builds before 2026-12-24 kept a name and an email on the device.
+  const devices = record.devices.map((one: Device & { readonly person?: Person }): Device => {
+    const { person, ...device } = one
+    return person === undefined ? one : { ...device, ...people.converted(person) }
+  })
+  for (const one of devices) people.client(one.id, one.name, one.user)
+  if (devices.every((one, at) => one === record.devices[at])) return record
+  const converted = { ...record, devices }
+  people.save()
+  writeAccess(directory, security, converted)
+  return converted
+}
 /** Scales a picture to the width a client draws it, where something on this computer can. */
 export type PictureScaler = (image: SessionImage, width: number) => Promise<SessionImage>
 export async function remoteAccess(runtime: ObservationRuntime & Partial<Pick<CoreRuntime, 'time'>>, directory: string, security: ServiceSecurity, core?: Partial<CoreMethods>, scale?: PictureScaler, idle?: () => Promise<boolean>, here?: WhoIsHere) {
   const path = join(directory, 'remote-access.sealed')
-  let record: AccessRecord | undefined
-  if (existsSync(path)) {
-    try { record = JSON.parse(security.vault.decrypt(readFileSync(path))) as AccessRecord }
-    catch { console.warn('Remote access is locked; existing trust was preserved.') }
-  }
+  const people = identities(directory)
+  let record = readAccess(directory, security)
+  const actorOf = ({ id, user }: Device): Actor => ({ client: id, ...(user === undefined ? {} : { user }) })
+  const nameOf = (one: Device): Person => people.named(actorOf(one)) ?? guestOf(one)
+  const personIn = (user: string | undefined): { readonly person?: Person } => ((person) => (person === undefined ? {} : { person }))(people.person(user))
   const pending = new Map<string, Pending>()
   const invitations = new Map<string, Invitation>()
   const listeners = new Map<string, () => void>()
@@ -74,8 +100,7 @@ export async function remoteAccess(runtime: ObservationRuntime & Partial<Pick<Co
   let disposed = false
   const save = (): void => {
     if (record === undefined) throw new Error('Remote access is not initialized.')
-    writeFileSync(`${path}.new`, security.vault.encrypt(JSON.stringify(record)), { mode: 0o600 })
-    renameSync(`${path}.new`, path)
+    writeAccess(directory, security, record)
   }
   // A phone open on this server is told what happens there; one that is not, or is in the background, gets a push when nobody is at this computer.
   const away = new Set<RemoteChannel>()
@@ -92,9 +117,9 @@ export async function remoteAccess(runtime: ObservationRuntime & Partial<Pick<Co
     const wanted = record.devices.filter((one) => one.full === true && one.revoked === undefined && (one.push?.length ?? 0) > 0 && !present(one.id))
     if (wanted.length === 0) return
     // A phone someone is signed in on waits only while they are at a computer, which the push service knows; one nobody is waits while this computer is used.
-    const used = idle !== undefined && wanted.some((one) => one.person === undefined) && !(await idle())
+    const used = idle !== undefined && wanted.some((one) => one.user === undefined) && !(await idle())
     for (const one of wanted) {
-      if (used && one.person === undefined) continue
+      if (used && one.user === undefined) continue
       // The phone may have reopened or lost access while the desktop was answering.
       if (disposed || !record.enabled) return
       if (present(one.id) || !record.devices.some((device) => device.id === one.id && device.revoked === undefined)) continue
@@ -217,6 +242,7 @@ export async function remoteAccess(runtime: ObservationRuntime & Partial<Pick<Co
               const current = active()
               const enrolled: Device = { id: randomUUID(), name: request.name, publicKey: request.publicKey, key: newKey(), projects: [], manager: true, full: true, created: Date.now() }
               record = { ...current, devices: [...current.devices, enrolled] }
+              people.client(enrolled.id, enrolled.name)
               try { save() } catch (error) { record = current; throw error }
               invitation.consumed = enrolled.id
               listenDevice(enrolled)
@@ -256,19 +282,20 @@ export async function remoteAccess(runtime: ObservationRuntime & Partial<Pick<Co
               }
               if ((method as string) === 'account:me') {
                 const person = personOf(args[0])
-                metPerson(person, photoOf((args[0] as { photo?: unknown } | null | undefined)?.photo))
+                const user = metPerson(person, photoOf((args[0] as { photo?: unknown } | null | undefined)?.photo), people)
                 const now = record
-                if (now !== undefined && JSON.stringify(current.person) !== JSON.stringify(person)) {
-                  record = { ...now, devices: now.devices.map((one) => { if (one.id !== current.id) return one; const { person: _was, ...rest } = one; return person === undefined ? rest : { ...rest, person } }) }
+                people.client(current.id, current.name, user)
+                if (now !== undefined && current.user !== user) {
+                  record = { ...now, devices: now.devices.map((one) => { if (one.id !== current.id) return one; const { user: _was, ...rest } = one; return user === undefined ? rest : { ...rest, user } }) }
                   save()
-                  here?.named()
                 }
+                here?.named()
                 // Told what it goes by here, so it knows its own tasks and messages.
-                if (!ended) send(channel, { type: 'core-result', id: request.id, value: { ...(person ?? guestOf(current)) } })
+                if (!ended) send(channel, { type: 'core-result', id: request.id, value: { ...nameOf(record?.devices.find((one) => one.id === current.id) ?? current) } })
                 return
               }
               if ((method as string) === 'here:say' && here !== undefined) {
-                const value = here.say(window, { device: current.id, name: current.name, person: () => { const now = record?.devices.find((one) => one.id === current.id) ?? current; return now.person ?? guestOf(now) } }, args[0])
+                const value = here.say(window, { device: current.id, name: current.name, person: () => { const now = record?.devices.find((one) => one.id === current.id) ?? current; return nameOf(now) } }, args[0])
                 if (!ended) send(channel, { type: 'core-result', id: request.id, value: value as unknown as RemoteResult })
                 return
               }
@@ -286,7 +313,7 @@ export async function remoteAccess(runtime: ObservationRuntime & Partial<Pick<Co
               }
               // Which devices are connected, as Settings lists them; where each connects from is told to none of the others.
               if ((method as string) === 'remote:devices') {
-                const value = active().devices.filter((one) => one.revoked === undefined).map(({ id, name, created, seen, person }) => ({ id, name, created, live: (channels.get(id)?.size ?? 0) > 0, ...(seen === undefined ? {} : { seen }), ...(person === undefined ? {} : { person }) })) as RemoteResult
+                const value = active().devices.filter((one) => one.revoked === undefined).map(({ id, name, created, seen, user }) => ({ id, name, created, live: (channels.get(id)?.size ?? 0) > 0, ...(seen === undefined ? {} : { seen }), ...personIn(user) })) as RemoteResult
                 if (!ended) send(channel, { type: 'core-result', id: request.id, value })
                 return
               }
@@ -311,7 +338,7 @@ export async function remoteAccess(runtime: ObservationRuntime & Partial<Pick<Co
               }
               if (!Object.hasOwn(core, method) || Object.hasOwn(Object.prototype, method)) throw new Error('Unknown GeckIt method.')
               const operation = core[method] as (...args: never[]) => RemoteResult | Promise<RemoteResult>
-              const value = await asPerson(current.person ?? guestOf(current), async () => method === 'chat:send' && core['chat:send'] !== undefined ? await core['chat:send'](args[0] as SessionMessage, phone === undefined ? 'desktop' : 'phone', phone)
+              const value = await asActor(actorOf(current), async () => method === 'chat:send' && core['chat:send'] !== undefined ? await core['chat:send'](args[0] as SessionMessage, phone === undefined ? 'desktop' : 'phone', phone)
                 : method === 'chat:resumeGoalSafeguard' && core['chat:resumeGoalSafeguard'] !== undefined ? await core['chat:resumeGoalSafeguard'](args[0] as string, args[1] as SessionMessage | undefined, phone === undefined ? 'desktop' : 'phone', phone)
                 : (method === 'manager:sendAppPhone' || method === 'manager:sendApp' && phone !== undefined) && core['manager:sendAppPhone'] !== undefined ? await core['manager:sendAppPhone'](args[0] as ManagerSendRequest, phone)
                 : method === 'chat:mark' && phone !== undefined && core['chat:markPhone'] !== undefined ? core['chat:markPhone'](args[0] as string, args[1] as Parameters<CoreMethods['chat:markPhone']>[1]) as RemoteResult
@@ -407,6 +434,7 @@ export async function remoteAccess(runtime: ObservationRuntime & Partial<Pick<Co
       const current = active()
       const device: Device = { id: randomUUID(), name: request.name, publicKey: request.publicKey, key: newKey(), projects: request.invitation.projects, manager: request.invitation.manager, created: Date.now() }
       record = { ...current, devices: [...current.devices, device] }
+      people.client(device.id, device.name)
       try { save() } catch (error) { record = current; throw error }
       request.invitation.consumed = device.id
       pending.delete(id)
@@ -415,7 +443,7 @@ export async function remoteAccess(runtime: ObservationRuntime & Partial<Pick<Co
       return { id: device.id, name: device.name }
     },
     cancel: (id: string) => { const invitation = invitations.get(id); invitation?.stop(); invitations.delete(id); for (const request of pending.values()) if (request.invitation.id === id) { request.close(); pending.delete(request.id) }; return { cancelled: invitation !== undefined } },
-    devices: () => (record?.devices ?? []).map(({ key: _key, publicKey: _publicKey, ...device }) => ({ ...device, live: (channels.get(device.id)?.size ?? 0) > 0 })),
+    devices: () => (record?.devices ?? []).map(({ key: _key, publicKey: _publicKey, user, ...device }) => ({ ...device, ...personIn(user), live: (channels.get(device.id)?.size ?? 0) > 0 })),
     revoke,
     dispose: () => { disposed = true; clearInterval(sweep); stopNotices(); stop(); disposeTransport() },
   }

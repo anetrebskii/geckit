@@ -8,7 +8,9 @@ import type { Employee, EmployeeConversation } from '../../shared/employees'
 import { createHash, randomUUID } from 'node:crypto'
 import { managerContext, managerHistoryItem, managerNote, managerVisibleItem } from '../manager-protocol'
 import { MANAGER_CHAT_GUIDANCE } from '../../shared/manager'
-import type { Person } from '../../shared/account'
+import type { Actor } from '../../shared/account'
+import { identityMap } from '../../core/identities'
+import type { Identities } from '../../core/identities'
 import { namedItems, withSaid } from '../../shared/said-by'
 import type { SaidBy } from '../../shared/said-by'
 import { stat } from 'node:fs/promises'
@@ -124,15 +126,18 @@ import {
  * cannot say back: mode, transport, display state, and pending answers.
  */
 
+/** One reader of a conversation, and when the answer they read last was finished. */
+export interface ReadMark { readonly by: Actor; readonly at: number }
+
 export interface SessionNote extends KeptLinks {
-  /** Who started it, and who sent each message, where they were signed in. */
-  readonly by?: Person
+  /** Who started it, and who sent each message. People are kept by ID alone, and named by `core/identities.ts` as rows and messages go out. */
+  readonly by?: Actor
   readonly said?: readonly SaidBy[]
   readonly boardRow?: Pick<Row, 'root' | 'project' | 'title' | 'at' | 'driven'>
   readonly goalSafeguard?: GoalSafeguard | undefined
   readonly employeeId?: Employee['id']
-  /** Whom it is for. */
-  readonly assignee?: Person
+  /** Whom it is for, by their account's ID. */
+  readonly assignee?: string
   /** The person's tags on it, by id, in the order added. */
   readonly tags?: readonly string[]
   /** Its number on the board, given once and never again. */
@@ -178,7 +183,8 @@ readonly vpnGoalPaused?: true | undefined
   readonly here?: boolean
   readonly unread?: boolean
   readonly answeredAt?: number
-  readonly readBy?: ChatSession['readBy']
+  /** Who read its last answer, and which one. */
+  readonly reads?: readonly ReadMark[]
   readonly hidden?: boolean
   /** Brought onto the board by hand, though a program started it. */
   readonly shown?: boolean
@@ -234,9 +240,9 @@ export function withMoves(was: SessionNote | undefined, note: SessionNote, at: n
   }
 }
 
-/** The move a signed-in person makes by what they send; nothing for anyone else, so it stays GeckIt's own. */
+/** The move someone makes by what they send; what an assistant or a timetable sends stays GeckIt's own. */
 const movedBy = ({ by, timeSource }: Pick<SessionMessage, 'by' | 'timeSource'>): StatusAttribution | undefined =>
-  by === undefined ? undefined : { executor: 'user', origin: timeSource?.source === 'desktop' || timeSource?.source === 'phone' ? timeSource.source : 'geckit', person: by }
+  by === undefined ? undefined : { executor: 'user', origin: timeSource?.source === 'desktop' || timeSource?.source === 'phone' ? timeSource.source : 'geckit', by }
 
 interface Queued {
   readonly id: string
@@ -283,6 +289,8 @@ interface Row extends Pick<ChatSession, 'tasks'>, Pick<SessionSpend, 'window' | 
 export type { SessionNotice } from '../../shared/api'
 
 export interface SessionsDeps {
+  /** Who the IDs on the notes are; nobody known when absent. */
+  readonly people?: Identities
   readonly messageAccepted?: (session: string, message: TimeMessageInput) => void
   readonly validateEmployee?: (id: Employee['id']) => void
   readonly beforeSend?: () => Promise<void> | void
@@ -649,7 +657,8 @@ export class Sessions {
   readonly #lists = new Map<string, Promise<ChatSession[]>>()
   /** When each project's conversations were last read from disk. */
   readonly #readAt = new Map<string, number>()
-  #owner: Person['email'] | undefined
+  #owner: string | undefined
+  readonly #people: Identities
   readonly #providerLists = new Map<string, Promise<Awaited<ReturnType<LlmProvider['list']>> | undefined>>()
   readonly #listStatus = new Map<string, SessionListStatus>()
   readonly #listRetries = new Map<string, { timer: ReturnType<typeof setTimeout>; delay: number }>()
@@ -658,6 +667,8 @@ export class Sessions {
   #disposed = false
   readonly #clearedTasks = new Map<string, Map<string, number>>()
   #watching: string | undefined
+  /** Who has it in front. */
+  #watcher: Actor | undefined
   #goalWatch: ReturnType<typeof setInterval> | undefined
   #vpnMonitor: VpnSessionMonitor | undefined
   #plan: PlanUsage | undefined
@@ -677,6 +688,7 @@ export class Sessions {
 
   constructor(deps: SessionsDeps) {
     this.#deps = deps
+    this.#people = deps.people ?? identityMap()
     for (const [id, note] of Object.entries(deps.notes.all())) {
       if (note.delivery?.status === 'pending') deps.notes.set(id, { ...note, delivery: { ...note.delivery, status: 'uncertain', reason: 'GeckIt closed before this attempt had a definitive receipt. Inspect current state; nothing was resent.' } })
     }
@@ -776,7 +788,7 @@ export class Sessions {
     return owner === undefined ? {} : { managerThread: owner }
   }
 
-  #named(id: string, items: readonly SessionItem[]): SessionItem[] { return namedItems(items, this.#deps.notes.all()[id]?.said) }
+  #named(id: string, items: readonly SessionItem[]): SessionItem[] { return namedItems(items, this.#deps.notes.all()[id]?.said, this.#people.named) }
 
   /** Keeps who sent a message, for when it is read back from the assistant's own file. */
   #saidBy(id: string, message: SessionMessage): void {
@@ -1757,9 +1769,9 @@ export class Sessions {
         ...(note?.checklist === undefined ? {} : { checklist: note.checklist }),
         ...(note?.personItem === undefined ? {} : { personItem: note.personItem }),
         ...(moved === undefined ? {} : { since: moved.at }),
-        ...(note?.moves === undefined ? {} : { moves: note.moves }),
-        ...(note?.by === undefined ? {} : { by: note.by }),
-        ...(note?.assignee === undefined ? {} : { assignee: note.assignee }),
+        ...(note?.moves === undefined ? {} : { moves: this.#people.moves(note.moves) }),
+        ...((by) => (by === undefined ? {} : { by }))(this.#people.named(note?.by)),
+        ...((assignee) => (assignee === undefined ? {} : { assignee }))(this.#people.person(note?.assignee)),
         ...(runs === undefined ? {} : { runs: runs.command }),
         ...(runs !== undefined && live?.typing === runs.id ? { typing: true } : {}),
         ...(work === undefined ? {} : { work }),
@@ -2473,15 +2485,15 @@ export class Sessions {
     this.#changed()
   }
 
-  /** Says whom these tasks are for, or nobody. */
-  assignPerson(ids: readonly ChatSession['id'][], person: Person | undefined): void {
+  /** Says whom these tasks are for, by their ID, or nobody. */
+  assignPerson(ids: readonly ChatSession['id'][], assignee: string | undefined): void {
     for (const id of ids) {
       if (this.isManager(id)) throw new Error('This conversation cannot be assigned.')
       if (this.#deps.notes.all()[id] === undefined && !this.#rows.has(id) && !this.#live.has(id)) throw new Error('This conversation is no longer available.')
     }
     for (const id of ids) {
       const { assignee: _assignee, ...kept } = this.#deps.notes.all()[id] ?? {}
-      this.#deps.notes.set(id, person === undefined ? kept : { ...kept, assignee: person })
+      this.#deps.notes.set(id, assignee === undefined ? kept : { ...kept, assignee })
     }
     this.#changed()
   }
@@ -4510,8 +4522,9 @@ export class Sessions {
     return root === undefined ? undefined : { id, root }
   }
 
-  watching(id: string | undefined): void {
+  watching(id: string | undefined, by?: Actor): void {
     if (id !== undefined && this.isManager(id)) return
+    this.#watcher = by
     clearInterval(this.#goalWatch)
     this.#goalWatch = undefined
     this.#watching = id
@@ -4519,7 +4532,7 @@ export class Sessions {
     const family = providerOf(id)
     if (family !== 'claude' && family !== 'codex' && !this.#providers.plugins.has(family)) return
     const unread = this.#deps.notes.all()[id]?.unread === true
-    this.#note(id, { seen: this.#now(), ...(unread ? { unread: false } : {}) })
+    this.#note(id, { seen: this.#now(), ...(unread ? { unread: false, ...this.#readNow(id, by) } : {}) })
     if (unread) this.#changed()
     if (this.#deps.notes.all()[id]?.prepared !== undefined) return
     if (this.#provider(providerOf(id)).nativeGoals) {
@@ -4533,37 +4546,51 @@ export class Sessions {
   }
 
   /** Taken as read without being opened: the mark on the row is pressed. */
-  read(id: string): void {
+  read(id: string, by?: Actor): void {
     if (this.#deps.notes.all()[id]?.unread !== true) return
-    this.#note(id, { unread: false })
+    this.#note(id, { unread: false, ...this.#readNow(id, by) })
     this.#changed()
   }
 
-  /** Who is signed in on this computer, whose reading here and on their other devices is one. */
-  setOwner(email: Person['email'] | undefined): void {
-    if (this.#owner === email) return
-    this.#owner = email
+  /** That someone reads its last answer now; nothing where an assistant asked, who is no one. */
+  #readNow(id: string, by: Actor | undefined, at = this.#deps.notes.all()[id]?.answeredAt): Pick<SessionNote, 'reads'> {
+    return by === undefined || at === undefined ? {} : { reads: this.#people.marked(this.#deps.notes.all()[id]?.reads, { by, at }) }
+  }
+
+  /** Who is signed in on this computer, by their ID, whose reading here and on their other devices is one. */
+  setOwner(user: string | undefined): void {
+    if (this.#owner === user) return
+    this.#owner = user
     this.#changed()
   }
 
-  /** Who read its last answer; what is read here the owner read, also from before they signed in. */
+  /** Who read its last answer, told by email as every client looks for its own; what is read here the owner read, also from before they signed in. */
   #readBy(note: SessionNote | undefined): Pick<ChatSession, 'readBy'> {
-    if (this.#owner !== undefined && note?.answeredAt !== undefined && note.unread !== true) return { readBy: { ...note.readBy, [this.#owner]: note.answeredAt } }
-    return note?.readBy === undefined ? {} : { readBy: note.readBy }
+    if (note?.reads === undefined && this.#owner === undefined) return {}
+    const reads = this.#people.reads(note?.reads)
+    if (this.#owner !== undefined && note?.answeredAt !== undefined && note.unread !== true) reads.set(this.#people.current(this.#owner), note.answeredAt)
+    const told = [...reads].flatMap(([user, at]): [string, number][] => ((one) => (one === undefined ? [] : [[one.email, at]]))(this.#people.person(user)))
+    return told.length === 0 ? {} : { readBy: Object.fromEntries(told) }
   }
 
-  /** What someone read on another device of theirs: each conversation, and the answer they read. */
-  readAs(email: Person['email'], reads: readonly (readonly [string, number])[]): void {
+  /** What someone signed in read on another device of theirs: each conversation, and the answer they read. */
+  readAs(by: Actor & Required<Pick<Actor, 'user'>>, reads: readonly (readonly [string, number])[]): void {
+    const who = this.#people.current(by.user)
+    const owns = this.#owner !== undefined && who === this.#people.current(this.#owner)
     let changed = false
     for (const [id, at] of reads) {
       const note = this.#deps.notes.all()[id]
+      const known = this.#people.reads(note?.reads)
       // An answer finished since is still to be read.
-      if (note?.answeredAt === undefined || at > note.answeredAt || at <= (note.readBy?.[email] ?? -1)) continue
-      this.#note(id, { readBy: { ...note.readBy, [email]: at }, ...(email === this.#owner && at === note.answeredAt ? { unread: false } : {}) })
+      if (note?.answeredAt === undefined || at > note.answeredAt || at <= (known.get(who) ?? -1)) continue
+      this.#note(id, { ...this.#readNow(id, by, at), ...(owns && at === note.answeredAt ? { unread: false } : {}) })
       changed = true
     }
     if (changed) this.#changed()
   }
+
+  /** Someone's name, email or ID changed, which rows carry. */
+  renamed(): void { this.#changed() }
 
   /** The plan's windows as last reported, for a window opened since. */
   plan(): PlanUsage | undefined {
@@ -5092,7 +5119,7 @@ export class Sessions {
       case 'done': {
         live.state = 'idle'
         live.stands = live.said
-        this.#note(live.id, { answeredAt: now, unread: this.#watching !== live.id })
+        this.#note(live.id, { answeredAt: now, unread: this.#watching !== live.id, ...(this.#watching === live.id ? this.#readNow(live.id, this.#watcher, now) : {}) })
         this.#tell(live, 'Finished', live.said === '' ? 'Answered.' : live.said, false)
         break
       }

@@ -162,6 +162,7 @@ const answers: Record<string, (...args: readonly RendererArgument[]) => unknown>
     return made.id
   },
   'people:photos': () => ({ [me.email]: face, [dana.email]: face }),
+  'people:names': () => ({ users: {}, clients: {} }),
   'people:remove': (email) => { settings = { ...settings, people: settings.people.filter((one) => one.email !== email) }; tell('settings:changed', settings) },
   'chat:assignPerson': (ids, email) => {
     const person = settings.people.find((one) => one.email === email)
@@ -228,7 +229,7 @@ const answers: Record<string, (...args: readonly RendererArgument[]) => unknown>
   'shortcuts:destinations': () => [],
 }
 // With `live=<port>`, tags, the task list and settings go to a real service through a local bridge.
-const LIVE = ['chat:list', 'chat:assignPerson', 'people:photos', 'people:remove', 'chat:tag', 'tags:edit', 'tags:delete', 'settings:get', 'settings:set', 'chat:send', 'chat:schedule', 'chat:link', 'chat:mark', 'chat:delete']
+const LIVE = ['chat:list', 'chat:assignPerson', 'people:photos', 'people:names', 'people:remove', 'chat:tag', 'tags:edit', 'tags:delete', 'settings:get', 'settings:set', 'chat:send', 'chat:schedule', 'chat:link', 'chat:mark', 'chat:delete']
 const live = query.get('live')
 const toLive = async (channel: string, args: readonly RendererArgument[]): Promise<unknown> => {
   const answer = (await (await fetch(`http://localhost:${live ?? ''}/call`, { method: 'POST', body: JSON.stringify({ channel, args }) })).json()) as { result?: unknown; error?: string; sessions: ChatSession[]; settings: Settings }

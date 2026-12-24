@@ -947,7 +947,7 @@ function People({ people }: Pick<Settings, 'people'>): React.JSX.Element {
                 <div className="browser-profile-title"><strong>{one.name}</strong></div>
                 <p className="secret-row-line faint">{one.email} · Last connected {whenOf(one.seen)}</p>
               </div>
-              <div className="browser-profile-actions"><button type="button" className="quiet" aria-label={`Remove ${one.name}`} onClick={() => void window.geckit.chat.removePerson(one.email)}>Remove</button></div>
+              <div className="browser-profile-actions"><button type="button" className="quiet" aria-label={`Remove ${one.name}`} onClick={() => void window.geckit.chat.removePerson(one.id ?? one.email)}>Remove</button></div>
             </div>
           </li>
         ))}</ul>}

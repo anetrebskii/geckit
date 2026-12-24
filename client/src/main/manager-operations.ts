@@ -2,7 +2,7 @@ import type { ChannelFileSender } from './channels/channel-files'
 import { productCommand, PRODUCT_COMMANDS } from '../shared/product-cli'
 import { computerArg } from '../cli/computer'
 import { providerCatalog } from './provider-settings'
-import { formatStatusMove } from '../shared/status-history'
+import { formatStatusMove, namesOnly } from '../shared/status-history'
 import { taskTerminal } from '../shared/background-tasks'
 import { settingsCommand } from './agent-settings'
 import { CHECKLIST_COMMANDS, checklistsCommand } from './checklists-cli'
@@ -693,7 +693,7 @@ export class ManagerOperations {
       if (command === 'show') {
         const count = Number(flags.get('--last') ?? 10)
         if (!Number.isInteger(count) || count < 1 || count > 30) throw new Error('--last must be an integer from 1 to 30.')
-        return JSON.stringify({ observedAt: Date.now(), id, employeeId: worker.employeeId, tags: knownTags(worker.tags, settings.taskTags).map((tag) => tag.name), state: worker.state, status: worker.status, number: worker.number, fileDeliveries: this.#files(id), goalPause: worker.goalPause, history: (worker.moves ?? []).map(formatStatusMove), moves: worker.moves ?? [], delivery: worker.delivery, tasks: worker.tasks, canStopTasks: worker.canStopTasks === true, canInject: worker.canInject === true, ...(worker.checklist === undefined ? {} : { checklist: checklistSummary(worker.checklist, true) }), items: (await this.#deps.sessions.items(id)).filter((item) => item.kind === 'mine' || item.kind === 'theirs' || item.kind === 'card' || item.kind === 'note').slice(-count) })
+        return JSON.stringify({ observedAt: Date.now(), id, employeeId: worker.employeeId, tags: knownTags(worker.tags, settings.taskTags).map((tag) => tag.name), state: worker.state, status: worker.status, number: worker.number, fileDeliveries: this.#files(id), goalPause: worker.goalPause, history: (worker.moves ?? []).map(formatStatusMove), moves: worker.moves ?? [], delivery: worker.delivery, tasks: worker.tasks, canStopTasks: worker.canStopTasks === true, canInject: worker.canInject === true, ...(worker.checklist === undefined ? {} : { checklist: checklistSummary(worker.checklist, true) }), items: (await this.#deps.sessions.items(id)).filter((item) => item.kind === 'mine' || item.kind === 'theirs' || item.kind === 'card' || item.kind === 'note').slice(-count) }, namesOnly)
       }
       if (command === 'checklist') {
         const was = worker.checklist?.items ?? []

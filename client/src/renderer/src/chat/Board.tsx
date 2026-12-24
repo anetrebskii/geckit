@@ -1,5 +1,5 @@
 import { useAccount } from '../own-account'
-import { AssigneeTag, personChoices } from './Assignee'
+import { AssigneeTag, personChoices, personKey } from './Assignee'
 import { HereMark, HereNow } from '../ui/Here'
 import type { Place } from './places'
 import { modelLabel, useProviderModels } from '../provider-models'
@@ -503,7 +503,7 @@ const BoardView = memo(function BoardView({
                   value: 'assignee',
                   label: 'Assignee',
                   icon: 'person',
-                  choices: personChoices(chat.settings.people, me).map((one) => ({ ...one, value: `assignee:${one.value}`, on: targets(menu.id).every((id) => (chat.everyone.find((session) => session.id === id)?.assignee?.email ?? '') === one.value) })),
+                  choices: personChoices(chat.settings.people, me).map((one) => ({ ...one, value: `assignee:${one.value}`, on: targets(menu.id).every((id) => personKey(chat.everyone.find((session) => session.id === id)?.assignee) === one.value) })),
                 }]
               : []),
             ...(chat.everyone.some((session) => session.id === menu.id && session.manager !== true && session.question !== true && session.number !== undefined) && !(picked.has(menu.id) && picked.size > 1)

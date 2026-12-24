@@ -145,13 +145,19 @@ When a push goes to a phone:
 - **Pressed twice:** the second press opens the same page again.
 - **A link sent by someone else:** the page hands its answer only to GeckIt on the device where it is opened, so the sender gets nothing.
 - **The picture** (Alex, 2026-12-22: "I want to see avatar"): a 96 px copy made by the sign-in page and kept on that device. Our server never gets it. Since 2026-12-22, when Alex asked for avatars on cards, the computers the device connects to keep a copy and show it to everyone connected to them; the account card says so. Remove in Settings, People deletes that copy. A picture changed at Google shows after the next sign-in.
+- **What a record keeps** (Alex, 2026-12-24: "user id may not be set, but client id yes"): who created a task, sent a message, moved a card, read an answer or wrote a comment is kept as a client ID, always, and a user ID when someone was signed in. A client is a paired device or the computer itself; the user ID is the account's own at Firebase. One client can have had many accounts (Alex, 2026-12-24), and all of them are kept with it; what was done on it while nobody was signed in goes by the device's name, never by one of theirs. Names, emails and pictures are in one place on the computer that has the tasks, `people.json`, and are looked up when shown, so a changed name or email shows on old tasks and messages too. Device keys, push addresses and IP addresses are not in it.
+- **The computer's own ID** lasts without a sign-in and through signing out. It is on what is done at the computer, and no name is shown for it while nobody is signed in there.
+- **Someone known by email first, or whose account was made again:** the same email is the same person, so there is one of them, and what they did before stays theirs.
+- **Removed in Settings, People:** they leave the list and their picture is deleted. Their name stays on what they did. Their email stays beside it, so that they are the same person if they connect again.
+- **A removed device** keeps its name on what was done from it.
+- **Records from before 2026-12-24:** they never said which device a signed-in person used, so they have a user ID and no client ID. At the first start after the update a copy of the old files is put in the data folder, in `backups/people-<time>`, because an older GeckIt cannot read the new ones. To go back: quit GeckIt, copy those files back into the data folder, and start the older version.
 - **A name is not proof:** each device says who is signed in on it, and the computer believes it. A name decides nothing about access.
-- **Assistants:** what an assistant or a schedule does carries no person's name. A task an assistant asked for says its parent task instead, and a scheduled run says nothing; a shortcut run by hand is created by whoever ran it.
+- **Assistants:** what an assistant or a schedule does carries no person's name and no ID. An assistant that reads a task's history gets names, never an ID or email. A task an assistant asked for says its parent task instead, and a scheduled run says nothing; a shortcut run by hand is created by whoever ran it.
 - **A planned task sent by someone else:** it keeps the name of who planned it, and the move to In progress has the name of who sent it.
 - **Not signed in, on a phone or another computer:** the device stands in for the person, by its name and a short ID: "iPhone 3F2A9C", "iPhone 3F2A9C, not signed in" on hover. Tasks, messages and the history carry it. The ID is the pairing's, so it stays the same when the device changes networks, and pairing again gives a new one.
 - **The ID and the IP address:** Settings, Devices and `geckit devices list` show for each device its ID and the IP address of its last connection. Over the relay it is the public address the device itself gave, or none. Only the latest address is kept, and other devices are not shown it.
 - **Tasks from before this:** they have no creator, and none is guessed.
-- **History of a task:** each move between columns keeps who made it: dragging a card, creating it, writing to it, and finishing its checklist by hand. At the computer itself without a sign-in the history still says "User" or "Worker / system".
+- **History of a task:** each move between columns keeps who made it: dragging a card, creating it, writing to it, and finishing its checklist by hand. At the computer itself without a sign-in the history says "User"; "Worker / system" is what nobody did by hand.
 - **Android:** signing in works the same; the note about a quiet phone is left out, since GeckIt sends no pushes there yet.
 - **A phone with several paired computers:** one account for the phone, not one per computer.
 
@@ -257,7 +263,7 @@ Before accounts nothing recorded which person wrote a message or moved a task, a
 
 **What it covers:** only a finished answer that was not read ("Waiting for you"). A question, an error, a plan limit and Blocked were already the same everywhere, since they are the task's own state. An answer finished after the read is unread again. What was read with no connection is sent once there is one.
 
-**Where it is kept:** on the computer that has the task, by email, and never on our server. So it holds between devices connected to that computer, not between two computers' own boards, which have different tasks.
+**Where it is kept:** on the computer that has the task, by user ID, and never on our server. So it holds between devices connected to that computer, not between two computers' own boards, which have different tasks.
 
 ## 11. Against the request
 

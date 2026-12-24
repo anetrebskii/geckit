@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
+import { identityMap } from '../src/core/identities'
 import { memoryNotes, Sessions } from '../src/main/sessions'
 
 const cleanup: (() => void)[] = []
@@ -7,17 +8,25 @@ afterEach(() => {
   for (const one of cleanup.splice(0)) one()
 })
 
+const dana = { name: 'Dana Example', email: 'dana@example.com', id: 'danaUid' }
+const sam = { name: 'Sam Example', email: 'sam@example.com', id: 'samUid' }
+const byDana = { client: 'phone-1', user: dana.id }
+const bySam = { client: 'phone-2', user: sam.id }
+
 function fixture() {
   const notes = memoryNotes()
+  const people = identityMap()
+  people.met(dana)
+  people.met(sam)
   const sessions = new Sessions({
-    notes, changed: () => undefined, items: () => undefined, account: () => undefined, notify: () => undefined,
+    notes, people, changed: () => undefined, items: () => undefined, account: () => undefined, notify: () => undefined,
     disk: { list: async () => [], has: async () => false, read: async () => undefined },
     claudeAccount: async () => ({ here: true, signedIn: true }), claudeProgram: async () => undefined,
     claudeModels: async () => undefined, usage: async () => ({ windows: new Map<string, number | undefined>() }),
     claude: () => ({ send: () => undefined, answer: () => undefined, stop: () => undefined, end: async () => undefined }),
   })
   cleanup.push(() => sessions.dispose())
-  return { sessions, notes }
+  return { sessions, notes, people }
 }
 
 describe('tags on a task note', () => {
@@ -40,28 +49,27 @@ describe('tags on a task note', () => {
 
   it('says whom a task is for, also once it is sent, and nobody again', async () => {
     const { sessions, notes } = fixture()
-    const dana = { name: 'Dana Example', email: 'dana@example.com' }
     const prepared = sessions.prepare({ root: '/project', mode: 'auto', text: 'Plan' })
-    sessions.assignPerson([prepared], dana)
+    sessions.assignPerson([prepared], dana.id)
     const id = await sessions.send({ session: prepared, root: '/project', mode: 'auto', text: 'Plan' })
     expect(id).not.toBe(prepared)
     expect((await sessions.list(['/project'])).find((one) => one.id === id)?.assignee).toEqual(dana)
     sessions.assignPerson([id], undefined)
     expect(notes.all()[id]).not.toHaveProperty('assignee')
-    expect(() => sessions.assignPerson(['missing'], dana)).toThrow('no longer available')
+    expect(() => sessions.assignPerson(['missing'], dana.id)).toThrow('no longer available')
   })
 
   it('takes an answer its owner read on another device as read here, and not one finished since or read by someone else', async () => {
     const { sessions, notes } = fixture()
     const id = await sessions.send({ root: '/project', mode: 'auto', text: 'Work' })
     notes.set(id, { ...notes.all()[id], answeredAt: 5, unread: true })
-    sessions.setOwner('dana@example.com')
-    sessions.readAs('sam@example.com', [[id, 5], ['missing', 5]])
-    sessions.readAs('dana@example.com', [[id, 4]])
-    expect(notes.all()[id]).toMatchObject({ unread: true, readBy: { 'sam@example.com': 5, 'dana@example.com': 4 } })
-    sessions.readAs('dana@example.com', [[id, 9]])
+    sessions.setOwner(dana.id)
+    sessions.readAs(bySam, [[id, 5], ['missing', 5]])
+    sessions.readAs(byDana, [[id, 4]])
+    expect(notes.all()[id]).toMatchObject({ unread: true, reads: [{ by: bySam, at: 5 }, { by: byDana, at: 4 }] })
+    sessions.readAs(byDana, [[id, 9]])
     expect(notes.all()[id]?.unread).toBe(true)
-    sessions.readAs('dana@example.com', [[id, 5]])
+    sessions.readAs(byDana, [[id, 5]])
     expect(notes.all()[id]?.unread).toBe(false)
     notes.set(id, { ...notes.all()[id], answeredAt: 8, unread: true })
     const readBy = async () => (await sessions.list(['/project'])).find((one) => one.id === id)?.readBy
@@ -69,8 +77,25 @@ describe('tags on a task note', () => {
     sessions.read(id)
     expect(await readBy()).toEqual({ 'sam@example.com': 5, 'dana@example.com': 8 })
     // Read here before its owner signed in.
-    notes.set(id, { ...notes.all()[id], readBy: undefined })
+    const { reads: _reads, ...unread } = notes.all()[id] ?? {}
+    notes.set(id, unread)
     expect(await readBy()).toEqual({ 'dana@example.com': 8 })
+  })
+
+  it('keeps the device an answer was read on with nobody signed in, once, and tells it as nobody', async () => {
+    const { sessions, notes } = fixture()
+    const id = await sessions.send({ root: '/project', mode: 'auto', text: 'Work' })
+    const answered = (at: number) => { notes.set(id, { ...notes.all()[id], answeredAt: at, unread: true }) }
+    answered(5)
+    sessions.read(id, { client: 'studio' })
+    answered(8)
+    sessions.watching(id, { client: 'studio' })
+    expect(notes.all()[id]).toMatchObject({ unread: false, reads: [{ by: { client: 'studio' }, at: 8 }] })
+    expect((await sessions.list(['/project'])).find((one) => one.id === id)).not.toHaveProperty('readBy')
+    // An assistant that marks it read is no one.
+    answered(9)
+    sessions.read(id)
+    expect(notes.all()[id]).toMatchObject({ unread: false, reads: [{ at: 8 }] })
   })
 
   it('refuses a task that is gone', () => {
@@ -104,18 +129,39 @@ describe('tags on a task note', () => {
 })
 
 describe('who had a hand in a task', () => {
-  const dana = { name: 'Dana Example', email: 'dana@example.com' }
-  const sam = { name: 'Sam Example', email: 'sam@example.com' }
-
   it('keeps who started it, who wrote each message and who moved it', async () => {
     const { sessions, notes } = fixture()
-    const id = await sessions.send({ root: '/project', mode: 'auto', text: 'Fix the login', by: dana })
+    const id = await sessions.send({ root: '/project', mode: 'auto', text: 'Fix the login', by: byDana })
     expect((await sessions.items(id))[0]).toMatchObject({ kind: 'mine', text: 'Fix the login', by: dana })
-    sessions.mark(id, 'done', { executor: 'user', origin: 'phone', person: dana })
+    sessions.mark(id, 'done', { executor: 'user', origin: 'phone', by: byDana })
     const row = (await sessions.list(['/project'])).find((one) => one.id === id)
     expect(row?.by).toEqual(dana)
     expect(row?.moves?.at(-1)?.attribution?.person).toEqual(dana)
     expect(notes.all()[id]?.said).toHaveLength(1)
+  })
+
+  it('keeps the computer itself on what is done at it, and names nobody', async () => {
+    const { sessions, notes, people } = fixture()
+    const by = { client: people.computer('Studio') }
+    const id = await sessions.send({ root: '/project', mode: 'auto', text: 'Fix the login', by })
+    expect(notes.all()[id]).toMatchObject({ by, said: [{ by }], moves: [{ attribution: { executor: 'user', by } }] })
+    const row = (await sessions.list(['/project'])).find((one) => one.id === id)
+    expect(row).not.toHaveProperty('by')
+    expect(row?.moves?.[0]?.attribution).toEqual({ executor: 'user', origin: 'geckit' })
+    expect((await sessions.items(id))[0]).not.toHaveProperty('by')
+  })
+
+  it('shows a new name, email and ID on everything already kept', async () => {
+    const { sessions, notes, people } = fixture()
+    const id = await sessions.send({ root: '/project', mode: 'auto', text: 'Fix the login', by: byDana })
+    sessions.assignPerson([id], dana.id)
+    notes.set(id, { ...notes.all()[id], answeredAt: 5, reads: [{ by: byDana, at: 5 }] })
+    people.met({ ...dana, name: 'Dana Whitfield' })
+    const now = { name: 'Dana Whitfield', email: 'dana@example.com', id: 'danaAgain' }
+    people.met(now)
+    const row = (await sessions.list(['/project'])).find((one) => one.id === id)
+    expect(row).toMatchObject({ by: now, assignee: now, moves: [{ attribution: { person: now } }], readBy: { [dana.email]: 5 } })
+    expect((await sessions.items(id))[0]).toMatchObject({ by: now })
   })
 
   it('names nobody where nobody is signed in', async () => {
@@ -128,34 +174,34 @@ describe('who had a hand in a task', () => {
 
   it('names who created a card and who moved it by writing to it', async () => {
     const { sessions, notes } = fixture()
-    const id = await sessions.send({ root: '/project', mode: 'auto', text: 'Fix the login', by: dana, employeeId: 'e1', timeSource: { source: 'phone', via: 'geckit' } })
-    expect(notes.all()[id]?.moves).toMatchObject([{ status: 'progress', attribution: { executor: 'user', origin: 'phone', person: dana } }])
+    const id = await sessions.send({ root: '/project', mode: 'auto', text: 'Fix the login', by: byDana, employeeId: 'e1', timeSource: { source: 'phone', via: 'geckit' } })
+    expect(notes.all()[id]?.moves).toMatchObject([{ status: 'progress', attribution: { executor: 'user', origin: 'phone', by: byDana } }])
     sessions.mark(id, 'done')
-    await sessions.send({ session: id, root: '/project', mode: 'auto', text: 'One more thing', by: sam })
-    expect(notes.all()[id]?.moves?.at(-1)).toMatchObject({ before: 'done', status: 'progress', attribution: { executor: 'user', person: sam } })
-    expect(notes.all()[id]?.by).toEqual(dana)
+    await sessions.send({ session: id, root: '/project', mode: 'auto', text: 'One more thing', by: bySam })
+    expect(notes.all()[id]?.moves?.at(-1)).toMatchObject({ before: 'done', status: 'progress', attribution: { executor: 'user', by: bySam } })
+    expect(notes.all()[id]?.by).toEqual(byDana)
   })
 
   it('names who finished a checklist by hand', async () => {
     const { sessions, notes } = fixture()
     const id = await sessions.send({ root: '/project', mode: 'auto', text: 'Fix the login' })
-    sessions.setChecklist(id, { items: [{ id: 'one', title: 'Works', check: 'none', state: 'passed' }] }, false, { executor: 'user', origin: 'geckit', person: sam })
-    expect(notes.all()[id]?.moves?.at(-1)).toMatchObject({ status: 'done', attribution: { person: sam } })
+    sessions.setChecklist(id, { items: [{ id: 'one', title: 'Works', check: 'none', state: 'passed' }] }, false, { executor: 'user', origin: 'geckit', by: bySam })
+    expect(notes.all()[id]?.moves?.at(-1)).toMatchObject({ status: 'done', attribution: { by: bySam } })
   })
 
   it('keeps the creator of a planned task when someone else sends it', async () => {
     const { sessions, notes } = fixture()
-    const planned = sessions.schedule({ root: '/project', mode: 'auto', text: 'Later', by: dana })
-    expect(notes.all()[planned]?.moves?.at(-1)).toMatchObject({ status: 'todo', attribution: { person: dana } })
-    const id = await sessions.send({ session: planned, root: '/project', mode: 'auto', text: 'Later', by: sam })
-    expect(notes.all()[id]?.by).toEqual(dana)
-    expect(notes.all()[id]?.moves?.[0]?.attribution?.person).toEqual(sam)
+    const planned = sessions.schedule({ root: '/project', mode: 'auto', text: 'Later', by: byDana })
+    expect(notes.all()[planned]?.moves?.at(-1)).toMatchObject({ status: 'todo', attribution: { by: byDana } })
+    const id = await sessions.send({ session: planned, root: '/project', mode: 'auto', text: 'Later', by: bySam })
+    expect(notes.all()[id]?.by).toEqual(byDana)
+    expect(notes.all()[id]?.moves?.[0]?.attribution?.by).toEqual(bySam)
     const unnamed = sessions.schedule({ root: '/project', mode: 'auto', text: 'Whose' })
-    expect(notes.all()[await sessions.send({ session: unnamed, root: '/project', mode: 'auto', text: 'Whose', by: sam })]).not.toHaveProperty('by')
+    expect(notes.all()[await sessions.send({ session: unnamed, root: '/project', mode: 'auto', text: 'Whose', by: bySam })]).not.toHaveProperty('by')
   })
 
   it('keeps who planned a task', () => {
     const { sessions, notes } = fixture()
-    expect(notes.all()[sessions.schedule({ root: '/project', mode: 'auto', text: 'Later', by: dana })]?.by).toEqual(dana)
+    expect(notes.all()[sessions.schedule({ root: '/project', mode: 'auto', text: 'Later', by: byDana })]?.by).toEqual(byDana)
   })
 })

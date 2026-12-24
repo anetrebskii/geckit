@@ -36,11 +36,11 @@ import { isCodexProvider, modelPreference, providerModel, providerReasoning, rea
 import { hostOf, isRemote } from '../../../shared/hosts'
 import type { HostPrompt, HostView } from '../../../shared/hosts'
 import { asImage, canShow } from '../pictures'
-import { useMe } from '../own-account'
+import { useMe, usePeopleNames } from '../own-account'
 import { useSettings } from '../settings'
 import type { Settings, TaskTag } from '../../../shared/api'
 import { matchesTags, tagLookup } from '../../../shared/tags'
-import { type ChatComment, withComments } from './comments'
+import { type ChatComment, withAuthorIds, withComments } from './comments'
 import { readKept, useKeep } from './kept'
 import { hostName } from './project'
 import { useHosts } from './useHosts'
@@ -333,6 +333,10 @@ export function useChat(): Chat {
   useKeep('drafts', drafts, blank)
   const [comments, setComments] = useState(() => readKept<readonly ChatComment[]>('comments'))
   useKeep('comments', comments, without)
+  const names = usePeopleNames()
+  const me = useMe()
+  const byId = withAuthorIds(comments, names, me)
+  if (byId !== comments) setComments(byId)
   const [pictures, setPictures] = useState<Record<string, readonly SessionImage[]>>({})
   const [trouble, setTrouble] = useState('')
   const [pendingSends, setPendingSends] = useState<ReadonlyMap<string, string>>(new Map())
@@ -714,11 +718,10 @@ export function useChat(): Chat {
   // What Send needs, kept where a callback can read it without being made
   // again: a callback made again on every keystroke draws the whole
   // conversation again with it.
-  const me = useMe()
-  const held = useRef({ me, drafts, comments, pictures, mode, model, provider, reasoning: pickedReasoning, settings, prepared: session?.prepared === true })
+  const held = useRef({ me, names, drafts, comments, pictures, mode, model, provider, reasoning: pickedReasoning, settings, prepared: session?.prepared === true })
   useEffect(() => {
-    held.current = { me, drafts, comments, pictures, mode, model, provider, reasoning: pickedReasoning, settings, prepared: session?.prepared === true }
-  }, [me, drafts, comments, pictures, mode, model, provider, pickedReasoning, settings, session?.prepared])
+    held.current = { me, names, drafts, comments, pictures, mode, model, provider, reasoning: pickedReasoning, settings, prepared: session?.prepared === true }
+  }, [me, names, drafts, comments, pictures, mode, model, provider, pickedReasoning, settings, session?.prepared])
 
   const setDraft = useCallback(
     (text: string) => {
@@ -874,7 +877,7 @@ export function useChat(): Chat {
       const draft = now.drafts[key] ?? ''
       // A command after ! goes to the folder, not the assistant, so the comments wait for the message after it.
       const noted = fromDraft && !draft.trim().startsWith('!') ? now.comments[key] ?? NO_COMMENTS : NO_COMMENTS
-      const text = original?.text ?? said ?? withComments(draft, noted, now.me)
+      const text = original?.text ?? said ?? withComments(draft, noted, now.me, now.names)
       const carried = original !== undefined ? original.images ?? [] : fromDraft ? now.pictures[key] ?? [] : []
       // The path of a file still on its way to the host is not in the words yet; it goes once it is.
       if (fromDraft && (uploadsRef.current[key] ?? 0) > 0) return

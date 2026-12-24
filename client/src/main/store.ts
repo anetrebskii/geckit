@@ -8,6 +8,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { dataDirectory } from '../core/platform'
 import { readPreferences, syncShortcutVersions, writePreferences } from '../core/configuration'
 import { normalTags } from '../core/tags'
+import { backUpPeople, convertedNote, identities } from '../core/identities'
 
 import { DEFAULT_SETTINGS, sessionMode } from '../shared/api'
 import { newKey } from '../shared/pairing'
@@ -59,7 +60,7 @@ const SETTINGS = 'settings.json'
 const NOTES = 'sessions.json'
 const ERRORS = 'errors.json'
 
-const readSettings = (): Settings => ({ ...DEFAULT_SETTINGS, ...readPreferences(folder()) })
+const readSettings = (): Settings => ({ ...DEFAULT_SETTINGS, ...readPreferences(folder()), people: identities().known() })
 
 let settings: Settings | undefined
 interface SettingsClient {
@@ -77,6 +78,8 @@ export function getSettings(): Settings {
   const loaded = settings === undefined
   // No file yet means a first run, and the old build's keys are worth keeping.
   if (settings === undefined) {
+    // Read before the settings are, whose older form held them.
+    const people = identities()
     const firstRun = !existsSync(join(folder(), SETTINGS))
     const persisted = readPreferences(folder())
     // Correct and dictation no longer run on a key: the keys and the choices that went with them are dropped.
@@ -115,7 +118,7 @@ export function getSettings(): Settings {
       channels: found.channels ?? [],
       projectAssistants: found.projectAssistants ?? [],
       employeeFilter: typeof found.employeeFilter === 'string' ? found.employeeFilter : '',
-      people: found.people ?? [],
+      people: people.known(),
       ...normalTags(found.taskTags, found.tagFilter),
       providerAutoUpdate: found.providerAutoUpdate ?? true,
       providerUpdatesReady: found.providerUpdatesReady ?? [],
@@ -271,14 +274,20 @@ export function forgetRoots(matches: (root: string) => boolean): Settings {
 
 /** What the tool's own session file will not say back, kept beside it. */
 export function notesStore(): NotesStore {
+  const people = identities()
+  let converted = false
   // In review is gone: a card an earlier build put there stands in In progress.
   let notes: ReturnType<NotesStore['all']> = Object.fromEntries(Object.entries(read<Record<string, SessionNote>>(NOTES, {}) ?? {}).map(([id, note]) => {
     // Links kept by earlier builds as `parent` and `after` are moved into the one list.
-    const linked = withNoteLinks(note)
+    const old = withNoteLinks(note)
+    const linked = convertedNote(old, people)
+    if (linked !== old) converted = true
     if ((linked.status as string | undefined) !== 'review') return [id, linked]
     const { status: _review, ...rest } = linked
     return [id, rest]
   }))
+  // Written at once, with the copy beside it, so the names are in one place from the first start on.
+  if (converted) { backUpPeople(folder()); people.save(); write(NOTES, notes) }
   let soon: NodeJS.Timeout | undefined
   return {
     all: () => notes,

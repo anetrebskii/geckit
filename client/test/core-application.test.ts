@@ -89,7 +89,9 @@ it('bootstraps persisted projects before listing, shares events across desktop c
     expect(marked?.moves?.at(-1)).toMatchObject({ before: 'progress', status: 'done', attribution: { executor: 'user', origin: 'desktop' } })
     expect(marked?.moves?.at(-1)?.attribution?.message).toBeUndefined()
     const persisted = JSON.parse(await readFile(join(directory, 'sessions.json'), 'utf8')) as { readonly [id: string]: Pick<NonNullable<typeof marked>, 'moves' | 'status'> }
-    expect(persisted[firstId]?.moves).toEqual(marked?.moves)
+    // The computer itself is kept on the move and named to nobody.
+    const { computer } = JSON.parse(await readFile(join(directory, 'people.json'), 'utf8')) as { readonly computer: string }
+    expect(persisted[firstId]?.moves).toEqual(marked?.moves?.map((move) => (move.attribution?.executor === 'user' ? { ...move, attribution: { ...move.attribution, by: { client: computer } } } : move)))
     await desktop.call('chat:markPhone', firstId, 'blocked')
     const phoneMarked = (await desktop.call('chat:list', undefined)).find((one) => one.id === firstId)
     expect(phoneMarked?.moves?.at(-1)).toMatchObject({ before: 'done', status: 'blocked', attribution: { executor: 'user', origin: 'phone' } })
@@ -102,7 +104,7 @@ it('bootstraps persisted projects before listing, shares events across desktop c
     await desktop.call('chat:assignPerson', [firstId], dana.email)
     await desktop.call('people:remove', dana.email)
     expect((await desktop.call('settings:get')).people).toEqual([])
-    expect((await desktop.call('chat:list', undefined)).find((one) => one.id === firstId)?.assignee).toEqual(dana)
+    expect((await desktop.call('chat:list', undefined)).find((one) => one.id === firstId)?.assignee).toMatchObject(dana)
     other = await connectDesktop(options)
     await other.call('settings:set', { nativeLanguage: 'French' })
     const deadline = Date.now() + 3_000
