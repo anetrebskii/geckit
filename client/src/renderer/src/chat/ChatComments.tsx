@@ -220,10 +220,11 @@ export function CommentRows({ comments, onEdit, onDrop }: {
   if (comments.length === 0) return null
   return (
     <div className="queued comments">
-      <div className="queued-head">{comments.length === 1 ? '1 comment' : `${String(comments.length)} comments`}, sent with your next message</div>
+      <div className="queued-head">{comments.length === 1 ? '1 comment' : `${String(comments.length)} comments`}, sent when you press Send</div>
       <div className="queued-list">
         {comments.map((one) => (
           <div key={one.id} className="queued-one">
+            <Icon name="comment" size={13} />
             <Author by={one.by} />
             <button type="button" className="queued-text" title={`${one.place === undefined ? '' : `${whereSaid(one.place) ?? ''}\n`}Show in the conversation and edit`.trim()} onClick={() => onEdit(one)}>
               {one.text} <span className="comment-quote">{one.quote.replace(/^> ?/gm, '').replace(/\s+/g, ' ')}{one.place?.cell === undefined ? '' : `, ${one.place.cell}`}</span>

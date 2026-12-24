@@ -21,7 +21,7 @@ There is nothing to set up. Each comment is about its own words; what is typed i
 |---|---|---|---|
 | No comments | Default | The conversation as before | Select text |
 | Writing | Comment pressed, a marked place pressed, or a comment's row pressed | The words marked strongly; a 320 px field under them, over them where there is no room, always inside the transcript. The words are scrolled to when they are out of view | Enter keeps, Shift+Enter is a new line, Esc leaves it as it was |
-| Kept | Enter, the button, or a press anywhere else with something written | The words marked lightly; a row over the composer with the comment and its words; the cursor in the composer | Send, press to edit, or delete |
+| Kept | Enter, the button, or a press anywhere else with something written | The words marked lightly; a row over the composer with a speech bubble, which tells it from a queued message, the comment and its words; the cursor in the composer | Send, press to edit, or delete |
 | Sent | Send, with or without a message typed | Rows and marks gone, one message in the conversation or its queue | |
 | Not sent | Sending failed | The rows, the marks and the draft back, the error over the composer | Send again |
 | Words not found | The message is not loaded, or its text changed | The row as before, no mark; the field opens at the foot of the transcript | Same as Kept |
@@ -56,7 +56,7 @@ Address each of these comments:
 | How many later messages of theirs begin the same | There are some, such as several answers that begin "Done." |
 | The nearest heading above | There is one |
 | Row and column, each with its number and name | The words are in a table; from one cell to another when they cross cells; which table when the message has several |
-| Up to 60 characters on each side, the words in brackets | The words are not in a table |
+| Up to 60 characters on each side, the words in brackets | The words are not in a table, and are not the whole paragraph, which the quote has already |
 | Which occurrence of how many | The words are not in a table and are in the message more than once |
 
 A comment's row over the composer shows the table row and column too, and its tooltip the whole reference.
@@ -72,7 +72,7 @@ A message starting with `!` runs in the folder and is not for the assistant, so 
 | Field placeholder | Comment on this text |
 | Field button | Comment; Save for one already kept |
 | Delete | Delete comment |
-| Head over the rows | "1 comment, sent with your next message", "3 comments, sent with your next message" |
+| Head over the rows | "1 comment, sent when you press Send", "3 comments, sent when you press Send". Not "with your next message": messages already queued go without them |
 | Row tooltip | Show in the conversation and edit |
 
 ## 5. Thresholds
@@ -90,6 +90,7 @@ The picture and name show on the row and in the field only when it is not the pe
 
 ## 7. Edge cases
 
+- **Messages in the queue:** they go as they were queued. The comments wait for Send, and then go in one new message at the end of the queue.
 - **The same words twice in a message:** the mark goes to the place nearest where they were selected.
 - **An answer still being written, or a run of steps opened:** the marks are found again after each change.
 - **Another conversation, or New task, opened from the keyboard while writing:** what was written is kept.

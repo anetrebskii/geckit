@@ -74,11 +74,13 @@ function around(range: Range, item: HTMLElement): Pick<CommentPlace, 'message' |
   if (block !== said) part.selectNodeContents(block)
   const before = flat(textFrom(part, (one) => { one.setEnd(range.startContainer, range.startOffset) }))
   const after = block.contains(range.endContainer) ? flat(textFrom(part, (one) => { one.setStart(range.endContainer, range.endOffset) })) : ''
-  const context = `“${before.length > 60 ? '…' : ''}${before.slice(-60)}[${short(flat(words).trim(), 80)}]${short(after, 60)}”`
+  // A whole paragraph is all in the quote already.
+  const context = before.trim() === '' && after.trim() === '' ? [] : [`“${before.length > 60 ? '…' : ''}${before.slice(-60)}[${short(flat(words).trim(), 80)}]${short(after, 60)}”`]
   // The same sentence can be there twice as well.
   const times = words === '' ? 0 : text.split(words).length - 1
-  const nth = times < 2 ? '' : `, occurrence ${String(textFrom(whole, (one) => { one.setEnd(range.startContainer, range.startOffset) }).split(words).length)} of ${String(times)} in that message`
-  return { ...known, around: `${context}${nth}` }
+  const nth = times < 2 ? [] : [`occurrence ${String(textFrom(whole, (one) => { one.setEnd(range.startContainer, range.startOffset) }).split(words).length)} of ${String(times)} in that message`]
+  const near = [...context, ...nth].join(', ')
+  return { ...known, ...(near === '' ? {} : { around: near }) }
 }
 
 /** Where a selection stands, kept so the same words can be found again once the transcript is drawn anew. */

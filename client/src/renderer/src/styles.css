@@ -17846,6 +17846,11 @@ div.phone-task-cell > span:first-child { color: var(--text); margin-inline-start
   opacity: 0.45;
 }
 
+.comments .queued-one > svg {
+  flex: none;
+  color: var(--text-faint);
+}
+
 .comments .queued-text {
   color: var(--text);
   cursor: pointer;
