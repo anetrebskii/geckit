@@ -432,7 +432,7 @@ export function createSlack(context: ChannelContext, transport: SlackTransport =
     }
     const text = await named(event.text ?? '')
     if (text === '' && event.thread_ts === undefined && (event.files?.length ?? 0) === 0) return
-    if (!mention && !direct && context.store.get(`shortcut:${key}`) !== true && !approvals.get(key)?.matches(text) && received?.choices.some((one) => one.value.toLowerCase() === text.toLowerCase()) !== true && (event.files?.length ?? 0) === 0 && fileLinks(event.text ?? '').length === 0) return
+    if (!mention && !direct && !approvals.get(key)?.matches(text) && received?.choices.some((one) => one.value.toLowerCase() === text.toLowerCase()) !== true && (event.files?.length ?? 0) === 0 && fileLinks(event.text ?? '').length === 0) return
     if (containsSecret(text)) { await post(event.channel, ts, say(speechOf(text)).secret); return }
     const from = await person(event.user)
     const link = known ? undefined : await slack('chat.getPermalink', { channel: event.channel, message_ts: ts }).then((reply) => reply.permalink, () => undefined)
@@ -542,7 +542,6 @@ export function createSlack(context: ChannelContext, transport: SlackTransport =
       const link = await slack('chat.getPermalink', { channel: input.destination, message_ts: ts }).then((reply) => reply.permalink, () => undefined)
       const thread = input.bind({ key, ...(input.title === undefined ? {} : { title: input.title }), ...(link === undefined ? {} : { link }), labels: { channel: input.destination, thread: ts } })
       context.store.set(`thread:${key}`, true)
-      context.store.set(`shortcut:${key}`, true)
       context.store.set('shortcut-threads', [...places().filter((one) => one.key !== key), { key, channel: input.destination, ts }])
       follow(thread, input.destination, ts, key)
       let message: string | undefined

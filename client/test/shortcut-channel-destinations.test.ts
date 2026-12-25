@@ -90,7 +90,7 @@ function fixture(transport: 'discord' | 'slack', options: Options = {}) {
 }
 
 for (const transport of ['discord', 'slack'] as const) {
-  it(`${transport}: publishes isolated native result routes, resumes authorized unmentioned replies and restores routes`, async () => {
+  it(`${transport}: publishes isolated native result routes, resumes authorized replies and restores routes`, async () => {
     const run = fixture(transport)
     await run.channel.start()
     expect(await run.channel.destinations!()).toEqual([expect.objectContaining({ name: expect.stringContaining('general'), model: 'thread' })])
@@ -99,9 +99,14 @@ for (const transport of ['discord', 'slack'] as const) {
     expect(first.thread).not.toBe(second.thread)
     expect(run.bound.map((one) => one.key)).toEqual([first.thread, second.thread])
     expect([...run.watchers.keys()]).toEqual(['manager-run-1', 'manager-run-2'])
+    if (transport === 'slack') {
+      Socket.latest?.event({ type: 'events_api', payload: { event: { type: 'message', channel: 'CGENERAL', thread_ts: first.thread.split(':').at(-1), ts: '1700000001.000000', user: 'UALEX', text: '<@UDMITRY>, please check old PRs' } } })
+      await run.settle()
+      expect(run.sent).toEqual([])
+    }
     const reply = () => {
       if (transport === 'discord') Socket.latest?.event({ op: 0, t: 'MESSAGE_CREATE', d: { id: '700000000000000001', channel_id: first.thread, guild_id: '400000000000000001', author: { id: '301234567890123456' }, content: 'Continue original task', mentions: [] } })
-      else Socket.latest?.event({ type: 'events_api', payload: { event: { type: 'message', channel: 'CGENERAL', thread_ts: first.thread.split(':').at(-1), ts: '1700000001.000001', user: 'UALEX', text: 'Continue original task' } } })
+      else Socket.latest?.event({ type: 'events_api', payload: { event: { type: 'app_mention', channel: 'CGENERAL', thread_ts: first.thread.split(':').at(-1), ts: '1700000001.000001', user: 'UALEX', text: '<@UBOT> Continue original task' } } })
     }
     reply()
     await run.settle()
@@ -114,7 +119,7 @@ for (const transport of ['discord', 'slack'] as const) {
     await restored.start()
     expect([...run.watchers.keys()]).toEqual(['manager-run-1', 'manager-run-2'])
     if (transport === 'discord') Socket.latest?.event({ op: 0, t: 'MESSAGE_CREATE', d: { id: '700000000000000002', channel_id: first.thread, guild_id: '400000000000000001', author: { id: '301234567890123456' }, content: 'Continue after restart', mentions: [] } })
-    else Socket.latest?.event({ type: 'events_api', payload: { event: { type: 'message', channel: 'CGENERAL', thread_ts: first.thread.split(':').at(-1), ts: '1700000002.000001', user: 'UALEX', text: 'Continue after restart' } } })
+    else Socket.latest?.event({ type: 'events_api', payload: { event: { type: 'app_mention', channel: 'CGENERAL', thread_ts: first.thread.split(':').at(-1), ts: '1700000002.000001', user: 'UALEX', text: '<@UBOT> Continue after restart' } } })
     await run.settle()
     expect(run.sent.at(-1)).toEqual({ id: 'manager-run-1', text: 'Continue after restart' })
     run.watchers.get('manager-run-1')?.({ kind: 'answer', text: 'Follow-up result for the original run.' })
@@ -151,7 +156,7 @@ it('Slack rejects unauthorized workspace members in scheduled threads', async ()
   const run = fixture('slack')
   await run.channel.start()
   const receipt = await run.publish('run-one')
-  Socket.latest?.event({ type: 'events_api', payload: { event: { type: 'message', channel: 'CGENERAL', thread_ts: receipt.thread.split(':').at(-1), ts: '1700000001.000001', user: 'USTRANGER', text: 'Continue original task' } } })
+  Socket.latest?.event({ type: 'events_api', payload: { event: { type: 'app_mention', channel: 'CGENERAL', thread_ts: receipt.thread.split(':').at(-1), ts: '1700000001.000001', user: 'USTRANGER', text: '<@UBOT> Continue original task' } } })
   await run.settle()
   expect(run.sent).toEqual([])
   await run.channel.stop()
