@@ -18612,3 +18612,41 @@ html.phone .phone-swipe:first-child:has(> .phone-row > .here-mark) {
 .phone-nav-title .here .account-face {
   font-size: 9px;
 }
+
+/* 👍 and 👎 after Copy under a final answer (docs/ux/answer-ratings.md). The panel takes a line of its own under the row. */
+.when .rate { display: contents; }
+.when .rate > .icon-button {
+  width: auto;
+  min-width: 18px;
+  height: 18px;
+  gap: 3px;
+  margin: -3px 0 -3px 2px;
+  padding: 0 2px;
+  vertical-align: middle;
+  opacity: 0;
+  transition: opacity var(--quick) var(--ease), color var(--quick) var(--ease);
+}
+.turn:hover .rate > .icon-button,
+.when .rate > .icon-button:focus-visible,
+.when .rate.held > .icon-button,
+html.phone .when .rate > .icon-button { opacity: 1; }
+.when .rate > .icon-button.on { color: var(--accent); }
+.when .rate > .icon-button.on svg { fill: var(--accent-soft); }
+.rate-count { font-size: 11px; }
+.rate-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 420px;
+  margin-top: 6px;
+  padding: 10px 12px;
+  color: var(--text);
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.rate-panel-title { font-weight: 600; font-size: 12px; }
+.rate-reasons { display: flex; flex-wrap: wrap; gap: 6px; }
+.rate-panel-note { font-size: 12px; color: var(--text-faint); line-height: 1.4; }
+.rate-failed { margin-left: 6px; color: var(--danger); }

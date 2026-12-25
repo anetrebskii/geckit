@@ -37,6 +37,8 @@ import { Manager, runManagerCli } from '../main/manager'
 import { projectSaid } from '../main/orders'
 import { postponeShortcut, removeShortcut, resumeOwned, runShortcut, saveShortcut, startShortcuts } from '../main/shortcuts'
 import { forgetRoots, getSettings, notesStore, onSettings, rememberProject, setSettings } from '../main/store'
+import { appendRating } from './ratings'
+import { version } from '../shared/version'
 import type { Sessions } from '../main/sessions'
 import { hostOf, isRemote } from '../shared/hosts'
 import { managerProjects } from '../shared/manager'
@@ -193,6 +195,9 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
       notes,
       people: identities(directory),
       messageAccepted: (session, message) => time.message({ ...message, session }),
+      // A failed write loses one metrics line, never the answer or the rating itself.
+      answered: (record) => { try { appendRating(directory, { ...record, app: { version, channel: getSettings().updateChannel } }) } catch { /* the note still holds the rating */ } },
+      rated: (record) => { try { appendRating(directory, record) } catch { /* the note still holds the rating */ } },
       validateEmployee: (id) => { employees.active(id) },
       lineup: (now) => { lineup = now; events.emit('lineup:changed', now) },
       ...(process.platform === 'darwin' ? { terminal: (root: string, run: string, status?: string) => {

@@ -1,4 +1,6 @@
 import { actorNow } from './person'
+import { ratingReason } from '../shared/ratings'
+import type { RatingKind } from '../shared/ratings'
 import { knownPerson, removePerson } from './people'
 import { identities } from './identities'
 import { timeDesktop } from '../shared/time'
@@ -412,6 +414,11 @@ export function application(runtime: CoreRuntime) {
       const person = who === null ? undefined : knownPerson(who)
       if (who !== null && person === undefined) throw new Error('This person has not signed in and connected to this computer.')
       sessions.assignPerson(ids, person?.id)
+    },
+    // Given, switched, or taken back with null; the reason only with a 👎.
+    'chat:rate': (id: ChatSession['id'], answer: string, kind: RatingKind | null, reason?: string | null) => {
+      if (typeof id !== 'string' || typeof answer !== 'string' || (kind !== null && kind !== 'up' && kind !== 'down')) throw new Error('Rate an answer with up, down or null.')
+      sessions.rate(id, answer, kind ?? undefined, ratingReason(reason), actorNow() ?? {})
     },
     'chat:readAs': (reads: readonly (readonly [ChatSession['id'], number])[]) => {
       const { client, user } = actorNow() ?? {}

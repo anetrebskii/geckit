@@ -11,6 +11,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import { managerContext, managerHistoryItem, managerMessage, managerNote, managerVisibleItem } from '../manager-protocol'
 import { MANAGER_CHAT_GUIDANCE } from '../../shared/manager'
 import type { Actor } from '../../shared/account'
+import { raterOf } from '../../shared/ratings'
+import type { AnswerRating, AnswerRecord, RatingKind, RatingReason, RatingRecord, RatingRole } from '../../shared/ratings'
 import { identityMap } from '../../core/identities'
 import type { Identities } from '../../core/identities'
 import { namedItems, withSaid } from '../../shared/said-by'
@@ -135,6 +137,8 @@ export interface SessionNote extends KeptLinks, SkillHistory {
   /** Who started it, and who sent each message. People are kept by ID alone, and named by `core/identities.ts` as rows and messages go out. */
   readonly by?: Actor
   readonly said?: readonly SaidBy[]
+  /** The ratings of its answers that hold now, one per rater and answer (`docs/ux/answer-ratings.md`). */
+  readonly ratings?: readonly AnswerRating[]
   readonly boardRow?: Pick<Row, 'root' | 'project' | 'title' | 'at' | 'driven'>
   readonly goalSafeguard?: GoalSafeguard | undefined
   readonly employeeId?: Employee['id']
@@ -294,6 +298,9 @@ export interface SessionsDeps {
   /** Who the IDs on the notes are; nobody known when absent. */
   readonly people?: Identities
   readonly messageAccepted?: (session: string, message: TimeMessageInput) => void
+  /** A final answer finished, with how it was made; and a rating given, changed or taken back. */
+  readonly answered?: (record: AnswerRecord) => void
+  readonly rated?: (record: RatingRecord) => void
   readonly validateEmployee?: (id: Employee['id']) => void
   readonly beforeSend?: () => Promise<void> | void
   readonly vpnMonitor?: () => string | undefined
@@ -381,6 +388,8 @@ type GuardAttempt = GuardOwner & { readonly deadline: number; readonly destinati
 interface Live {
   skillTurn?: string
   skillReply?: string
+  /** The turn in hand as it began, and the tool calls and cards it has shown, for its answer's record. */
+  turnMade?: { readonly at: number; readonly cost: number | undefined; readonly asker?: Actor; readonly tools: Set<string>; readonly cards: Set<string> }
   retryNotice?: ChatSession['retryNotice']
   checkingIp: boolean
   guardGeneration: number
@@ -794,11 +803,63 @@ export class Sessions {
 
   #named(id: string, items: readonly SessionItem[]): SessionItem[] {
     const notes = this.#deps.notes.all()
-    return namedItems(withFooters(items, notes[id]), notes[id]?.said, this.#people.named)
+    return this.#withRatings(namedItems(withFooters(items, notes[id]), notes[id]?.said, this.#people.named), notes[id]?.ratings)
   }
 
-  #beginSkills(live: Live, turn: string): void {
+  /** Each rated answer with its ratings, named on the way out. */
+  #withRatings(items: readonly SessionItem[], ratings: readonly AnswerRating[] | undefined): SessionItem[] {
+    if (ratings === undefined || ratings.length === 0) return [...items]
+    return items.map((item) => {
+      const its = item.kind === 'theirs' ? ratings.filter((one) => one.answer === item.id) : []
+      return its.length === 0 ? item : { ...item, ratings: its.map((one) => ((by) => ({ kind: one.kind, ...(by === undefined ? {} : { by }) }))(this.#people.named(one.by))) }
+    })
+  }
+
+  /** Writes how a final answer was made, once, as it was when it finished. */
+  #answered(live: Live, answer: string, now: number): void {
+    const note = this.#deps.notes.all()[live.id]
+    const made = live.turnMade
+    const provider = providerOf(live.id)
+    const tool = provider === 'claude' ? this.#account?.program?.version : undefined
+    const skills = (currentSkills(note)?.uses ?? []).map((use) => ({ name: use.name, kind: use.kind, ...(use.version === undefined ? {} : { version: use.version }), ...(use.inferred ? { inferred: true as const } : {}) }))
+    const cost = made?.cost !== undefined && live.running !== undefined ? live.running - made.cost : live.running
+    this.#deps.answered?.({
+      type: 'answer', v: 1, at: now, session: live.id, answer, root: live.root, provider, mode: live.mode, skills,
+      ...(live.model === undefined ? {} : { model: live.model }),
+      ...(live.actualReasoning === undefined ? {} : { reasoning: live.actualReasoning }),
+      ...(tool === undefined ? {} : { tool }),
+      ...(note?.employeeId === undefined ? {} : { employee: note.employeeId }),
+      ...(this.isManager(live.id) ? { manager: true as const } : {}),
+      ...(made?.asker === undefined ? {} : { asker: made.asker }),
+      ...(made === undefined ? {} : { turn: { ms: now - made.at, tools: made.tools.size, cards: made.cards.size } }),
+      ...(cost === undefined ? {} : { cost: { amount: cost, ...(live.currency === undefined ? {} : { currency: live.currency }) } }),
+      ...(live.used === undefined ? {} : { context: { used: live.used, ...(live.window === undefined ? {} : { window: live.window }) } }),
+    })
+  }
+
+  /** Someone's rating of an answer: given, switched, or taken back with no kind. One per account, or per device with nobody signed in. */
+  rate(id: string, answer: string, kind: RatingKind | undefined, reason: RatingReason | undefined, by: Actor): void {
+    const note = this.#deps.notes.all()[id]
+    if (note === undefined && !this.#live.has(id)) throw new Error('This conversation is not on this computer.')
+    const rater = raterOf(by, this.#people.current)
+    const user = by.user === undefined ? undefined : this.#people.current(by.user)
+    const shown = this.#live.get(id)?.items.get(answer)
+    const answeredAt = (shown?.kind === 'theirs' ? shown.at : undefined) ?? this.#now()
+    // Who sent the last message before the answer asked for it.
+    const asker = (note?.said ?? []).filter((one) => one.at <= answeredAt).at(-1)?.by
+    const role: RatingRole = asker !== undefined && raterOf(asker, this.#people.current) === rater ? 'asker'
+      : user !== undefined && note?.assignee !== undefined && this.#people.current(note.assignee) === user ? 'assignee' : 'other'
+    const at = this.#now()
+    const rating: AnswerRating | undefined = kind === undefined ? undefined : { answer, kind, ...(kind === 'down' && reason !== undefined ? { reason } : {}), by, role, at }
+    const others = (note?.ratings ?? []).filter((one) => one.answer !== answer || raterOf(one.by, this.#people.current) !== rater)
+    this.#note(id, { ratings: rating === undefined ? others : [...others, rating] })
+    this.#deps.rated?.({ type: 'rating', v: 1, session: id, answer, kind: kind ?? null, ...(rating?.reason === undefined ? {} : { reason: rating.reason }), by, role, at })
+    if (shown?.kind === 'theirs') this.#tellItems({ id, items: withFooters([shown], this.#deps.notes.all()[id]) })
+  }
+
+  #beginSkills(live: Live, turn: string, asker?: Actor): void {
     live.skillTurn = turn
+    live.turnMade = { at: this.#now(), cost: live.running, ...(asker === undefined ? {} : { asker }), tools: new Set(), cards: new Set() }
     delete live.skillReply
     if (this.#deps.notes.all()[live.id]?.skillRuns?.length) this.#note(live.id, { skillTurn: turn })
   }
@@ -830,7 +891,7 @@ export class Sessions {
 
   #tellItems(items: SessionItems): void {
     if (this.isManager(items.id)) this.#managerItems?.({ ...items, items: items.items.map((item) => managerVisibleItem(managerHistoryItem(item))) }, items.items.flatMap((item) => item.kind === 'theirs' ? [managerNote(item.text)] : []).filter((note) => note !== undefined).at(-1))
-    else this.#deps.items({ ...items, items: namedItems(items.items, this.#deps.notes.all()[items.id]?.said, this.#people.named) })
+    else this.#deps.items({ ...items, items: this.#withRatings(namedItems(items.items, this.#deps.notes.all()[items.id]?.said, this.#people.named), this.#deps.notes.all()[items.id]?.ratings) })
   }
 
   isManager(id: string): boolean { return this.#managerIds.has(id) || this.#deps.notes.all()[id]?.managerPrompt !== undefined }
@@ -3430,7 +3491,7 @@ export class Sessions {
     delete live.contextMeasuredAt
     live.summarising = message.text.trim().split(/\s/, 1)[0] === '/compact'
     live.last = mine.id
-    this.#beginSkills(live, mine.id)
+    this.#beginSkills(live, mine.id, message.by)
 
     // A session runs on a plan or not at all. Asked of the tool again here,
     // where something is about to be started, because what the window was told
@@ -4739,7 +4800,11 @@ export class Sessions {
       live.items.delete(id)
       if (live.skillReply === id) delete live.skillReply
     }
-    for (const item of items) if (item.kind === 'theirs' && item.phase !== 'commentary' && item.text.trim()) live.skillReply = item.id
+    for (const item of items) {
+      if (item.kind === 'theirs' && item.phase !== 'commentary' && item.text.trim()) live.skillReply = item.id
+      if (item.kind === 'did') live.turnMade?.tools.add(item.id)
+      if (item.kind === 'card') live.turnMade?.cards.add(item.id)
+    }
     for (const item of items) live.items.set(item.id, item)
     // What a turn says as it goes does not date the conversation: two of them
     // working would trade places in the list every second. A message sent, a
@@ -5154,6 +5219,7 @@ export class Sessions {
     const now = this.#now()
     const completedTurn = signal.how === 'done' && (live.state === 'working' || live.state === 'asks') && !live.summarising
     if (completedTurn && !this.isManager(live.id)) this.finishSkills(live.id, live.skillReply)
+    if (completedTurn && live.skillReply !== undefined) this.#answered(live, live.skillReply, now)
     const items: SessionItem[] = []
     // A card nobody answered is not waiting on anybody any more.
     const gone = [...live.asks.keys()].map(cardId)

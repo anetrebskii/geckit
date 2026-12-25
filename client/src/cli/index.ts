@@ -5,6 +5,7 @@ import { formatStatusMove, namesOnly } from '../shared/status-history'
 import { remoteCli, remoteCommand } from './remote'
 import { defaultDataDirectory } from '../core/platform'
 import { TIME_USAGE, timeCommand } from '../core/time-command'
+import { RATINGS_USAGE, ratingsCommand } from '../core/ratings'
 import { readPreferences } from '../core/configuration'
 import { identities } from '../core/identities'
 import { service } from './service'
@@ -193,6 +194,8 @@ const HELP = `geckit service - control a running headless service (run service h
 
   ${TIME_USAGE}
       Read the time log on this computer. --spans exports CSV.
+  ${RATINGS_USAGE.replace('Usage: ', '')}
+      Final answers and their 👍/👎 on this computer, last 30 days by default: totals per model and skill, or one JSON line per answer.
 
   geckit sessions [--today] [--since 2d] [--project <name>] [--provider claude|codex] [--status todo|blocked|done|archived] [--favorites] [--json]
       The conversations, the newest first: a * for a favorite, id, when it last changed, project, how it stands, title.
@@ -432,6 +435,7 @@ export async function run(args: readonly string[]): Promise<string> {
     if (remoteCommand(what) && what !== undefined) return (await remoteCli(what, rest)).said
     if (productCommand(args)) return (await product(args, data())).said
     if (what === 'time') return timeCommand(data(), rest).said
+    if (what === 'ratings') return ratingsCommand(data(), rest).said
     if (what === 'service') return (await service(rest, data())).said
     if (what === 'settings') return (await readSettings(rest, data())).said
     if (what === 'checklists') return (await readSettings(args, data())).said
@@ -459,10 +463,10 @@ if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync
   const routed = computerArg(process.argv.slice(2))
   const args = typeof routed === 'string' ? [] : routed.args
   const [what, ...rest] = args
-  if (what === 'time') {
+  if (what === 'time' || what === 'ratings') {
     const answer = typeof routed !== 'string' && routed.computer !== undefined
-      ? { code: 1, said: 'Read the time log on the computer where it was recorded.' }
-      : timeCommand(data(), rest)
+      ? { code: 1, said: `Read the ${what === 'time' ? 'time log' : 'ratings'} on the computer where it was recorded.` }
+      : (what === 'time' ? timeCommand : ratingsCommand)(data(), rest)
     process.stdout.write(`${answer.said}\n`)
     process.exitCode = answer.code
   } else if (typeof routed === 'string' || routed.computer !== undefined) {

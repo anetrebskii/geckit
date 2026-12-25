@@ -532,6 +532,7 @@ export function installGeckit(first: Link | undefined, boot: Boot, mac: string):
       transport: (id, transport) => send('chat.transport', id, transport),
       assignEmployee: (id, employeeId) => call('chat.assignEmployee', id, employeeId),
       assignPerson: (ids, email) => call('chat.assignPerson', ids, email),
+      rate: (id, answer, kind, reason) => call('chat.rate', id, answer, kind, reason ?? null),
       peoplePhotos: () => call('people.photos'),
       peopleNames: () => call('people.names'),
       removePerson: (who) => call('people.remove', who),

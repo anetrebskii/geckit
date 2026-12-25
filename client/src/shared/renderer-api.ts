@@ -1,4 +1,5 @@
 import type { PeopleNames } from './people'
+import type { RatingKind, RatingReason } from './ratings'
 import type { AccountView } from './account'
 import type { TimeMarkInput } from './time'
 import type { Here, HereAnswer, HereSaid } from './here'
@@ -369,6 +370,8 @@ return {
     assignEmployee: (id: string, employeeId: string | null): Promise<void> => rendererTransport.invoke('chat:assignEmployee', id, employeeId),
     /** Says whom these tasks are for, by the ID of one of the settings' people, their email where the computer gives no ID, or nobody. */
     assignPerson: (ids: readonly string[], who: string | null): Promise<void> => rendererTransport.invoke('chat:assignPerson', ids, who),
+    /** Rates a final answer for measuring answers, or takes the rating back with null; the reason only with a 👎. */
+    rate: (id: string, answer: string, kind: RatingKind | null, reason?: RatingReason): Promise<void> => rendererTransport.invoke('chat:rate', id, answer, kind, reason ?? null),
     /** The pictures of this computer's people, by email. */
     peoplePhotos: (): Promise<Readonly<Record<string, string>>> => rendererTransport.invoke('people:photos'),
     /** The names behind the IDs this device keeps by itself, and who it is taken for. */

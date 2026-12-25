@@ -1,5 +1,6 @@
 import type { TimeMessageInput } from './time'
 import type { Actor, Person } from './account'
+import type { ShownRating } from './ratings'
 import type { KnownPerson } from './people'
 import type { ShortcutDestination } from './shortcut-destinations'
 import { isRemote } from './hosts'
@@ -125,7 +126,7 @@ export type SessionItem =
       /** Who sent it, where they were signed in. */
       readonly by?: Person
     }
-  | { readonly kind: 'theirs'; readonly id: string; readonly text: string; readonly at?: number; readonly phase?: 'commentary' | 'final_answer'; readonly skills?: readonly SkillFile[] }
+  | { readonly kind: 'theirs'; readonly id: string; readonly text: string; readonly at?: number; readonly phase?: 'commentary' | 'final_answer'; readonly skills?: readonly SkillFile[]; readonly ratings?: readonly ShownRating[] }
   | {
       readonly kind: 'did'
       readonly id: string

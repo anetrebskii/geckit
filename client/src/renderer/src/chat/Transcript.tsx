@@ -19,6 +19,8 @@ import type { Seek } from './Switcher'
 import { running } from './Tasks'
 import { stamp } from './time'
 import { Linked, usePictureMenu } from './ContextMenus'
+import { RateAnswer } from './RateAnswer'
+import type { RatingKind, RatingReason } from '../../../shared/ratings'
 
 /**
  * The conversation, as it happened.
@@ -344,10 +346,12 @@ function When({
   at,
   said,
   onCopy,
+  rate,
 }: {
   readonly at: number
   readonly said: string
   readonly onCopy?: (() => void) | undefined
+  readonly rate?: React.ReactNode
 }): React.JSX.Element {
   return (
     <div className="when">
@@ -355,6 +359,7 @@ function When({
       {onCopy === undefined ? null : (
         <CopyButton className="copy-answer" title="Copy the answer, formatting and all" copy={onCopy} />
       )}
+      {rate}
     </div>
   )
 }
@@ -371,6 +376,7 @@ const Turn = memo(function Turn({
   onFile,
   onPicture,
   onCopyAnswer,
+  onRate,
   onStopShell,
   onTypeShell,
   onBackground,
@@ -389,6 +395,8 @@ const Turn = memo(function Turn({
   readonly onPicture: (src: string) => void
   /** Copies an answer, which is the piece it ends with: what came before it is what was being done. */
   readonly onCopyAnswer: (id: string, text: string) => void
+  /** Rates a final answer; none where answers are not rated here (read-only, Manager). */
+  readonly onRate?: ((answer: string, kind: RatingKind | null, reason?: RatingReason) => Promise<void>) | undefined
   readonly onStopShell: (item: string) => void
   readonly onTypeShell: (item: string, text: string) => void
   readonly onBackground: (item: string) => void
@@ -469,7 +477,12 @@ const Turn = memo(function Turn({
         item.kind === 'steps' ? null : <Note item={item} />
       )}
       {at === undefined || when === undefined ? null : (
-        <When at={at} said={when} onCopy={item.kind === 'theirs' ? () => onCopyAnswer(item.id, skillsOf(item.text).text) : undefined} />
+        <When
+          at={at}
+          said={when}
+          onCopy={item.kind === 'theirs' ? () => onCopyAnswer(item.id, skillsOf(item.text).text) : undefined}
+          rate={item.kind === 'theirs' && item.phase !== 'commentary' && onRate !== undefined ? <RateAnswer answer={item.id} ratings={item.ratings} onRate={onRate} /> : undefined}
+        />
       )}
     </div>
   )
@@ -692,6 +705,9 @@ export const Transcript = memo(function Transcript({
     const drawn = box.current?.querySelector(`[data-said="${CSS.escape(id)}"]`)
     window.geckit.copy(text, richOf(drawn === null || drawn === undefined ? [] : [drawn]).html)
   }, [])
+
+  const rateAnswer = useCallback((answer: string, kind: RatingKind | null, reason?: RatingReason) => window.geckit.chat.rate(at, answer, kind, reason), [at])
+  const onRate = readOnly || manager ? undefined : rateAnswer
 
   // Today's "14:05" becomes "Yesterday 14:05" while the window is open.
   useEffect(() => {
@@ -1045,7 +1061,7 @@ export const Transcript = memo(function Transcript({
         {shown.map((item) => {
           const key = foldOf.get(item.id)
           const held = key === undefined ? undefined : folds.get(key)
-          if (key === undefined || held === undefined) return <Turn readOnly={readOnly} manager={manager} key={item.id} item={item} active={current.has(item.id)} going={going.has(item.id)} when={when(item)} onAnswer={onAnswer} onAgain={readOnly || manager || heldSend || checkingIp || retrying || queuedAgain.has(item.id) ? undefined : onAgain} onFile={onFile} onPicture={picture} onCopyAnswer={copyAnswer} onStopShell={onStopShell} onTypeShell={onTypeShell} onBackground={onBackground} />
+          if (key === undefined || held === undefined) return <Turn readOnly={readOnly} manager={manager} key={item.id} item={item} active={current.has(item.id)} going={going.has(item.id)} when={when(item)} onAnswer={onAnswer} onAgain={readOnly || manager || heldSend || checkingIp || retrying || queuedAgain.has(item.id) ? undefined : onAgain} onFile={onFile} onPicture={picture} onCopyAnswer={copyAnswer} onRate={onRate} onStopShell={onStopShell} onTypeShell={onTypeShell} onBackground={onBackground} />
           const state = foldStates?.get(key)
           const loading = item.kind === 'steps' && state === 'loading'
           const expanded = item.kind === 'steps' ? loading : isOpen(key)
@@ -1084,7 +1100,7 @@ export const Transcript = memo(function Transcript({
                 onAgain={readOnly || manager || heldSend || checkingIp || retrying || queuedAgain.has(item.id) ? undefined : onAgain}
                 onFile={onFile}
                 onPicture={picture}
-                onCopyAnswer={copyAnswer}
+                onCopyAnswer={copyAnswer} onRate={onRate}
                 onStopShell={onStopShell}
                 onTypeShell={onTypeShell}
                 onBackground={onBackground}
@@ -1150,7 +1166,7 @@ export const Transcript = memo(function Transcript({
             onAgain={readOnly || manager || heldSend || checkingIp || retrying || queuedAgain.has(item.id) ? undefined : onAgain}
             onFile={onFile}
             onPicture={picture}
-            onCopyAnswer={copyAnswer}
+            onCopyAnswer={copyAnswer} onRate={onRate}
             onStopShell={onStopShell}
             onTypeShell={onTypeShell}
             onBackground={onBackground}
