@@ -48,6 +48,7 @@ Combined product feature list agreed with Alex on 2026-10-04. Describe what Geck
 
 - **Delete a conversation.** Delete it from its card menu or several at once on the board, from the phone's row menu, or from the More menu in an open conversation. It always asks first, because deleting removes Claude Code's own file and nothing keeps a copy. On main, not released.
 - **Rate answers.** Press 👍 or 👎 under a final answer on desktop or phone, press again to take it back, and say what was wrong for a 👎. Each person keeps one rating per answer and sees how others rated it. GeckIt says plainly that answers are measured: every final answer is saved on this computer with its model, versions, skills, cost and who asked, and each rating with it. `geckit ratings` totals them by model and skill, and assistants can explain what is stored and answer questions about the ratings. Manager chat has no thumbs yet. On main, not released.
+- **See which skills an answer used.** Each final answer on desktop and phone ends with the skills the assistant used for it, each with its version, plugin version or file hash, marked inferred when the assistant only read the skill's file. While a turn works, the skills appear on its Still working line as they are used. Pressing a chip under the answer opens that skill's SKILL.md. Claude, Claude in tmux and Codex conversations report skills. On main, not released.
 
 ## iPhone app
 
