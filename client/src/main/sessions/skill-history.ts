@@ -190,11 +190,18 @@ export function skillFooter(run: SkillRun): string {
   return lines.length ? SKILL_HEADING + lines.map(line => '- ' + line).join('\n') : ''
 }
 
+/** The answer with its skills footer, and the SKILL.md of each skill so a client can open the text. */
+export function footed(item: Extract<SessionItem, { kind: 'theirs' }>, run: SkillRun): Extract<SessionItem, { kind: 'theirs' }> {
+  // shortcut: only this conversation's own uses get files; Manager's per-job lines stay plain chips.
+  const files = new Map(run.uses.flatMap(use => use.source && basename(use.source) === 'SKILL.md' && /^(?:\/|~\/|[A-Za-z]:[\\/])/.test(use.source) ? [[use.name, use.source] as const] : []))
+  return { ...item, text: item.text + skillFooter(run), ...(files.size ? { skills: [...files].map(([name, file]) => ({ name, file })) } : {}) }
+}
+
 export function withFooters(items: readonly SessionItem[], history: SkillHistory | undefined): readonly SessionItem[] {
   if (!history?.skillRuns?.length) return items
   const byReply = new Map(history.skillRuns.flatMap(run => run.reply ? [[run.reply, run] as const] : []))
   return items.map(item => {
     const run = byReply.get(item.id)
-    return item.kind === 'theirs' && run && item.text.trim() ? { ...item, text: item.text + skillFooter(run) } : item
+    return item.kind === 'theirs' && run && item.text.trim() ? footed(item, run) : item
   })
 }

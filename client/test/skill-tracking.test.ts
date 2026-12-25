@@ -9,7 +9,7 @@ import { skillBlocks } from '../src/main/channels/slack'
 import { claudeState, readClaude } from '../src/main/sessions/claude-read'
 import { codexSkills, declaredVersion } from '../src/main/sessions/skill-events'
 import type { SkillReport } from '../src/main/sessions/skill-events'
-import { currentSkills, jobLines, withFooters, withSkill } from '../src/main/sessions/skill-history'
+import { currentSkills, footed, jobLines, withFooters, withSkill } from '../src/main/sessions/skill-history'
 import type { SkillHistory } from '../src/main/sessions/skill-history'
 
 const folders: string[] = []
@@ -137,5 +137,15 @@ describe('skill evidence', () => {
     ] })
     expect(skillBlocks('Done.')).toEqual({})
     expect(skillBlocks('x'.repeat(3001) + '\n\nSkills used\n- a (v1)')).toEqual({})
+  })
+
+  it('gives the answer the SKILL.md of each skill with a local file, and none for a tool name', () => {
+    const item = { kind: 'theirs' as const, id: 'r', text: 'Done.' }
+    const uses = [
+      { id: '1', name: 'links', at: 1, kind: 'skill' as const, version: '1', source: '/data/codex-skills/links/SKILL.md' },
+      { id: '2', name: 'remote', at: 2, kind: 'unknown' as const, source: 'mcp__x__load_skill' },
+    ]
+    expect(footed(item, { turn: 't', uses })).toEqual({ ...item, text: 'Done.\n\nSkills used\n- links (v1), remote (unknown)', skills: [{ name: 'links', file: '/data/codex-skills/links/SKILL.md' }] })
+    expect(footed(item, { turn: 't', uses: [uses[1]!] })).not.toHaveProperty('skills')
   })
 })

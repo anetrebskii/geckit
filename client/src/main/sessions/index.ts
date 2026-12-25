@@ -1,4 +1,4 @@
-import { currentSkills, jobLines, skillFooter, withFooters, withSkill } from './skill-history'
+import { currentSkills, footed, jobLines, skillFooter, withFooters, withSkill } from './skill-history'
 import type { SkillHistory, SkillJob, SkillRun } from './skill-history'
 import { observedGoalChecks, waitingForCI } from './goal-safeguard'
 import type { GoalSafeguard } from './goal-safeguard'
@@ -819,7 +819,7 @@ export class Sessions {
     const footer = skillFooter(run)
     if (!footer) return ''
     this.#note(id, { skillTurn: run.turn, skillRuns: [...(current ? runs.slice(0, -1) : runs), run] })
-    this.#tellItems({ id, items: [{ ...item, text: item.text + footer }] })
+    this.#tellItems({ id, items: [footed(item, run)] })
     return footer
   }
 

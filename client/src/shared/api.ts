@@ -109,6 +109,9 @@ export type CardAnswer = 'once' | 'session' | 'no'
  * again as answered, and what the assistant is saying is sent again as it
  * grows. The window never patches an item, it replaces it.
  */
+/** The SKILL.md behind a skill named in an answer's footer, on the computer or host the conversation runs on. */
+export interface SkillFile { readonly name: string; readonly file: string }
+
 export type SessionItem =
   | {
       readonly kind: 'mine'
@@ -122,7 +125,7 @@ export type SessionItem =
       /** Who sent it, where they were signed in. */
       readonly by?: Person
     }
-  | { readonly kind: 'theirs'; readonly id: string; readonly text: string; readonly at?: number; readonly phase?: 'commentary' | 'final_answer' }
+  | { readonly kind: 'theirs'; readonly id: string; readonly text: string; readonly at?: number; readonly phase?: 'commentary' | 'final_answer'; readonly skills?: readonly SkillFile[] }
   | {
       readonly kind: 'did'
       readonly id: string

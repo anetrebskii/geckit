@@ -1,7 +1,7 @@
 import { Fragment, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { isStep, runKey } from '../../../shared/steps'
-import type { BackgroundTask, CardAnswer, ChatSession, SessionCard, SessionImage, SessionItem } from '../../../shared/api'
+import type { BackgroundTask, CardAnswer, ChatSession, SessionCard, SessionImage, SessionItem, SkillFile } from '../../../shared/api'
 import { Icon } from '../ui/Icon'
 import { skillsOf } from '../../../shared/channel-safety'
 import { Code, CopyButton } from './Code'
@@ -285,7 +285,7 @@ function Shell({
 }
 
 /** The footer GeckIt adds to a final answer, drawn as chips: `[Job · ]name (v1, inferred), name (v2)` per line. */
-function SkillsUsed({ lines }: { readonly lines: readonly string[] }): React.JSX.Element | null {
+function SkillsUsed({ lines, files, onFile }: { readonly lines: readonly string[]; readonly files: readonly SkillFile[] | undefined; readonly onFile: (path: string, how: FileHow) => void }): React.JSX.Element | null {
   if (!lines.length) return null
   return (
     <div className="skills-used" aria-label="Skills used">
@@ -296,11 +296,12 @@ function SkillsUsed({ lines }: { readonly lines: readonly string[] }): React.JSX
             {at < 0 ? <Icon name="bolt" size={11} /> : <span className="skills-used-job">{line.slice(0, at)}</span>}
             {line.slice(at < 0 ? 0 : at + 3).split(/(?<=\)), /).map((skill) => {
               const [, name = skill, about] = /^(.*?) \((.*)\)$/.exec(skill) ?? []
-              return (
-                <span key={skill} className="skill-chip" title={skill}>
-                  {name}
-                  {about ? <span className="skill-chip-about">{about}</span> : null}
-                </span>
+              const file = at < 0 || line.startsWith('Manager · ') ? files?.find((one) => one.name === name)?.file : undefined
+              const inside = <>{name}{about ? <span className="skill-chip-about">{about}</span> : null}</>
+              return file === undefined ? (
+                <span key={skill} className="skill-chip" title={skill}>{inside}</span>
+              ) : (
+                <button key={skill} type="button" className="skill-chip" title={file} onClick={() => onFile(file, 'open')}>{inside}</button>
               )
             })}
           </div>
@@ -429,7 +430,7 @@ const Turn = memo(function Turn({
           {item.phase === 'commentary' ? <div className="reply-phase">Progress update</div> : null}
           <div className="theirs" data-said={item.id}>
             <Prose text={skillsOf(item.text).text} />
-            <SkillsUsed lines={skillsOf(item.text).lines} />
+            <SkillsUsed lines={skillsOf(item.text).lines} files={item.skills} onFile={onFile} />
           </div>
         </>
       ) : item.kind === 'did' ? (

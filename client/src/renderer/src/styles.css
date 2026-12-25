@@ -4020,6 +4020,15 @@ html:not(.phone) .mine + .when {
   border-radius: 999px;
 }
 
+button.skill-chip {
+  cursor: pointer;
+}
+
+button.skill-chip:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
 .skill-chip-about {
   font-family: var(--font-ui);
   opacity: 0.75;
