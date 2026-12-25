@@ -486,6 +486,8 @@ export interface ChatSession {
   readonly remote?: string
   /** What Claude Code has running in the background for it. */
   readonly tasks?: readonly BackgroundTask[]
+  /** While a turn works, the skills it has used so far, as lines of the Skills used footer. */
+  readonly skills?: readonly string[]
   readonly goal?: SessionGoal
   /** The goal that held; the card stays where it is and says so. */
   readonly goalMet?: string

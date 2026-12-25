@@ -1,4 +1,4 @@
-import { currentSkills, footed, jobLines, skillFooter, withFooters, withSkill } from './skill-history'
+import { currentSkills, footed, jobLines, liveSkills, skillFooter, withFooters, withSkill } from './skill-history'
 import type { SkillHistory, SkillJob, SkillRun } from './skill-history'
 import { observedGoalChecks, waitingForCI } from './goal-safeguard'
 import type { GoalSafeguard } from './goal-safeguard'
@@ -1814,6 +1814,7 @@ export class Sessions {
         ...(this.#waitsForTask(id) ? { waitsForTask: true as const } : {}),
         ...(note?.prepared === undefined ? {} : { prepared: true as const }),
         ...(live?.state !== 'working' || live.retryNotice === undefined ? {} : { retryNotice: live.retryNotice }),
+        ...(live?.state === 'working' ? liveSkills(note) : {}),
         ...(note?.delivery === undefined ? {} : { delivery: note.delivery }),
         ...(this.isManager(id) ? { manager: true as const } : {}),
         ...(note?.managerOwner === undefined ? {} : { managerManaged: true as const }),
@@ -4897,7 +4898,9 @@ export class Sessions {
         if (live.vpnPaused || live.summarising || (live.state !== 'working' && live.state !== 'asks')) return
         live.skillTurn ??= randomUUID()
         const changed = withSkill(this.#deps.notes.all()[live.id], live.skillTurn, live.root, signal.use, this.#now())
-        if (changed) this.#note(live.id, changed)
+        if (!changed) return
+        this.#note(live.id, changed)
+        this.#changed()
         return
       }
       case 'started':

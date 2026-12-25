@@ -185,8 +185,19 @@ export function jobLines(jobs: readonly SkillJob[], lookup: Lookup, manager?: st
   return lines
 }
 
+function skillLines(run: SkillRun): readonly string[] {
+  return run.lines ?? (run.uses.length ? [list(run.uses)] : [])
+}
+
+/** The skills of the turn still running, for its working line, before the footer exists. */
+export function liveSkills(history: SkillHistory | undefined): { readonly skills?: readonly string[] } {
+  const run = currentSkills(history)
+  const lines = run === undefined || run.reply !== undefined ? [] : skillLines(run)
+  return lines.length ? { skills: lines } : {}
+}
+
 export function skillFooter(run: SkillRun): string {
-  const lines = run.lines ?? (run.uses.length ? [list(run.uses)] : [])
+  const lines = skillLines(run)
   return lines.length ? SKILL_HEADING + lines.map(line => '- ' + line).join('\n') : ''
 }
 

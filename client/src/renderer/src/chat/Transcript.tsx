@@ -612,6 +612,7 @@ export const Transcript = memo(function Transcript({
   queued,
   heldSend = false,
   tasks,
+  skills,
   onTasks,
   seek,
   earlier = 0,
@@ -646,6 +647,8 @@ export const Transcript = memo(function Transcript({
   readonly heldSend?: boolean
   /** What Claude Code has in the background for it, and opening the dialog that lists it. */
   readonly tasks: readonly BackgroundTask[] | undefined
+  /** The skills the working turn has used so far, shown on its working line before the answer carries them. */
+  readonly skills?: readonly string[] | undefined
   readonly onTasks: (open: boolean) => void
   /** A message to go to once this conversation is read, found by the words searched for. */
   readonly seek?: Seek | undefined
@@ -1136,6 +1139,7 @@ export const Transcript = memo(function Transcript({
               </span>
               <span className="what">Still working</span>
             </div>
+            <SkillsUsed lines={skills ?? []} files={undefined} onFile={onFile} />
           </div>
         ) : null}
 

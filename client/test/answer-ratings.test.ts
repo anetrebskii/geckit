@@ -67,6 +67,20 @@ describe('answer records', () => {
   })
 })
 
+describe('skills while a turn works', () => {
+  it('shows each skill on the working row as it is used, then moves the list to the final answer', async () => {
+    const built = build()
+    const id = await built.sessions.send({ root: ROOT, mode: 'manual', text: 'make a reel' })
+    const row = async () => (await built.sessions.list([ROOT])).find((one) => one.id === id)
+    built.hear(id, [{ kind: 'theirs', id: 'progress', text: 'Starting.' }], [{ kind: 'skill', use: { id: 'call-1', name: 'create-reels', version: '3' } }])
+    expect((await row())?.skills).toEqual(['create-reels (v3)'])
+    built.hear(id, [{ kind: 'theirs', id: 'answer', text: 'Done.' }], [{ kind: 'ended', how: 'done' }])
+    expect((await row())?.skills).toBeUndefined()
+    const shown = built.told.flatMap((one) => one.items).filter((item) => item.kind === 'theirs' && item.id === 'answer').at(-1)
+    expect(shown?.kind === 'theirs' ? shown.text : undefined).toBe('Done.\n\nSkills used\n- create-reels (v3)')
+  })
+})
+
 describe('rating an answer', () => {
   it('keeps one rating per account or device, knows the asker, and takes a rating back', async () => {
     const built = build()

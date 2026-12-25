@@ -90,7 +90,7 @@ function Preview(): React.JSX.Element {
     <div className="talk" style={{ flex: 1, minHeight: 0, minWidth: 0, width: '100%' }}>
       <header className="talk-head"><strong>{session.title}</strong><span className="place">geckit / client</span></header>
       <div className="talk-main">
-        <div className="talk-column"><Transcript at={session.id} items={items} working onAnswer={noop} onAgain={noop} onFile={noop} onStopShell={noop} onTypeShell={noop} onBackground={noop} onContinue={noop} onRetry={noop} tasks={undefined} onTasks={noop} find={query.has('find') ? 0 : undefined} onFindClose={noop} />
+        <div className="talk-column"><Transcript at={session.id} items={items} working onAnswer={noop} onAgain={noop} onFile={noop} onStopShell={noop} onTypeShell={noop} onBackground={noop} onContinue={noop} onRetry={noop} tasks={undefined} skills={query.has('skills') ? ['create-reels (v3), plan-day (v1, inferred)'] : undefined} onTasks={noop} find={query.has('find') ? 0 : undefined} onFindClose={noop} />
           <Composer chat={fake} onChecklist={phone ? undefined : () => setShown(!shown)} checklistShown={shown} />
         </div>
         {shown && !phone ? <TaskChecklistEditor key={session.id} panel goal={session.goal?.condition} checklist={shownChecklist(session.checklist, session.goal?.condition, session.goalMet)} onSave={(next, typing) => fake.setChecklist(session.id, next, typing)} onClear={() => fake.setChecklist(session.id, { items: [] })} onClose={() => setShown(false)} saveAs={{ settings, change: fake.change, title: session.title, root: session.root }} below={query.has('links') ? <ConversationLinks links={LINKS} /> : undefined} /> : null}

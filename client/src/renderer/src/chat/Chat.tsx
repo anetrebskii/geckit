@@ -1013,6 +1013,7 @@ export function Chat(): React.JSX.Element {
                 queued={chat.session?.queued}
                 heldSend={chat.session?.heldSend === true}
                 tasks={chat.session?.tasks}
+                skills={chat.session?.skills}
                 onTasks={chat.showTasks}
                 seek={seek}
                 earlier={chat.earlier}
