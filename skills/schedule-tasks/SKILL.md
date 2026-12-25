@@ -9,6 +9,12 @@ description: Create, edit and inspect GeckIt scheduled jobs, CRON schedules, sho
 
 Inspect or schedule a worker assignment or Manager request saved as a GeckIt shortcut. Use the product scheduler, not an OS crontab or a provider-specific automation.
 
+## Offering a follow-up
+
+Before recommending specific future work, verify this turn. Use `GECKIT_SOURCE_CLI` when set. Take `session` from `{{said}} employees current` even if unassigned. Run `{{said}} sessions show --id <session> --last 1`. For a bare Claude UUID, also accept `plugin:claude-tmux:<UUID>` via the same lookup. Require matching `session.id`, `session.held` true and `session.state` equal to `working`.
+
+Only then ask once whether to schedule it in the GeckIt calendar, giving timing and expected outcome. Skip unverified, already scheduled or declined offers. Wait for consent before saving.
+
 ## Inspect a job or channel update
 
 For a read-only question, use [job versions and channel runs](references/schedules.md) on the computer that owns the schedule. Identify the job by ID. Report the current version, the requested differences or the version that produced a specific result. Stop after inspection. Never run or edit a job to answer a history question.
