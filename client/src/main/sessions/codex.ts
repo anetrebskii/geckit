@@ -12,6 +12,7 @@ import type { Held, ClaudeOptions } from './claude'
 import type { Conversation, Found } from './disk'
 import type { Driver, Heard, Signal } from './heard'
 import { askId } from './heard'
+import { codexSkills } from './skill-events'
 import { codexHistory, codexItem } from './codex-read'
 import { codexOptions, nativeSessionGoal } from './codex-protocol'
 import { browserBridgeOn, browserFolder } from '../../cli/browser'
@@ -526,6 +527,10 @@ export class CodexSessions {
             // A finished item takes no more deltas or approvals, and a held conversation lives for hours.
             if (event.method === 'item/completed') items.delete(item.id)
             else items.set(item.id, item)
+            if (event.method === 'item/completed') {
+              const uses = codexSkills(item)
+              if (uses.length) signals(...uses)
+            }
             if (item.type === 'userMessage') return
             clearRetry()
             const read = codexItem(item, options.root, event.method === 'item/started')

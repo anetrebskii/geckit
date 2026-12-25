@@ -1,8 +1,10 @@
 import type { BackgroundTask, CardAnswer, PlanUsage, ProviderUsage, ReasoningEffort, SessionGoal, SessionImage, SessionItem, SessionSpend } from '../../shared/api'
+import type { SkillReport } from './skill-events'
 import type { Wanted } from './rule'
 
 /** What a session hears from the process holding it. */
 export type Signal =
+  | { readonly kind: 'skill'; readonly use: SkillReport }
   | {
       readonly kind: 'started'
       readonly session: string

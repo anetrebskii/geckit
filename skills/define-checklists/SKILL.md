@@ -1,5 +1,6 @@
 ---
 name: define-checklists
+version: 1
 description: Define, revise or remove saved GeckIt task checklists, shared or for one folder - ordered results a task must reach, each with an optional description and check. Use when asked to create a checklist, workflow or definition of done, or to set a folder's default checklist.
 ---
 

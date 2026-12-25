@@ -1,5 +1,6 @@
 ---
 name: manage-worker-lifecycle
+version: 1
 description: Coordinate a GeckIt Manager worker from a request through verified Done. Use for assigning work, correcting active or completed tasks, choosing reuse versus a new worker, and checking completion.
 ---
 
@@ -30,7 +31,7 @@ If the original assignment is absent from retained context and the bounded messa
 
 ## Output
 
-Reply in the person's language with the worker, assignment or correction, observed status, evidence and remaining blocker. Keep dispatch acceptance separate from completed work. While waiting, end the turn; avoid polling and duplicate assignments.
+In the person's language, report each worker's assignment or correction, status, evidence and blockers. GeckIt attaches skill versions per run automatically. Distinguish dispatch from completion. End turns while waiting without polling or reassigning.
 
 ## Verification
 

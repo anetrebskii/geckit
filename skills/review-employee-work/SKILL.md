@@ -1,5 +1,6 @@
 ---
 name: review-employee-work
+version: 1
 description: Review an assigned GeckIt employee's prior work using employee memory, original requests, corrections and current artifacts. Use before repeating work, revisiting an earlier result, checking past decisions or addressing feedback on completed work. Employee setup belongs to manage-employees; Manager assignment and board closure use their coordination skills.
 ---
 

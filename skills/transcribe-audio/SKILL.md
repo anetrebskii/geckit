@@ -1,5 +1,6 @@
 ---
 name: transcribe-audio
+version: 1
 description: Transcribe speech in audio or video files locally using GeckIt's bundled Whisper. Use when asked for a transcript, timestamped text or subtitles from a recording.
 ---
 

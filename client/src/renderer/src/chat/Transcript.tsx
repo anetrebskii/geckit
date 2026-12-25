@@ -3,6 +3,7 @@ import { Fragment, memo, useCallback, useContext, useEffect, useId, useLayoutEff
 import { isStep, runKey } from '../../../shared/steps'
 import type { BackgroundTask, CardAnswer, ChatSession, SessionCard, SessionImage, SessionItem } from '../../../shared/api'
 import { Icon } from '../ui/Icon'
+import { skillsOf } from '../../../shared/channel-safety'
 import { Code, CopyButton } from './Code'
 import { Preview } from './Preview'
 import { ElicitationForm } from './Elicitation'
@@ -283,7 +284,33 @@ function Shell({
   )
 }
 
-function Note({ item }: { readonly item: Extract<SessionItem, { kind: 'note' }> }): React.JSX.Element {
+/** The footer GeckIt adds to a final answer, drawn as chips: `[Job · ]name (v1, inferred), name (v2)` per line. */
+function SkillsUsed({ lines }: { readonly lines: readonly string[] }): React.JSX.Element | null {
+  if (!lines.length) return null
+  return (
+    <div className="skills-used" aria-label="Skills used">
+      {lines.map((line, index) => {
+        const at = line.indexOf(' · ')
+        return (
+          <div key={index} className="skills-used-line">
+            {at < 0 ? <Icon name="bolt" size={11} /> : <span className="skills-used-job">{line.slice(0, at)}</span>}
+            {line.slice(at < 0 ? 0 : at + 3).split(/(?<=\)), /).map((skill) => {
+              const [, name = skill, about] = /^(.*?) \((.*)\)$/.exec(skill) ?? []
+              return (
+                <span key={skill} className="skill-chip" title={skill}>
+                  {name}
+                  {about ? <span className="skill-chip-about">{about}</span> : null}
+                </span>
+              )
+            })}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function Note({ item }:{ readonly item: Extract<SessionItem, { kind: 'note' }> }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const summary = item.note === 'summarised'
   return (
@@ -401,7 +428,8 @@ const Turn = memo(function Turn({
         <>
           {item.phase === 'commentary' ? <div className="reply-phase">Progress update</div> : null}
           <div className="theirs" data-said={item.id}>
-            <Prose text={item.text} />
+            <Prose text={skillsOf(item.text).text} />
+            <SkillsUsed lines={skillsOf(item.text).lines} />
           </div>
         </>
       ) : item.kind === 'did' ? (
@@ -440,7 +468,7 @@ const Turn = memo(function Turn({
         item.kind === 'steps' ? null : <Note item={item} />
       )}
       {at === undefined || when === undefined ? null : (
-        <When at={at} said={when} onCopy={item.kind === 'theirs' ? () => onCopyAnswer(item.id, item.text) : undefined} />
+        <When at={at} said={when} onCopy={item.kind === 'theirs' ? () => onCopyAnswer(item.id, skillsOf(item.text).text) : undefined} />
       )}
     </div>
   )

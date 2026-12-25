@@ -1,3 +1,5 @@
+import { currentSkills, jobLines, skillFooter, withFooters, withSkill } from './skill-history'
+import type { SkillHistory, SkillJob, SkillRun } from './skill-history'
 import { observedGoalChecks, waitingForCI } from './goal-safeguard'
 import type { GoalSafeguard } from './goal-safeguard'
 import type { TimeMessageInput } from '../../shared/time'
@@ -6,7 +8,7 @@ import { assertProviderAvailable, prepareProvider, providerPreparing } from '../
 import { mergeTasks, taskTerminal } from '../../shared/background-tasks'
 import type { Employee, EmployeeConversation } from '../../shared/employees'
 import { createHash, randomUUID } from 'node:crypto'
-import { managerContext, managerHistoryItem, managerNote, managerVisibleItem } from '../manager-protocol'
+import { managerContext, managerHistoryItem, managerMessage, managerNote, managerVisibleItem } from '../manager-protocol'
 import { MANAGER_CHAT_GUIDANCE } from '../../shared/manager'
 import type { Actor } from '../../shared/account'
 import { identityMap } from '../../core/identities'
@@ -129,7 +131,7 @@ import {
 /** One reader of a conversation, and when the answer they read last was finished. */
 export interface ReadMark { readonly by: Actor; readonly at: number }
 
-export interface SessionNote extends KeptLinks {
+export interface SessionNote extends KeptLinks, SkillHistory {
   /** Who started it, and who sent each message. People are kept by ID alone, and named by `core/identities.ts` as rows and messages go out. */
   readonly by?: Actor
   readonly said?: readonly SaidBy[]
@@ -377,6 +379,8 @@ type GuardOwner = Readonly<Pick<Live, 'guardGeneration'>> & { readonly live: Liv
 type GuardAttempt = GuardOwner & { readonly deadline: number; readonly destination?: GuardOwner }
 
 interface Live {
+  skillTurn?: string
+  skillReply?: string
   retryNotice?: ChatSession['retryNotice']
   checkingIp: boolean
   guardGeneration: number
@@ -631,7 +635,7 @@ const conversations = (count: number): string => (count === 1 ? 'a conversation'
 
 export class Sessions {
   #managerItems: ((items: SessionItems, note: string | undefined) => void) | undefined
-  #managerOutput: ((id: string, text: string) => void) | undefined
+  #managerOutput: ((id: string, text: string, reply?: string) => void) | undefined
   #managerSend: ((message: SessionMessage) => Promise<string>) | undefined
   readonly #managerMessages = new WeakSet<SessionMessage>()
   readonly #managerIds = new Set<string>()
@@ -770,7 +774,7 @@ export class Sessions {
 
   #threadName: ((thread: string) => ManagerThreadName | undefined) | undefined
 
-  managerOutput(heard: (id: string, text: string) => void): void {
+  managerOutput(heard: (id: string, text: string, reply?: string) => void): void {
     this.#managerOutput = heard
   }
 
@@ -788,7 +792,36 @@ export class Sessions {
     return owner === undefined ? {} : { managerThread: owner }
   }
 
-  #named(id: string, items: readonly SessionItem[]): SessionItem[] { return namedItems(items, this.#deps.notes.all()[id]?.said, this.#people.named) }
+  #named(id: string, items: readonly SessionItem[]): SessionItem[] {
+    const notes = this.#deps.notes.all()
+    return namedItems(withFooters(items, notes[id]), notes[id]?.said, this.#people.named)
+  }
+
+  #beginSkills(live: Live, turn: string): void {
+    live.skillTurn = turn
+    delete live.skillReply
+    if (this.#deps.notes.all()[live.id]?.skillRuns?.length) this.#note(live.id, { skillTurn: turn })
+  }
+
+  /** Bind only the final visible answer. Keep the raw provider transcript and Manager commands untouched. */
+  finishSkills(id: string, reply: string | undefined, jobs?: readonly SkillJob[]): string {
+    const live = this.#live.get(id)
+    if (!live || !reply || !live.skillTurn) return ''
+    const item = live.items.get(reply)
+    if (item?.kind !== 'theirs') return ''
+    const notes = this.#deps.notes.all()
+    const history = notes[id]
+    const current = currentSkills(history)
+    if (!current && !jobs?.length) return ''
+    const runs = history?.skillRuns ?? []
+    const uses = current?.uses ?? []
+    const run: SkillRun = { turn: live.skillTurn, uses, reply, ...(jobs ? { jobs, lines: jobLines(jobs, key => notes[key], id, uses) } : {}) }
+    const footer = skillFooter(run)
+    if (!footer) return ''
+    this.#note(id, { skillTurn: run.turn, skillRuns: [...(current ? runs.slice(0, -1) : runs), run] })
+    this.#tellItems({ id, items: [{ ...item, text: item.text + footer }] })
+    return footer
+  }
 
   /** Keeps who sent a message, for when it is read back from the assistant's own file. */
   #saidBy(id: string, message: SessionMessage): void {
@@ -797,7 +830,7 @@ export class Sessions {
 
   #tellItems(items: SessionItems): void {
     if (this.isManager(items.id)) this.#managerItems?.({ ...items, items: items.items.map((item) => managerVisibleItem(managerHistoryItem(item))) }, items.items.flatMap((item) => item.kind === 'theirs' ? [managerNote(item.text)] : []).filter((note) => note !== undefined).at(-1))
-    else this.#deps.items({ ...items, items: this.#named(items.id, items.items) })
+    else this.#deps.items({ ...items, items: namedItems(items.items, this.#deps.notes.all()[items.id]?.said, this.#people.named) })
   }
 
   isManager(id: string): boolean { return this.#managerIds.has(id) || this.#deps.notes.all()[id]?.managerPrompt !== undefined }
@@ -1184,7 +1217,7 @@ export class Sessions {
   }
 
   #note(id: string, change: SessionNote, attribution?: StatusAttribution): void {
-    if (this.#live.get(id)?.question === true && change.managerPrompt === undefined && this.#deps.notes.all()[id]?.managerPrompt === undefined) return
+    if (this.#live.get(id)?.question === true && change.skillTurn === undefined && change.managerPrompt === undefined && this.#deps.notes.all()[id]?.managerPrompt === undefined) return
     this.#deps.notes.set(id, { ...this.#deps.notes.all()[id], ...change }, attribution)
   }
 
@@ -3397,6 +3430,7 @@ export class Sessions {
     delete live.contextMeasuredAt
     live.summarising = message.text.trim().split(/\s/, 1)[0] === '/compact'
     live.last = mine.id
+    this.#beginSkills(live, mine.id)
 
     // A session runs on a plan or not at all. Asked of the tool again here,
     // where something is about to be started, because what the window was told
@@ -4430,7 +4464,7 @@ export class Sessions {
         }
         gone.push(id)
         this.#rows.delete(id)
-        const { boardRow: _boardRow, prepared: _prepared, unborn: _unborn, managerOwner: _owner, managerThread: _thread, managerRequestSource: _telegramSource, managerUntracked: _untracked, managerOperation: _operation, ...kept } = this.#deps.notes.all()[id] ?? {}
+        const { boardRow: _boardRow, prepared: _prepared, unborn: _unborn, managerOwner: _owner, managerThread: _thread, managerRequestSource: _telegramSource, managerUntracked: _untracked, managerOperation: _operation, skillRuns: _skills, skillTurn: _turn, ...kept } = this.#deps.notes.all()[id] ?? {}
         try { this.#deps.notes.set(id, { ...kept, hidden: true, deleted: true }) } catch (error) {
           this.#changed()
           throw new Error('The provider confirmed deletion, but local cleanup could not be saved. Do not repeat deletion; inspect the host notes store.', { cause: error })
@@ -4700,7 +4734,12 @@ export class Sessions {
       const was = live.items.get(item.id)
       return { ...item, at: was?.kind === 'theirs' && was.at !== undefined ? was.at : now }
     })
-    for (const id of heard.gone) live.items.delete(id)
+    if (heard.signals.some(signal => signal.kind === 'begun') && live.state !== 'working' && live.state !== 'asks') this.#beginSkills(live, randomUUID())
+    for (const id of heard.gone) {
+      live.items.delete(id)
+      if (live.skillReply === id) delete live.skillReply
+    }
+    for (const item of items) if (item.kind === 'theirs' && item.phase !== 'commentary' && item.text.trim()) live.skillReply = item.id
     for (const item of items) live.items.set(item.id, item)
     // What a turn says as it goes does not date the conversation: two of them
     // working would trade places in the list every second. A message sent, a
@@ -4708,6 +4747,7 @@ export class Sessions {
     if (items.length > 0 || heard.gone.length > 0) {
       this.#tellItems({ id: live.id, items, ...(heard.gone.length > 0 ? { gone: heard.gone } : {}) })
     }
+    const previousSkills = this.#deps.notes.all()[live.id]?.skillRuns
     for (const signal of heard.signals) this.#signal(live, signal)
     const ended = heard.signals.find((signal) => signal.kind === 'ended')
     if (live.compaction !== undefined && ended?.kind === 'ended') {
@@ -4718,9 +4758,13 @@ export class Sessions {
     } else if (this.#deps.notes.all()[live.id]?.managerPrompt !== undefined && ended?.kind === 'ended' && ended.how === 'done') {
       const all = [...live.items.values()]
       const last = all.findLastIndex((item) => item.kind === 'mine')
-      this.#managerOutput?.(live.id, all.slice(last + 1).flatMap((item) => item.kind === 'theirs' ? [item.text] : []).join('\n\n'))
+      const output = all.slice(last + 1).filter(item => item.kind === 'theirs')
+      const reply = output.findLast(item => item.phase !== 'commentary' && managerMessage(item.text) !== '')
+      this.#managerOutput?.(live.id, output.map(item => item.text).join('\n\n'), reply?.id)
     }
-    if (!sameWork(workBefore, live.items.workItems)) this.#changed()
+    const note = this.#deps.notes.all()[live.id]
+    const progress = !ended && previousSkills !== note?.skillRuns && (note?.managerOwner === 'manager' || note?.managerPrompt !== undefined)
+    if (progress || !sameWork(workBefore, live.items.workItems)) this.#changed()
   }
 
   /**
@@ -4761,6 +4805,7 @@ export class Sessions {
     live.stands = ''
     live.said = ''
     live.last = undefined
+    this.#beginSkills(live, randomUUID())
     live.used = undefined
     live.spent = undefined
     live.window = undefined
@@ -4783,6 +4828,13 @@ export class Sessions {
     if ((signal.kind === 'doing' || signal.kind === 'held' || signal.kind === 'asks' || signal.kind === 'resolved') && this.#deps.notes.all()[live.id]?.goalSafeguard?.pause !== undefined) return
     if (live.vpnPaused && (signal.kind === 'started' || signal.kind === 'doing' || signal.kind === 'said' || signal.kind === 'begun' || signal.kind === 'held' || signal.kind === 'asks' || signal.kind === 'resolved' || signal.kind === 'task')) return
     switch (signal.kind) {
+      case 'skill': {
+        if (live.vpnPaused || live.summarising || (live.state !== 'working' && live.state !== 'asks')) return
+        live.skillTurn ??= randomUUID()
+        const changed = withSkill(this.#deps.notes.all()[live.id], live.skillTurn, live.root, signal.use, this.#now())
+        if (changed) this.#note(live.id, changed)
+        return
+      }
       case 'started':
         // The tool's own word for what it is answering on, which knows about a
         // key helper in its settings where `auth status` does not.
@@ -5101,6 +5153,7 @@ export class Sessions {
     }
     const now = this.#now()
     const completedTurn = signal.how === 'done' && (live.state === 'working' || live.state === 'asks') && !live.summarising
+    if (completedTurn && !this.isManager(live.id)) this.finishSkills(live.id, live.skillReply)
     const items: SessionItem[] = []
     // A card nobody answered is not waiting on anybody any more.
     const gone = [...live.asks.keys()].map(cardId)

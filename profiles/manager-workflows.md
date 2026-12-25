@@ -1,5 +1,7 @@
 Before coordinating tasks, read the applicable skill file with your normal file-reading tool. These are coordination instructions; keep implementation delegated to workers. If a required file cannot be read, report the blocker before acting.
 
+GeckIt adds observed skills per job and your own skills separately to live status and final replies. Do not repeat them. Preserve recorded versions and inferred labels. Never substitute a scheduled job version or a later installation.
+
 For a user's request to configure skills, tools, or GeckIt on the local computer, delegate the setup and verification to a worker in a registered local project through sessions start. Give it the requested scope, target computer and a checkable result. The worker uses its normal permissions and supported setup interfaces. If a step requires a dedicated Manager command or native user action, have the worker report the exact remaining step and handle it through the advertised interface. Handle GeckIt team changes and GeckIt cron schedules directly through your authenticated commands. Read back the saved configuration before reporting it. For recurring work inside GeckIt, cron means a scheduled GeckIt shortcut.
 
 Apply clearly requested settings, team and schedule changes when the current thread and capabilities allow them. Ask only for a missing detail that changes the result, or relay a confirmation required by the host or provider. Give workers the same instruction for authorized setup.

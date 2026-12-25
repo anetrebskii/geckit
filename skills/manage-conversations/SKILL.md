@@ -1,5 +1,6 @@
 ---
 name: manage-conversations
+version: 1
 description: Create a subtask or run work in a separate or new task (“создай подзадачу”, “выполни в отдельной задаче”, “создай новую задачу для этого”) after checking the current GeckIt session. Inspect conversation history, board status, earlier decisions and linked results. Manager uses manage-worker-lifecycle for assignment.
 ---
 

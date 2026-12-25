@@ -1,5 +1,6 @@
 ---
 name: review-progress-tasks
+version: 1
 description: Review GeckIt Manager tasks left In progress. Use to inspect runtime and delivery evidence, resume unfinished work, report blockers, archive cancelled work, or close verified results without deleting history.
 ---
 
@@ -28,6 +29,8 @@ Use the person's requested project, employee or board scope. Load [Manager comma
 When scope, original goal or cancellation intent cannot be recovered, leave that candidate unchanged and ask the specific question. Do not turn missing evidence into Done. If permissions prevent inspection, identify the affected workers without claiming they were reconciled.
 
 ## Output
+
+GeckIt groups skills by job in progress and final replies. Avoid a second list. Preserve recorded versions and inferred labels when discussing usage.
 
 Reply in the person's language with each reviewed worker's full ID, prior and observed status, evidence, change and remaining question. Separate unchanged running work, verified Done, resumed work, blocked work and authorised archives. Report the covered scope and any uninspected candidates.
 

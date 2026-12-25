@@ -1,3 +1,4 @@
+import { channelReply } from '../shared/channel-safety'
 import type { TimeDevice, TimeMessage } from '../shared/time'
 import type { ChannelSend, Json } from './channels/channel-api'
 import type { ChannelFileSender } from './channels/channel-files'
@@ -29,6 +30,8 @@ import { ManagerDecisionFailure, managerApproval } from './manager-approvals'
 import type { ManagerApproval } from './manager-approvals'
 import { managerOutput, INVALID_MANAGER_COMMAND, MANAGER_INSTRUCTIONS } from './manager-protocol'
 import type { ManagerCommand } from './manager-protocol'
+import { jobLines, skillJob } from './sessions/skill-history'
+import type { SkillJob } from './sessions/skill-history'
 import type { NotesStore, Sessions } from './sessions'
 import type { Shares } from './shares'
 import { limitReply } from './sessions/wording'
@@ -43,6 +46,7 @@ interface Message extends Pick<ChannelSend, 'sender' | 'messageId' | 'timeSource
   readonly text: string
   readonly thread?: string
   readonly workers?: ManagerReplyOrigin['workers']
+  readonly skillJobs?: readonly SkillJob[]
   readonly attachments?: readonly ChannelAttachment['id'][]
   readonly completed?: boolean
   readonly request?: ManagerRequestSource
@@ -161,8 +165,9 @@ interface Live {
   /** What Manager last said in a status block while it works on a message, and since when it has worked on it. */
   note?: string | undefined
   since?: number | undefined
+  skillJobs?: readonly SkillJob[]
   /** What Manager wrote in a turn that also ran commands, posted once the chain of command results ends. */
-  held?: { readonly text: string; readonly origin: ManagerReplyOrigin } | undefined
+  held?: { readonly text: string; readonly origin: ManagerReplyOrigin; readonly reply: string | undefined } | undefined
 }
 
 export interface ManagerCliContext {
@@ -282,7 +287,7 @@ export class Manager {
       for (const listener of this.#itemListeners) listener(items)
     })
     deps.sessions.managerSend(() => Promise.reject(new Error(MANAGER_CHAT_GUIDANCE)))
-    deps.sessions.managerOutput((id, text) => {
+    deps.sessions.managerOutput((id, text, reply) => {
       const thread = this.#threadOfSession(id)
       if (thread === undefined) return
       const live = this.#l(thread)
@@ -290,7 +295,7 @@ export class Manager {
       live.processingOutput = true
       const input = live.activeInput
       live.activeInput = undefined
-      live.processing = live.processing.then(() => id === this.#state(thread).sessionId ? this.#output(thread, id, text, input) : undefined).catch((error: Error) => this.#fail(thread, error.message)).finally(() => { live.processingOutput = false; this.#emit(); void this.#dispatch(thread) })
+      live.processing = live.processing.then(() => id === this.#state(thread).sessionId ? this.#output(thread, id, text, input, reply) : undefined).catch((error: Error) => this.#fail(thread, error.message)).finally(() => { live.processingOutput = false; this.#emit(); void this.#dispatch(thread) })
     })
     if (this.#record.config.enabled && !this.#record.paused && this.#record.error === undefined) queueMicrotask(() => this.#reconcile('GeckIt restarted. Restore coordination from durable ownership and decisions, then reconcile fresh CLI task state. Do not replay old operations.'))
     for (const thread of this.#threadIds()) if (this.#state(thread).error !== undefined) queueMicrotask(() => { this.#awaitLimit(thread); this.#scheduleRecovery(thread) })
@@ -380,6 +385,14 @@ export class Manager {
     const working = session?.state === 'working' || live.dispatching || live.awaitingOutput || hold !== 'limit-reset' && this.#record.inbox.some((message) => message.state !== 'sent' && this.#threadOf(message) === thread)
     const manager = session?.state === 'working' || live.processingOutput ? 'working' : working ? 'received' : undefined
     if (manager !== undefined) live.since ??= Date.now()
+    const owned = workers.filter(one => this.#ownerThread(one.id) === thread)
+    const notes = this.#deps.notes.all()
+    const jobs = owned.flatMap(one => one.state === 'working' ? skillJob(one, notes[one.id]) : [])
+    if (manager && session) {
+      jobs.push(...(live.skillJobs ?? []).filter(job => job.session === session.id || owned.some(one => one.id === job.session)))
+      if (session.state === 'working') jobs.push(...skillJob({ id: session.id, title: 'Manager' }, notes[session.id]))
+    }
+    const skills = jobLines(jobs, id => notes[id], session?.id)
     const at = Math.max(record?.at ?? 0, ...this.#record.inbox.filter((message) => this.#threadOf(message) === thread).map((message) => message.at))
     return {
       id: thread,
@@ -404,7 +417,8 @@ export class Manager {
       ...(state.error !== undefined ? { error: state.error } : off !== undefined ? { error: off } : {}),
       ...(closed === undefined ? {} : { closed }),
       at,
-      owns: workers.filter((one) => this.#ownerThread(one.id) === thread).map((one) => one.id),
+      owns: owned.map(one => one.id),
+      ...(skills.length ? { skills } : {}),
     }
   }
 
@@ -820,6 +834,11 @@ export class Manager {
     if (this.shared(thread) && this.#deps.threadAllowed?.(thread) === false) throw new Error('This shared connection is no longer authorized.')
     if (this.shared(thread) && !this.#record.inbox.some((one) => one.id === id) && this.#record.inbox.filter((one) => this.#threadOf(one) === thread && one.completed !== true).length >= SHARED_QUEUE_LIMIT) throw new Error('Queue full (100 requests). Wait for work to finish, then send again.')
     const epoch = this.#epoch(thread)
+    // Freeze run IDs before dispatch can yield to another request in the same worker.
+    const skillJobs = workers.flatMap(id => {
+      const worker = this.#sessions.find(one => one.id === id)
+      return worker && this.manages(id) && this.#ownerThread(id) === thread ? skillJob(worker, this.#deps.notes.all()[id]) : []
+    })
     const session = await this.open(thread)
     if (epoch !== this.#epoch(thread) || session !== this.#state(thread).sessionId) throw new Error('Manager conversation changed. Nothing was queued.')
     if (!authorized() || this.#deps.threadAllowed?.(thread) === false) throw new Error('This channel connection is no longer authorized.')
@@ -829,7 +848,7 @@ export class Manager {
     const language = source === 'event' ? undefined : heard(text)
     if (language !== undefined && language !== this.#state(thread).language) this.#saveThread(thread, { language })
     const known = this.#record.inbox.some((one) => one.id === id)
-    if (!known) this.#save({ inbox: [...this.#record.inbox, { id, text: literal, ...(thread === MAIN ? {} : { thread }), source, workers, ...channelMessage, ...(request === undefined ? {} : { request }), ...(commandScope === undefined ? {} : { commandScope }), ...(requests.length === 0 ? {} : { requests }), ...(attachments.length === 0 ? {} : { attachments }), at: Date.now(), state: 'queued' }] })
+    if (!known) this.#save({ inbox: [...this.#record.inbox, { id, text: literal, ...(thread === MAIN ? {} : { thread }), source, workers, ...(skillJobs.length ? { skillJobs } : {}), ...channelMessage, ...(request === undefined ? {} : { request }), ...(commandScope === undefined ? {} : { commandScope }), ...(requests.length === 0 ? {} : { requests }), ...(attachments.length === 0 ? {} : { attachments }), at: Date.now(), state: 'queued' }] })
     if (!known) this.#deps.messageAccepted?.({
       session, manager: thread, source, via: source === 'channel' ? this.#threadRecord(thread)?.channel.replace(/^channel:/, '') ?? 'geckit' : 'geckit',
       chars: text.length, id: channelMessage?.messageId ?? id, by: channelMessage?.sender?.id ?? (source === 'desktop' || source === 'phone' ? 'you' : undefined),
@@ -926,6 +945,7 @@ export class Manager {
     const epoch = this.#epoch(thread)
     try {
       this.#assertEnabled(thread)
+      live.skillJobs = [...(next.source === 'cli' && this.#sameCommandScope(next, thread, this.#commandScope(thread)) ? live.skillJobs ?? [] : []), ...group.flatMap(one => one.skillJobs ?? [])]
       live.activeInput = next
       live.activeRequests = group.flatMap((one) => this.#requests(one))
       const commandScope = next.source === 'cli' ? undefined : next.source === 'event' ? next.commandScope : next.id
@@ -989,18 +1009,21 @@ export class Manager {
     return this.view()
   }
 
-  async #output(thread: string, session: string, text: string, input: Message | undefined): Promise<void> {
+  async #output(thread: string, session: string, text: string, input: Message | undefined, reply: string | undefined): Promise<void> {
     this.#cancelRecovery(thread)
     const live = this.#l(thread)
     const requests = live.activeRequests
     const { commands, visible, malformed } = managerOutput(text)
     const origin = this.#state(thread).responseOrigin ?? { ...(thread === MAIN ? {} : { thread }), session, workers: [] }
-    const said = malformed || commands.length > 0 ? undefined : visible !== '' ? { text: visible, origin } : live.held
+    const said = malformed || commands.length > 0 ? undefined : visible !== '' ? { text: visible, origin, reply } : live.held
     if (commands.length === 0) live.held = undefined
-    else if (visible !== '') live.held = { text: visible, origin }
+    else {
+      if (visible !== '') live.held = { text: visible, origin, reply }
+      live.skillJobs = [...(live.skillJobs ?? []), ...skillJob({ id: session, title: 'Manager' }, this.#deps.notes.all()[session])]
+    }
     this.#saveThread(thread, { ...(this.#canRecover(thread) ? { error: undefined } : {}), responseOrigin: undefined, turns: (this.#state(thread).turns ?? 0) + 1 }, { inbox: this.#record.inbox.map((message) => this.#threadOf(message) === thread && (message.state === 'sending' || message.state === 'sent') ? { ...message, state: 'sent', completed: true } : message) })
     if (said !== undefined || commands.length === 0) { live.note = undefined; live.since = undefined }
-    if (said !== undefined) this.#say(thread, said.text, said.origin)
+    if (said !== undefined) this.#say(thread, said.text, said.origin, said.reply)
     try {
       if (this.#record.paused || !this.#record.config.enabled || this.shared(thread) && this.#deps.threadAllowed?.(thread) === false) return
       if (malformed) {
@@ -1020,10 +1043,16 @@ export class Manager {
     void this.#dispatch(thread)
   }
 
-  #say(thread: string, text: string, origin: ManagerReplyOrigin): void {
+  #say(thread: string, text: string, origin: ManagerReplyOrigin, reply?: string): void {
+    if (reply) {
+      const live = this.#l(thread)
+      const jobs = (live.skillJobs ?? []).filter(job => job.session === origin.session || this.manages(job.session) && this.#ownerThread(job.session) === thread)
+      text += this.#deps.sessions.finishSkills(origin.session, reply, jobs)
+      live.skillJobs = []
+    }
     if (this.shared(thread) && this.#deps.threadAllowed?.(thread) !== false) {
       const delivery = randomUUID()
-      this.#save({ channelReplies: [...this.#record.channelReplies, { id: delivery, text: text.slice(0, 32_768), origin: { ...origin, delivery: delivery }, state: 'queued' }] })
+      this.#save({ channelReplies: [...this.#record.channelReplies, { id: delivery, text: channelReply(text, 32_768), origin: { ...origin, delivery: delivery }, state: 'queued' }] })
     }
     for (const listener of this.#responses) listener(text, origin)
   }
@@ -1034,7 +1063,7 @@ export class Manager {
     live.held = undefined
     live.note = undefined
     live.since = undefined
-    if (held !== undefined) this.#say(thread, held.text, held.origin)
+    if (held !== undefined) this.#say(thread, held.text, held.origin, held.reply)
   }
 
   #satisfiedAttach(command: ManagerCommand): boolean {

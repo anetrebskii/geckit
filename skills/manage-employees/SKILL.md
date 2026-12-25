@@ -1,5 +1,6 @@
 ---
 name: manage-employees
+version: 1
 description: Create and configure GeckIt employees, including roles, instructions and portraits. Read assigned-role context and conversation memory or change team settings, shortcuts and Manager preferences. Manager task creation and assignment use manage-worker-lifecycle.
 ---
 

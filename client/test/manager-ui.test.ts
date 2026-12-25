@@ -279,7 +279,7 @@ describe('Channels settings', () => {
   })
 })
 
-const { Threads, threadOrder, threadView } = await import('../src/renderer/src/chat/ManagerChat')
+const { ManagerChat, Threads, threadOrder, threadView } = await import('../src/renderer/src/chat/ManagerChat')
 
 describe('Manager threads in the window', () => {
   const backing: ChatSession = { ...worker, id: 'manager-main', manager: true }
@@ -290,6 +290,24 @@ describe('Manager threads in the window', () => {
     { id: 'slack:C1:1', place: 'Slack', title: '#dev', labels: { starter: 'Maria Ivanova' }, from: 'Maria Ivanova', link: 'https://slack.example/p1', session: 'manager-slack', conversation: slackSession, provider: 'claude', model: '', state: 'working', at: 20, owns: ['codex:owned', 'codex:followed'] },
     { id: 'main', title: 'Manager', labels: {}, session: 'manager-main', conversation: backing, provider: 'claude', model: '', state: 'idle', at: 10, owns: [] },
   ] }
+
+  it('shows host-reported skill versions in the selected connected phone thread even while Manager waits for workers', async () => {
+    const phone = vi.spyOn(await import('../src/renderer/src/on-phone'), 'ON_PHONE', 'get').mockReturnValue(true)
+    const composer = vi.spyOn(await import('../src/renderer/src/chat/ManagerComposer'), 'ManagerComposer').mockImplementation(() => createElement('div'))
+    const note = 'Release review · review v2, checks (plugin 1.4)'
+    const threads = threaded.threads?.map(thread => ({ ...thread, skills: [thread.id === 'main' ? 'Other job' : note] })) ?? []
+    const render = (initial: string, connected = true) => renderToStaticMarkup(createElement(ManagerChat, { view: { ...threaded, threads }, initial, connected, settings: DEFAULT_SETTINGS }))
+    try {
+      expect(render('slack:C1:1')).toContain(note)
+      expect(render('slack:C1:1', false)).not.toContain(note)
+      expect(render('main')).not.toContain(note)
+      expect(render('main')).toContain('Other job')
+      expect(render('main', false)).not.toContain('Other job')
+    } finally {
+      composer.mockRestore()
+      phone.mockRestore()
+    }
+  })
 
   it('puts a thread needing an answer first, then the newest, and gives each thread its own session, requests and decisions', () => {
     const [slack, main] = threadOrder(threaded.threads ?? [])

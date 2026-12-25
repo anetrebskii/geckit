@@ -88,7 +88,7 @@ describe('browser bridge install', () => {
 
   it('gives the skill its name, when to use it, and how to pick a profile', () => {
     const skill = BROWSER_SKILL('/bin/geckit', 'geckit-use-browser')
-    expect(skill).toMatch(/^---\nname: geckit-use-browser\ndescription: .+\n---\n/)
+    expect(skill).toMatch(/^---\nname: geckit-use-browser\nversion: [1-9]\d*\ndescription: .+\n---\n/)
     expect(skill).toContain('/bin/geckit browser profiles')
     expect(skill).toContain('--profile <email or name>')
   })
@@ -112,7 +112,7 @@ describe('browser bridge install', () => {
     const files = secretsSkillFiles('/bin/geckit', 'geckit-use-secrets')
     expect(Object.keys(files)).toEqual(['SKILL.md'])
     const skill = files['SKILL.md'] ?? ''
-    expect(skill).toMatch(/^---\nname: geckit-use-secrets\ndescription: .+\n---\n/)
+    expect(skill).toMatch(/^---\nname: geckit-use-secrets\nversion: [1-9]\d*\ndescription: .+\n---\n/)
     const description = /\ndescription: (.+)\n/.exec(skill)?.[1] ?? ''
     expect(description.split(/\s+/).length).toBeLessThanOrEqual(50)
     expect(skill.split(/\s+/).filter(Boolean).length).toBeLessThanOrEqual(750)

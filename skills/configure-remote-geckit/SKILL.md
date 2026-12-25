@@ -1,5 +1,6 @@
 ---
 name: configure-remote-geckit
+version: 1
 description: Install, update and verify a headless GeckIt service on a remote machine. Use for a VM or server that must keep running without desktop. Pairing an existing service belongs to configure-remote-connection; connecting its Slack app belongs to configure-slack.
 ---
 

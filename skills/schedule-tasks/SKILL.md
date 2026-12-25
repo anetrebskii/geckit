@@ -1,5 +1,6 @@
 ---
 name: schedule-tasks
+version: 1
 description: Create, edit and inspect GeckIt scheduled jobs, CRON schedules, shortcuts and one-time prompts for workers and Manager. Use for current and previous versions, comparing changes, tracing Slack or Discord results, and checking timing or delivery.
 ---
 

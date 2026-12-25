@@ -3988,6 +3988,43 @@ html:not(.phone) .mine + .when {
   background: var(--bg-hover);
 }
 
+.skills-used {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.skills-used-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.skills-used-job {
+  margin-right: 2px;
+}
+
+.skill-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 1px 7px;
+  font-family: var(--font-code);
+  font-size: 11px;
+  color: var(--text-dim);
+  background: var(--bg-sunken);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.skill-chip-about {
+  font-family: var(--font-ui);
+  opacity: 0.75;
+}
+
 .note {
   padding: 8px 10px;
   color: var(--text-dim);
@@ -13443,7 +13480,7 @@ html.phone .preview-bar .icon-button {
   font-size: 12px;
 }
 
-.manager-retry {
+.manager-progress {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

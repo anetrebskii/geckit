@@ -147,6 +147,19 @@ const free = (workers: ThreadActivity['workers'] = []): ThreadActivity => ({ man
 const fix = (line: string, active = true): ThreadActivity['workers'][number] => ({ id: 'w1', line: `• Fix - ${line}`, active })
 
 describe('StatusMessage', () => {
+  it('edits the same Slack progress message as skills arrive, ignoring repeated snapshots', async () => {
+    const { calls, poster: send } = poster()
+    const status = new StatusMessage(send, { gap: 0 })
+    const update = (skills: string[]) => status.update(threadActivity(view([thread({ manager: 'working', skills })]), 'slack:C1:3.0'))
+    update([])
+    await settle()
+    update(['Fix · check (v2)'])
+    await settle()
+    update(['Fix · check (v2)'])
+    await settle()
+    expect(calls).toEqual(['post ⏳ Working on it\nThinking it through', 'edit 1 ⏳ Working on it\nThinking it through\nFix · check (v2)'])
+  })
+
   it('shows while Manager is free and workers run, edits real changes no sooner than the gap, and ends with the outcome', async () => {
     let clock = Date.UTC(2026, 10, 6, 14, 32)
     const waits: number[] = []

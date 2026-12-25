@@ -146,11 +146,13 @@ test('stream assistant/delta/tool/thought without user echo, completion once, re
   const base = { sessionID: prompt.id, messageID: prompt.info.id }
   backend.emit(prompt.id, 'message.part.updated', { part: { ...base, id: 'prt_thought', type: 'reasoning', text: 'Thinking' } })
   backend.emit(prompt.id, 'message.part.updated', { part: { ...base, id: 'prt_tool', type: 'tool', tool: 'read', state: { status: 'running', input: { filePath: 'README.md' } } } })
+  backend.emit(prompt.id, 'message.part.updated', { part: { ...base, id: 'prt_skill', type: 'tool', tool: 'skill', state: { status: 'completed', input: { name: 'review' } } } })
   backend.emit('ses_other', 'permission.asked', { id: 'perm_wrong', permission: 'bash', patterns: ['bad'] })
   backend.emit(prompt.id, 'session.error', { error: { data: { message: 'Nonfatal attachment read' } } })
   backend.complete(prompt, undefined, 0.2)
   await until(() => h.signals().some((signal) => signal.kind === 'ended'))
   assert.equal(h.signals().filter((signal) => signal.kind === 'ended').length, 1)
+  assert.deepEqual(h.signals().filter(signal => signal.kind === 'skill'), [{ kind: 'skill', use: { id: 'prt_skill', name: 'review', source: 'opencode:skill' } }])
   assert.ok(h.items().some((item) => item.kind === 'thought'))
   assert.ok(h.items().some((item) => item.kind === 'did' && item.live))
   assert.equal(h.signals().find((signal) => signal.kind === 'started').session, id)

@@ -30,7 +30,7 @@ export interface CodexTurn {
   items: CodexItem[]
 }
 
-export type CodexInput = { type: 'text'; text: string; text_elements: [] } | { type: 'image'; url: string }
+export type CodexInput = { type: 'skill'; name: string; path: string } | { type: 'text'; text: string; text_elements: [] } | { type: 'image'; url: string }
 
 export interface CodexGoal {
   threadId: string
@@ -61,7 +61,7 @@ export type CodexItem =
   | { type: 'agentMessage'; id: string; text: string; phase?: Extract<SessionItem, { kind: 'theirs' }>['phase'] | null }
   | { type: 'plan'; id: string; text: string }
   | { type: 'reasoning'; id: string; summary: string[]; content: string[] }
-  | { type: 'commandExecution'; id: string; command: string; cwd: string; aggregatedOutput: string | null; status: string; exitCode: number | null }
+  | { type: 'commandExecution'; id: string; command: string; cwd: string; commandActions?: readonly { type: string; path?: string }[]; aggregatedOutput: string | null; status: string; exitCode: number | null }
   | { type: 'fileChange'; id: string; changes: { path: string; diff: string }[]; status: string }
   | { type: 'mcpToolCall'; id: string; server: string; tool: string; arguments: Json; result: Json; error: { message: string } | null; status: string }
   | { type: 'webSearch'; id: string; query: string }

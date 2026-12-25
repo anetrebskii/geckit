@@ -1,4 +1,5 @@
 import type { BackgroundTask, PlanUsage, PlanWindow, SessionGoal, SessionImage, SessionItem } from '../../shared/api'
+import { claudeSkills } from './skill-events'
 import { taskTerminal } from '../../shared/background-tasks'
 import { askId, cardId } from './heard'
 import type { Signal } from './heard'
@@ -333,6 +334,10 @@ function toolResults(state: ClaudeState, message: Json, out: Reading): boolean {
 
     const said = resultText(block['content'])
     const failed = block['is_error'] === true
+    if (!failed) out.signals.push(...claudeSkills(use, doing.tool, {
+      skill: string(doing.input['skill']), name: string(doing.input['name']),
+      file_path: string(doing.input['file_path']), command: string(doing.input['command']),
+    }, said))
 
     const task = state.tasks.get(state.uses.get(use) ?? '')
     if (task !== undefined) {

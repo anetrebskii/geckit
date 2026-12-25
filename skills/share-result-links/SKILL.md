@@ -1,5 +1,6 @@
 ---
 name: share-result-links
+version: 1
 description: Give people openable links instead of bare references. Use before Manager names anything with an address (pull request, issue, ticket, commit, run, document, page), a local file, folder or localhost address in a reply or question, including results relayed from workers. Covers GeckIt's automatic local links and the links command.
 ---
 
@@ -7,7 +8,7 @@ description: Give people openable links instead of bare references. Use before M
 
 ## Purpose
 
-Every result Manager names must open with one tap from where the person reads it: Slack, Telegram, Discord, GeckIt or a phone. `#18`, `LIN-42`, `PROJ-7`, `eb162e4`, `PR 21`, `the Notion page`, `/var/lib/app/report.html` and `localhost:5173` open nothing there. Replace them with real links.
+Each result must open in one tap from Slack, Telegram, Discord, GeckIt or a phone. `#18`, `LIN-42`, `PROJ-7`, `eb162e4`, `PR 21`, `the Notion page`, `/var/lib/app/report.html` and `localhost:5173` open nothing there. Replace them with real links.
 
 ## Inputs
 
@@ -39,4 +40,4 @@ Reply text where every named result is a working link with a short label, in the
 
 ## Verification
 
-Before sending, scan the reply for `#` followed by digits, ticket keys such as `ABC-123`, short hashes and named documents: each must be inside a full URL link. Local paths and `localhost` addresses in a channel reply are fine as absolute paths; GeckIt links them. In Manager chat and Telegram team chats, each must carry a link from a `links share` result in this turn or a live entry in `links list`. Do not open links to test them unless the person asks.
+Before sending, scan the reply for `#` followed by digits, ticket keys such as `ABC-123`, commit hashes and named documents: each must be inside a full URL link. Local paths and `localhost` addresses in a channel reply are fine as absolute paths; GeckIt links them. In Manager chat and Telegram team chats, each must carry a link from a `links share` result in this turn or a live entry in `links list`. Do not open links to test them unless the person asks.

@@ -1,5 +1,6 @@
 ---
 name: configure-browser-profile
+version: 1
 description: Choose or create a GeckIt browser profile. Use when deciding between Chrome extension and a managed browser, reusing project or account profiles, creating a named profile, or arranging human sign-in.
 ---
 

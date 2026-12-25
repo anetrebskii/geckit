@@ -1,5 +1,6 @@
 ---
 name: send-slack-reply
+version: 1
 description: Compose replies for GeckIt's built-in Slack channel using Slack mrkdwn. Use before answering a Slack Manager thread or preparing its reply text. Slack connection, scopes and missing delivery use configure-slack; Telegram and Discord replies use their own skills.
 ---
 
@@ -20,6 +21,7 @@ Use the current thread's request, verified results and destination supplied by G
 3. Use `- ` bullets or numbered lines. Use a bold label instead of `#` headings. Replace tables with labeled lines or a list. Keep commands, paths and identifiers in code spans; use fenced blocks only for multiline code, never the whole reply.
 4. Use full URLs or Slack's `<https://example.com|label>` form. Do not use `[label](url)` for API reply text. Escape literal `&`, `<` and `>` as `&amp;`, `&lt;` and `&gt;` outside code; retain the angle brackets of intentional Slack links. Do not add broadcast or user mentions unless requested.
 5. In built-in Manager, finish with the reply text: GeckIt posts it in the bound Slack thread. Keep `geckit` actions and `status` blocks in their host formats; do not reformat them as message prose. Do not also send through a connector or browser. A copy-paste draft is not a delivered reply.
+6. GeckIt adds skill names and versions per job to Manager status and final replies. Do not duplicate them or send a separate notification. Keep paths and documents private.
 
 Example reply text, shown in a fence only to preserve its syntax here:
 

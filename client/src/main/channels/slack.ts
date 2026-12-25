@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { ApprovalQueue } from './approval-queue'
 import type { ApprovalPrompt } from './approval-queue'
-import { containsSecret } from '../../shared/channel-safety'
+import { channelReply, containsSecret, skillsOf } from '../../shared/channel-safety'
 import { hasTabHandoffLink } from '../../shared/live-view'
 import { channelDownload } from './channel-files'
 import type { ChannelFileSender } from './channel-files'
@@ -14,6 +14,25 @@ import { heard as speechOf, say } from '../manager-voice'
 
 class SlackApiFailure extends Error {}
 
+
+
+const slackEscape = (text: string): string => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+
+/** Draw GeckIt's skills footer as a small grey context line under the answer; `text` keeps it for notifications. */
+export function skillBlocks(text: string): { readonly blocks?: readonly object[] } {
+  const { text: answer, lines } = skillsOf(text)
+  const footer = lines.map((line) => {
+    const at = line.indexOf(' · ')
+    const skills = line.slice(at < 0 ? 0 : at + 3).split(/(?<=\)), /).map((skill) => {
+      const [, name = skill, about] = /^(.*?) \((.*)\)$/.exec(skill) ?? []
+      return '`' + slackEscape(name).replaceAll('`', "'") + '`' + (about ? ' ' + slackEscape(about) : '')
+    }).join('  ·  ')
+    return (at < 0 ? '' : slackEscape(line.slice(0, at)) + ': ') + skills
+  }).join('\n')
+  // shortcut: a section holds 3000 characters, so a longer answer keeps the plain-text footer; split into sections if long answers matter.
+  if (!lines.length || !answer.trim() || answer.length > 3000 || footer.length > 2900) return {}
+  return { blocks: [{ type: 'section', text: { type: 'mrkdwn', text: answer } }, { type: 'context', elements: [{ type: 'mrkdwn', text: ':zap: ' + footer }] }] }
+}
 
 export const SLACK_INFO: ChannelInfo = {
   id: 'channel:slack',
@@ -175,7 +194,10 @@ export function createSlack(context: ChannelContext, transport: SlackTransport =
     if (channel.startsWith('D') || !hasTabHandoffLink(text)) return text
     return 'Send me a direct message to open the browser tab privately.'
   }
-  const post = (channel: string, thread: string, text: string): Promise<SlackReply> => slack('chat.postMessage', { channel, thread_ts: thread, text: privateText(channel, text).slice(0, 39_000), ...(hasTabHandoffLink(text) ? { unfurl_links: false, unfurl_media: false } : {}) })
+  const post = (channel: string, thread: string, text: string): Promise<SlackReply> => {
+    const reply = channelReply(privateText(channel, text), 39_000)
+    return slack('chat.postMessage', { channel, thread_ts: thread, text: reply, ...skillBlocks(reply), ...(hasTabHandoffLink(text) ? { unfurl_links: false, unfurl_media: false } : {}) })
+  }
   const said = (error: unknown): string => error instanceof Error ? error.message : String(error)
   const posted = (channel: string, thread: string, text: string): Promise<unknown> => { const sent = post(channel, thread, text); sent.catch((error: unknown) => context.log.write('warn', 'slack.post.failed', { reason: said(error) })); return sent }
   // An :eyes: reaction on each message Manager took, until it answers or finishes, so the thread shows the bot is on it.

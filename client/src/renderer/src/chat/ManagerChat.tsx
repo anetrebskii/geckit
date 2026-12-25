@@ -359,11 +359,14 @@ export function ManagerChat({ view: all, settings, connected = true, onSettings,
   const naming: readonly Choice[] = drafting || thread === undefined ? [] : [{ value: 'rename', label: 'Rename', disabled: !connected }, ...(thread.named === true ? [{ value: 'original', label: 'Use original name', disabled: !connected }] : [])]
   const phoneActions: readonly Choice[] = [...naming, ...(drafting || view.session === undefined ? [] : [{ value: 'compact', label: 'Compact', says: cant ?? 'Summarise it so far to free up its context', disabled: cant !== undefined }, { value: 'clear', label: 'Clear', says: 'Remove its messages and context', danger: true, disabled: !connected || view.appChat !== true }])]
   const details: (readonly [string, string])[] = [['Assistant', assistantName], ['Model', model], ['Managed workers', String(all.workers.length)], ...Object.entries(thread?.labels ?? {})]
+  const status = view.state === 'working' ? view.session?.retryNotice ?? (connected ? thread?.note : undefined) : undefined
+  const progress = connected && (view.state === 'working' || view.state === 'idle') && thread?.skills?.length
+    ? [status, ...thread.skills].filter(Boolean).join('\n') : status
   const notices = [
     !view.config.enabled ? <p key="off">{ON_PHONE && view.session === undefined ? 'Set up Manager on your computer, then chat here.' : 'Manager disabled. History is kept.'}</p> : view.state === 'paused' ? <p key="paused">Manager paused</p> : view.state === 'blocked' ? <p key="blocked">Manager unavailable</p> : null,
     view.error === undefined ? null : <p key="error" className="manager-error" role="status">{view.error}</p>,
     error === '' ? null : <p key="recover" className="manager-error" role="alert">{error}</p>,
-    view.state !== 'working' || view.session?.retryNotice === undefined ? null : <p key="retry" className="manager-retry" role="status">{view.session.retryNotice}</p>,
+    progress ? <p key="progress" className="manager-progress" role="status">{progress}</p> : null,
   ].filter((one) => one !== null)
   const recoverable = connected && view.config.enabled && (view.state === 'paused' || view.state === 'blocked')
   const setUp = !view.config.enabled && onSettings !== undefined

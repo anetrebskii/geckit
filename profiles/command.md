@@ -1,3 +1,7 @@
+## Skills used
+
+GeckIt automatically lists observed skills on final replies. Do not add a second list. For version questions, use the recorded top-level `SKILL.md` version, then installed plugin version, then SHA-256 of the file, otherwise unknown.
+
 ## Conversations
 
 For history, status, independent work or subtask requests (“создай подзадачу”, “выполни в отдельной задаче”, “создай новую задачу для этого”), first load `{{conversationsSkill}}` from {{conversationsPath}} even without naming GeckIt. Verify the live chat before delegating. Use GeckIt's CLI instead of provider transcripts.
@@ -10,6 +14,14 @@ For transcription of audio or video files, load `{{transcriptionSkill}}` from {{
 
 ## Setup
 
-Before pairing computers or adding an SSH host, load `{{remoteConnectionSkill}}` from {{remoteConnectionPath}}. For headless installation or updates, load `{{remoteGeckitSkill}}` from {{remoteGeckitPath}}. For Slack app, channel or Manager connection setup, load `{{slackSkill}}` from {{slackPath}}.
+Load the matching skill before acting.
 
-For browser profile selection, creation or extension versus managed-browser choice, load `{{profilesSkill}}` from {{profilesPath}}. When a site blocks a managed profile's IP, load `{{proxySkill}}` from {{proxyPath}}. For scheduled jobs, versions and runs, or before recommending specific work for later, load `{{scheduleSkill}}` from {{schedulePath}}. For saved task checklists, load `{{checklistsSkill}}` from {{checklistsPath}}. Manager loads `{{lifecycleSkill}}` from {{lifecyclePath}} before assignment, corrections or completion, and `{{progressSkill}}` from {{progressPath}} before reviewing tasks left In progress.
+- Pairing or SSH setup: `{{remoteConnectionSkill}}` from {{remoteConnectionPath}}
+- Headless installation or update: `{{remoteGeckitSkill}}` from {{remoteGeckitPath}}
+- Slack app, channel or Manager setup: `{{slackSkill}}` from {{slackPath}}
+- Browser profile selection, creation or extension versus managed browser: `{{profilesSkill}}` from {{profilesPath}}
+- Managed profile IP blocked: `{{proxySkill}}` from {{proxyPath}}
+- Scheduled jobs, versions, runs or recommending future work: `{{scheduleSkill}}` from {{schedulePath}}
+- Saved checklists: `{{checklistsSkill}}` from {{checklistsPath}}
+- Manager assignments, corrections or completion: `{{lifecycleSkill}}` from {{lifecyclePath}}
+- Manager review of In progress tasks: `{{progressSkill}}` from {{progressPath}}

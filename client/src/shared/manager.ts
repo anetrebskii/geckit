@@ -78,6 +78,8 @@ export interface ManagerThread {
   readonly since?: number
   /** The sentence Manager last wrote in a status block about what it is checking or doing next, while it works. */
   readonly note?: string
+  /** Display labels only. Skill files and provider paths stay on the host. */
+  readonly skills?: readonly string[]
   /** The language of the last message a person wrote in this thread. */
   readonly language?: ManagerSpeech
   readonly error?: string

@@ -235,12 +235,14 @@ describe('what Claude Code is told about GeckIt', () => {
         for (const link of text.matchAll(/\]\((references\/[^)]+)\)/g)) expect(await readFile(join(browserPluginFolder(), 'skills', name, link[1] ?? ''), 'utf8')).not.toContain('{{')
         expect(text).not.toContain('{{')
         expect(text).toContain(`name: ${name}`)
+        const version = /^version: ([1-9]\d*)$/m.exec(text)?.[1]
+        expect(version).toBeDefined()
         expect(text.split(/\s+/).filter(Boolean).length).toBeLessThanOrEqual(750)
         const description = /\ndescription: (.+)\n/.exec(text)?.[1] ?? ''
         expect(description.split(/\s+/).length).toBeLessThanOrEqual(50)
         for (const part of ['Purpose', 'Inputs', 'Work', 'Unknowns', 'Output', 'Verification']) expect(text).toContain(`## ${part}`)
         const codexPath = source ? join(data, 'codex-skills', `geckit-${name}`, 'SKILL.md') : join(codexSkillFolder(`geckit-${name}`), 'SKILL.md')
-        expect(await readFile(codexPath, 'utf8')).toContain(`name: geckit-${name}`)
+        expect(await readFile(codexPath, 'utf8')).toContain(`name: geckit-${name}\nversion: ${version}`)
         if (name === 'transcribe-audio') {
           const model = join(data, 'whisper', 'ggml-large-v3-turbo-q5_0.bin').replaceAll('\\', '/')
           const codexText = await readFile(codexPath, 'utf8')

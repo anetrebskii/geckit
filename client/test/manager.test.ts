@@ -120,6 +120,35 @@ async function fixture(limit = 0, over: Partial<SessionsDeps> = {}, inject?: Dri
 }
 
 describe('Manager selected thread history', () => {
+  it('propagates skill versions from a live worker to the right Slack thread, final answer and history once', async () => {
+    const f = await fixture()
+    await f.manager.configure({ enabled: true })
+    const thread = f.manager.thread({ channel: 'channel:slack', place: 'Slack', key: 'C1:1730.2', title: 'Review' })
+    const manager = await f.manager.open(thread)
+    const replies: string[] = []
+    f.manager.onResponse((text, origin) => { if (origin.thread === thread) replies.push(text) })
+    const worker = await f.sessions.startManaged({ root: f.root, mode: 'manual', text: 'Check release' }, 'manager', 'check', manager, () => true, { managerThread: thread })
+    const use = { kind: 'skill' as const, use: { id: 'read', name: 'review', version: 2, source: '/private/skills/review/SKILL.md' } }
+    f.hear(worker, { items: [{ kind: 'theirs', id: 'progress', phase: 'commentary', text: 'Checking' }], gone: [], signals: [use, use] })
+    const view = await f.manager.view()
+    expect(threadActivity(view, thread)?.manager).toContain('Check release · review (v2)')
+    expect(threadActivity(view, 'main')?.manager).not.toContain('review (v2)')
+    expect(f.notes.all()[worker]?.skillRuns?.[0]?.uses).toHaveLength(1)
+    f.finish(worker, 'Verified.')
+    await vi.waitFor(() => expect(f.sent.some(one => one.id === manager && one.text.includes('[Worker update'))).toBe(true))
+    const transcript = await f.sessions.items(worker)
+    expect(transcript.find(item => item.id === 'progress')).toMatchObject({ text: 'Checking' })
+    expect(transcript.at(-1)).toMatchObject({ text: 'Verified.\n\nSkills used\n- review (v2)' })
+    f.hear(manager, { items: [], gone: [], signals: [{ kind: 'skill', use: { id: 'native', name: 'coordinate', pluginVersion: '3.1' } }] })
+    f.finish(manager, 'Ready.')
+    await vi.waitFor(() => expect(replies).toEqual(['Ready.\n\nSkills used\n- Check release · review (v2)\n- Manager · coordinate (plugin 3.1)']))
+    expect((await f.manager.inspect(manager)).items.at(-1)).toMatchObject({ text: replies[0] })
+    await f.manager.send('New request', 'channel', 'slack:next', [], () => true, [], [], thread)
+    await vi.waitFor(() => expect(f.sent.at(-1)?.text).toBe('New request'))
+    f.finish(manager, 'Other.')
+    await vi.waitFor(() => expect(replies.at(-1)).toBe('Other.'))
+  })
+
   it('keeps workers and their native permissions, reroutes deleted ownership to GeckIt', async () => {
     const f = await fixture(0, { disk: { list: async () => [], read: async () => undefined, has: async () => false, delete: async () => true } })
     await f.manager.configure({ enabled: true })
@@ -1638,6 +1667,24 @@ describe('Manager task lifecycle', () => {
 })
 
 describe('Manager session', () => {
+  it('keeps Manager skills across CLI calls and emits one list on the final answer', async () => {
+    const f = await fixture()
+    await f.manager.configure({ enabled: true })
+    const replies: string[] = []
+    f.manager.onResponse(text => replies.push(text))
+    const id = await f.manager.send('Check tasks', 'channel')
+    await vi.waitFor(() => expect(f.sent).toHaveLength(1))
+    const first = { kind: 'skill' as const, use: { id: 'one', name: 'review', version: 1 } }
+    f.hear(id, { items: [], gone: [], signals: [first] })
+    f.finish(id, f.command('read-for-review', ['sessions', 'list']))
+    await vi.waitFor(() => expect(f.sent).toHaveLength(2))
+    expect(replies).toEqual([])
+    expect((await f.manager.view()).threads?.find(thread => thread.id === 'main')?.skills).toEqual(['Manager · review (v1)'])
+    f.hear(id, { items: [], gone: [], signals: [{ ...first, use: { ...first.use, id: 'two' } }, { kind: 'skill', use: { id: 'three', name: 'publish', inferred: true } }] })
+    f.finish(id, 'Checked.')
+    await vi.waitFor(() => expect(replies).toEqual(['Checked.\n\nSkills used\n- Manager · review (v1), publish (unknown, inferred)']))
+  })
+
   it('delivers the task and employee selection rules on initial, continuation, follow-up and restored turns without saved preferences', async () => {
     const f = await fixture()
     await f.manager.configure({ enabled: true, instructions: '' })

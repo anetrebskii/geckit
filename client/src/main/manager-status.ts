@@ -90,7 +90,8 @@ export function threadActivity(view: ManagerView, id: ManagerThread['id'], now =
   const line = containsSecret(doing) ? words.doing.thinking : clip(doing, STANDS)
   const minutes = thread.since === undefined ? 0 : Math.max(0, Math.floor((now - thread.since) / 60_000))
   const answering = active ? words.answering(minutes, `${line.charAt(0).toUpperCase()}${line.slice(1)}`) : undefined
-  return { manager, ending, active, workers, ...(answering === undefined ? {} : { answering }), ...(speech === undefined ? {} : { language: speech }) }
+  const skills = thread.skills?.length ? '\n' + thread.skills.join('\n') : ''
+  return { manager: manager + skills, ending, active, workers, ...(answering === undefined ? {} : { answering: answering + skills }), ...(speech === undefined ? {} : { language: speech }) }
 }
 
 export interface StatusPoster {

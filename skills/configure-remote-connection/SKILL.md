@@ -1,5 +1,6 @@
 ---
 name: configure-remote-connection
+version: 1
 description: Configure GeckIt remote connections by pairing computers for full workspace access or adding an SSH execution host. Use when connecting an existing server or repairing a connection. Installing the remote service belongs to configure-remote-geckit; Slack setup belongs to configure-slack.
 ---
 

@@ -213,6 +213,20 @@ hear({ items: [], gone: [], signals: [
 
 `spend.cost` is cumulative for the current driver run; GeckIt combines runs. `costKind` is `billed` or `api-equivalent` (legacy default); `currency` defaults to USD for existing plugins. Context used is occupancy, not total billable tokens. A provider's usage event does not change another provider's plan. Emit `ended` once per turn and call `left()` when the driver exits. When the account's usage limit stops a turn, end it with `{ kind: 'ended', how: 'limit', resetsAt }`, `resetsAt` in Unix milliseconds where the backend says when the limit ends, omitted otherwise; do not report it as `failed`. GeckIt then shows the limit on the conversation, and a Manager on that library tells its channel threads when people can write again and resumes after `resetsAt`.
 
+### Skill usage
+
+Send a `skill` signal for each successful invocation before `ended`. Use a distinct ID stable across replays within a session. For an observed instruction file read, set `inferred: true`. Skip failed calls, discovery and mentions.
+
+```js
+hear({ items: [], gone: [], signals: [
+  { kind: 'skill', use: { id: call.id, name: 'review', source: call.skillPath, version: 2 } }
+] })
+```
+
+The optional [SkillReport fields](../client/src/main/sessions/skill-events.ts) describe what was loaded. Supply the top-level `SKILL.md` version, otherwise the installed `pluginVersion`, otherwise the exact file's hex `sha256`. Provide a file path or tool name as `source`, never credentials or file contents. The host can read local skill metadata and stores unavailable versions as unknown. Keep the provider transcript unchanged. GeckIt attaches the list to the final answer.
+
+The host stores `skillRuns` in each conversation's entry in `sessions.json`. Each run links the turn and final reply IDs to the observed invocations. Count entries in `uses` for invocation totals, filtering `inferred` as needed. Manager's `jobs` refer to worker or earlier Manager turns. Its saved display lines preserve the delivered summary and do not count as new invocations.
+
 ### Background activity
 
 `ProviderRow.tasks` may expose existing `BackgroundTask` records during `list()` discovery without starting or holding a driver. Live `task` signals and discovered tasks merge by `observedAt` (Unix milliseconds), then `ended` or `started`. Terminal confirmation wins ties; only newer evidence can resume the same task. Keep stable native task IDs.

@@ -1,5 +1,6 @@
 ---
 name: configure-browser-proxy
+version: 1
 description: Route a GeckIt Camoufox profile through a proxy when a site blocks its computer's IP. Choose an SSH tunnel, a proxy on the person's computer or a bought proxy, hand the person the setup step and verify the exit IP. Profile selection is a separate skill.
 ---
 

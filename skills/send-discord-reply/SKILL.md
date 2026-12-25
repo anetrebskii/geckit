@@ -1,5 +1,6 @@
 ---
 name: send-discord-reply
+version: 1
 description: Compose replies for GeckIt's built-in Discord channel using Discord Markdown. Use before answering a Discord Manager thread or direct message, or preparing its reply text. Slack and Telegram replies use their own skills.
 ---
 

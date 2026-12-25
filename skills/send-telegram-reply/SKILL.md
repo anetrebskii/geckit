@@ -1,5 +1,6 @@
 ---
 name: send-telegram-reply
+version: 1
 description: Compose replies for GeckIt's built-in Telegram channel using the Markdown supported by its HTML renderer. Use before answering a Telegram Manager chat or preparing its reply text. Slack and Discord replies use their own skills.
 ---
 

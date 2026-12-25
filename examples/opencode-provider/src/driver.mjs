@@ -51,6 +51,15 @@ export function holdOpenCode(provider, options, hear, left) {
   }
   const updatePart = (part) => {
     parts.set(part.id, part)
+    if (active && part.type === 'tool' && part.state?.status === 'completed') {
+      const input = part.state.input
+      if (part.tool === 'skill' && typeof input?.name === 'string') {
+        emit([], [{ kind: 'skill', use: { id: part.id, name: input.name, source: 'opencode:skill' } }])
+      } else if (part.tool === 'read' && typeof input?.filePath === 'string') {
+        const name = /(?:^|[\\/])([^\\/]+)[\\/]SKILL\.md$/.exec(input.filePath)?.[1]
+        if (name) emit([], [{ kind: 'skill', use: { id: part.id, name, source: input.filePath, inferred: true } }])
+      }
+    }
     const item = partItem(part, messages.get(part.messageID))
     if (item && item.kind !== 'mine') emit([item], item.kind === 'did' && item.live ? [{ kind: 'doing', what: item.what }] : [])
   }

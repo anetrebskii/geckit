@@ -8,6 +8,7 @@ import { readPreferences } from '../src/core/configuration'
 import type { Configuration } from '../src/shared/configuration'
 import { DEFAULT_SETTINGS } from '../src/shared/api'
 import type { CalendarRecurrence, Settings, Shortcut } from '../src/shared/api'
+import { withFooters, withSkill } from '../src/main/sessions/skill-history'
 import { Sessions } from '../src/main/sessions'
 import { llmProvider } from '../src/main/sessions/provider'
 import { VpnSessionMonitor } from '../src/main/sessions/vpn-monitor'
@@ -328,6 +329,26 @@ it('loads legacy builtin model settings and persists independent model choices a
     expect(providerModel(restarted.getSettings(), 'plugin:claude-tmux')).toBe('')
     expect(providerModel(restarted.getSettings(), 'plugin:opencode-ollama')).toBe('ollama/qwen3:8b')
   } finally {
+    rmSync(state.folder, { recursive: true, force: true })
+  }
+})
+
+it('restores a reply’s observed skill version from sessions.json after reload', async () => {
+  state.folder = mkdtempSync(join(tmpdir(), 'geckit-skill-history-'))
+  const { notesStore } = await import('../src/main/store')
+  vi.useFakeTimers()
+  try {
+    const use = { id: 'call', name: 'review', version: 2, source: 'provider' }
+    const history = withSkill(undefined, 'turn', state.folder, use, 123)
+    const run = history?.skillRuns?.[0]
+    if (!run) throw new Error('Expected a saved run')
+    notesStore().set('session', { ...history, skillRuns: [{ ...run, reply: 'answer' }] })
+    await vi.advanceTimersByTimeAsync(250)
+    const saved = notesStore().all()['session']
+    expect(saved?.skillRuns?.[0]?.uses).toEqual([{ ...use, at: 123, kind: 'skill', version: '2' }])
+    expect(withFooters([{ kind: 'theirs', id: 'answer', text: 'Ready.' }], saved)[0]).toMatchObject({ text: 'Ready.\n\nSkills used\n- review (v2)' })
+  } finally {
+    vi.useRealTimers()
     rmSync(state.folder, { recursive: true, force: true })
   }
 })

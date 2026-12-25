@@ -1,5 +1,6 @@
 ---
 name: configure-slack
+version: 1
 description: Connect GeckIt's built-in Slack channel to the correct workspace and app, configure Manager access, and verify messages and files. Use for Slack installation, missing replies or scope repairs. Remote service installation and computer pairing use their respective setup skills.
 ---
 
