@@ -28,6 +28,7 @@ export function connectRemote(pairing: RemoteSignal, name: string, change: (view
   let stopped = false
   let tries = 0
   let refresh: ReturnType<typeof setTimeout> | undefined
+  let wakeTimer: ReturnType<typeof setTimeout> | undefined
   let snapshotPending = false
   let dirty = false
   let ready = false
@@ -43,7 +44,7 @@ export function connectRemote(pairing: RemoteSignal, name: string, change: (view
   // Calls made while the link is down wait for it to return. A sent file read can be tried again once.
   const held: { readonly go: () => void; readonly give: (error: Error) => void }[] = []
   const pending = new Map<number, { readonly resolve: (value: RemoteResult) => void; readonly reject: (error: Error) => void; readonly timer: ReturnType<typeof setTimeout> }>()
-  const rejectPending = (reason = 'Connection lost. Check the server before retrying this action.'): void => { ready = false; for (const one of pending.values()) { clearTimeout(one.timer); one.reject(new Error(reason)) }; pending.clear() }
+  const rejectPending = (reason = 'Connection lost. Check the server before retrying this action.'): void => { clearTimeout(wakeTimer); ready = false; for (const one of pending.values()) { clearTimeout(one.timer); one.reject(new Error(reason)) }; pending.clear() }
   const send = (message: RemoteRequest): void => channel?.send(stringifyRemote(message))
   const snapshot = (): void => { if (snapshotPending) { dirty = true; return }; snapshotPending = true; send({ type: 'snapshot', id: ++next, ...(trust?.full === true ? { lean: true as const } : {}) }) }
   const fail = (state: ConnectionState, message: string): void => { console.warn(`Remote connection stopped (${state}): ${message}`); stopped = true; rejectPending(); for (const one of held.splice(0)) one.give(new Error(message)); abort.abort(); channel?.close(); change({ state, message }) }
@@ -122,6 +123,7 @@ export function connectRemote(pairing: RemoteSignal, name: string, change: (view
           }
           if (response.type === 'core-event') { if (ready) for (const heard of events) heard(response.event); return }
           if (response.type === 'snapshot') {
+            clearTimeout(wakeTimer)
             snapshotPending = false
             if (response.snapshot.server.id !== trust.server.id) throw new Error('Wrong server snapshot.')
             if (epoch === response.snapshot.epoch && response.snapshot.seq < seq) { snapshot(); return }
@@ -152,11 +154,11 @@ export function connectRemote(pairing: RemoteSignal, name: string, change: (view
       later()
     }
   }
-  const request = <K extends keyof CoreMethods>(method: K, args: Parameters<CoreMethods[K]>, retryFile: boolean): Promise<Awaited<ReturnType<CoreMethods[K]>>> => new Promise((resolve, reject) => {
+  const request = <K extends keyof CoreMethods>(method: K, args: Parameters<CoreMethods[K]>, retryOnDrop: boolean): Promise<Awaited<ReturnType<CoreMethods[K]>>> => new Promise((resolve, reject) => {
     // A saved computer's calls wait for the link, the first one too, so its workspace opens on what was kept before it answers.
     if ((!ready || channel === undefined) && !stopped && trust?.full === true) {
       const one = {
-        go: () => { clearTimeout(expired); void request(method, args, retryFile).then(resolve, reject) },
+        go: () => { clearTimeout(expired); void request(method, args, retryOnDrop).then(resolve, reject) },
         give: (error: Error) => { clearTimeout(expired); reject(error) },
       }
       const expired = setTimeout(() => { const at = held.indexOf(one); if (at >= 0) held.splice(at, 1); reject(new Error(LINK_DOWN)) }, HOLD)
@@ -179,7 +181,7 @@ export function connectRemote(pairing: RemoteSignal, name: string, change: (view
         reject(error)
       })
     }
-    const retryTimer = retryFile ? setTimeout(retryRead, FILE_RETRY_AFTER) : undefined
+    const retryTimer = file && retryOnDrop ? setTimeout(retryRead, FILE_RETRY_AFTER) : undefined
     const wait = method === 'browser:openTest' || method === 'browser:viewStart' ? 16 * 60_000 : 120_000
     const timer = setTimeout(() => {
       pending.delete(id)
@@ -202,16 +204,23 @@ export function connectRemote(pairing: RemoteSignal, name: string, change: (view
       resolve(value as Awaited<ReturnType<CoreMethods[K]>>)
     }, reject: (error) => {
       clearTimeout(retryTimer)
-      if (retryFile && !stopped && error.message === LINK_DOWN) retryRead()
+      if (retryOnDrop && !stopped && error.message === LINK_DOWN) retryRead()
       else reject(error)
     }, timer })
     try { send({ type: 'core-call', id, call: { method, args } as RemoteCall }) } catch (error) { clearTimeout(timer); clearTimeout(retryTimer); pending.delete(id); reject(error) }
   })
   const call = <K extends keyof CoreMethods>(method: K, ...args: Parameters<CoreMethods[K]>): Promise<Awaited<ReturnType<CoreMethods[K]>>> =>
-    request(method, args, method === 'chat:file')
+    request(method, args, method === 'chat:file' || method === 'chat:models')
   void dial()
   return {
     close: () => { stopped = true; rejectPending(); for (const one of held.splice(0)) one.give(new Error('Disconnected')); abort.abort(); if (refresh !== undefined) clearTimeout(refresh); channel?.close(); change({ state: 'disconnected', message: 'Disconnected' }) },
+    // iOS can thaw a channel that still looks open. A lean snapshot checks it and triggers the usual catch-up.
+    resume: (): void => {
+      if (!ready || !trust?.full || stopped || snapshotPending) return
+      resync = true
+      wakeTimer = setTimeout(() => retry('no snapshot after resume'), 5000)
+      try { snapshot() } catch { retry('could not request a snapshot after resume') }
+    },
     call,
     on: (heard: (event: CoreEvent) => void): (() => void) => { events.add(heard); return () => { events.delete(heard) } },
     /** The link was made again and the workspace has fresh state. */

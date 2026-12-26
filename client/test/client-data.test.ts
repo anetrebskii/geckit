@@ -134,6 +134,22 @@ describe('client data', () => {
     expect(lists.at(-1)?.map((one) => one.id)).toEqual(['three', 'two'])
   })
 
+  it('keeps the refreshed board across launches even without subsequent changes', async () => {
+    vi.useFakeTimers()
+    try {
+      const fresh = [{ ...row('new', 2), status: 'done' }]
+      const side = link({ 'chat:list': () => fresh })
+      side.kept.set('server:one:list', [row('old', 1)])
+      const data = side.data(true)
+      const updated = vi.fn()
+      data.listen('chat:sessions', updated)
+      data.reconnected()
+      await vi.advanceTimersByTimeAsync(1100)
+      expect(updated).toHaveBeenCalledWith(fresh)
+      expect(side.kept.get('server:one:list')).toEqual(fresh)
+    } finally { vi.useRealTimers() }
+  })
+
   it('opens on what it kept, then brings it up to date', async () => {
     const side = link({
       'link:can': () => ({ can: ['steps'] }),

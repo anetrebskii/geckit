@@ -86,6 +86,48 @@ describe('remote workspace calls', () => {
     } finally { connection.close() }
   })
 
+  it('refreshes on wake and resumes a model read if the next wake finds a frozen channel', async () => {
+    const server = await identity()
+    const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
+    vi.mocked(devicePublicKey).mockResolvedValue(btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey('spki', keys.publicKey)))))
+    vi.mocked(signDevice).mockImplementation(async (text) => btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, keys.privateKey, new TextEncoder().encode(text))))))
+    const trust: RemoteTrust = { server: { id: 'server', name: 'Server', publicKey: server.publicKey }, device: 'device', key: 'a'.repeat(43), signal: 'http://127.0.0.1:47932', projects: [], manager: true, full: true }
+    const first = channel()
+    const second = channel()
+    vi.mocked(remoteDial).mockResolvedValueOnce(first.link).mockResolvedValueOnce(second.link)
+    const connection = connectRemote(trust, 'Client', () => undefined, trust)
+    try {
+      await vi.waitFor(() => expect(remoteDial).toHaveBeenCalledTimes(1))
+      await authenticate(first, server, trust)
+      expect(rememberServer).toHaveBeenCalledWith(trust)
+      vi.useFakeTimers()
+      const refreshed = vi.fn()
+      connection.onReconnected(refreshed)
+      connection.resume()
+      connection.resume()
+      const probe = first.requests.at(-1)
+      if (probe?.type !== 'snapshot' || !probe.lean) throw new Error('Missing wake probe')
+      expect(first.requests.filter((one) => one.type === 'snapshot')).toHaveLength(2)
+      first.deliver({ type: 'snapshot', id: probe.id, snapshot: { server: trust.server, epoch: 'epoch', seq: 1, projects: [], sessions: [], manager: { state: 'off', queued: 0, threads: [] } } })
+      await vi.advanceTimersByTimeAsync(7000)
+      expect(refreshed).toHaveBeenCalledTimes(1)
+      expect(remoteDial).toHaveBeenCalledTimes(1)
+      const models = connection.call('chat:models', '/project', 'plugin:claude-tmux')
+      connection.resume()
+      await vi.advanceTimersByTimeAsync(7000)
+      expect(remoteDial).toHaveBeenCalledTimes(2)
+      vi.useRealTimers()
+      await authenticate(second, server, trust)
+      expect(refreshed).toHaveBeenCalledTimes(2)
+      const read = second.requests.find((one) => one.type === 'core-call' && one.call.method === 'chat:models')
+      if (read?.type !== 'core-call') throw new Error('Model read did not resume')
+      expect(read.call.args).toEqual(['/project', 'plugin:claude-tmux'])
+      const catalog = [{ value: 'opus', name: 'Opus', says: 'Complex work' }]
+      second.deliver({ type: 'core-result', id: read.id, value: catalog })
+      await expect(models).resolves.toEqual(catalog)
+    } finally { connection.close() }
+  })
+
   it('rejects an uncertain action on disconnect and never replays it after reconnecting', async () => {
     const server = await identity()
     const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])

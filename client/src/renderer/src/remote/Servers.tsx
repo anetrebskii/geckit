@@ -73,6 +73,13 @@ export function Servers({ onClose, onWorkspace, onConnected, onForgotten, scan, 
   const [copied, setCopied] = useState(false)
   const connection = useRef<ReturnType<typeof connectRemote> | undefined>(undefined)
   const [workspace, setWorkspace] = useState<ReturnType<typeof connectRemote>>()
+  useEffect(() => {
+    const foreground = (): void => {
+      if (window.geckitPhoneForeground) connection.current?.resume()
+    }
+    window.addEventListener('geckit:foreground', foreground)
+    return () => window.removeEventListener('geckit:foreground', foreground)
+  }, [])
   const attempt = useRef(0)
   const input = useRef<HTMLInputElement>(null)
   const closeConnection = useCallback((): void => { attempt.current++; connection.current?.close() }, [])

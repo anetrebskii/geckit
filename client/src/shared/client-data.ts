@@ -70,7 +70,7 @@ export function clientData(link: DataLink) {
     const keeps = link.keeps
     if (keeps === undefined || (settled.has(key) && link.down?.() !== true)) return fresh
     const kept = await keeps.read<T>(named(key))
-    if (kept === undefined) return fresh
+    if (kept === undefined || (settled.has(key) && link.down?.() !== true)) return fresh
     void fresh.then((value) => told(channel, value)).catch(() => undefined)
     return kept
   }
@@ -259,11 +259,13 @@ export function clientData(link: DataLink) {
     // An older side sends every conversation's lines; only the one on screen is the page's.
     if (shown?.id === said.id) tellItems(said)
   })
-  link.hear('chat:sessions', (all: readonly ChatSession[]) => {
+  const receiveList = (all: readonly ChatSession[]): void => {
+    settled.add('list')
     rows = all
     later('list', () => all)
     told('chat:sessions', all)
-  })
+  }
+  link.hear('chat:sessions', receiveList)
   link.hear('chat:sessionsChanged', (said: ListChange) => {
     if (rows === undefined) return
     const next = new Map(rows.map((row) => [row.id, row]))
@@ -371,7 +373,7 @@ export function clientData(link: DataLink) {
     reconnected: (): void => {
       paged = undefined
       void pages().then((yes) => (yes && opened !== undefined ? link.call('chat:watch', [opened]) : undefined)).catch(() => undefined)
-      void link.call<ChatSession[]>('chat:list', undefined).then((all) => { settled.add('list'); rows = all; told('chat:sessions', all) }).catch(() => undefined)
+      void link.call<ChatSession[]>('chat:list', undefined).then(receiveList).catch(() => undefined)
       refresh()
     },
   }
