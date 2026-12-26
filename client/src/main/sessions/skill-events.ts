@@ -35,10 +35,11 @@ function readSkill(id: string, file: string, output: string): Observation[] {
 function readCommand(id: string, command: string, output: string, cwd?: string, reads: readonly string[] = []): Observation[] {
   if ((!command.includes('SKILL.md') && !reads.length) || (!output.trim() && !reads.length)) return []
   const absolute = (file: string): string => cwd && !file.startsWith('~') ? resolve(cwd, file) : file
-  const shell = /^(?:\S*\/)?(?:ba|z|da)?sh\s+-\w*c\s+(['"])([\s\S]*)\1$/.exec(command)?.[2] ?? command
+  const wrapped = /^(?:\S*\/)?(?:ba|z|da)?sh\s+-\w*c\s+(['"])([\s\S]*)\1$/.exec(command)
+  const shell = wrapped ? wrapped[1] === '"' ? wrapped[2]!.replaceAll('\\"', '"') : wrapped[2]! : command
   const paths = new Set(reads.map(absolute))
   for (const part of shell.split(/\s*(?:&&|;|\||\n)\s*/)) {
-    const args = /^(?:rtk (?:proxy )?)?(?:\S*\/)?(?:cat|head|less|more|sed|Get-Content)\s+(.+)$/i.exec(part.trim())?.[1]
+    const args = /^(?:rtk read|(?:rtk (?:proxy )?)?(?:\S*\/)?(?:cat|head|less|more|sed|Get-Content))\s+(.+)$/i.exec(part.trim())?.[1]
     if (!args) continue
     for (const token of args.matchAll(/(?:^|\s)(?:"([^"]+)"|'([^']+)'|(\S+))/g)) {
       const path = token[1] ?? token[2] ?? token[3] ?? ''

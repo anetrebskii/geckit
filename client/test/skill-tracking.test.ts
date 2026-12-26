@@ -91,6 +91,8 @@ describe('skill evidence', () => {
     expect(codexSkills(command)[0]?.use).toMatchObject({ name: 'check', version: '1', inferred: true })
     const structured = { ...command, cwd: '/work', command: 'reader', aggregatedOutput: null, commandActions: [{ type: 'read', path: '.agents/skills/check/SKILL.md' }] }
     expect(codexSkills(structured)[0]?.use).toMatchObject({ name: 'check', source: '/work/.agents/skills/check/SKILL.md', inferred: true })
+    expect(codexSkills({ ...command, cwd: '/w', command: "/bin/zsh -lc 'rtk ls -a; rtk read skills/check/SKILL.md'" })[0]?.use).toMatchObject({ name: 'check', source: '/w/skills/check/SKILL.md' })
+    expect(codexSkills({ ...command, command: '/bin/zsh -lc "cat \\"/App Support/skills/check/SKILL.md\\" | sed -n \'1,5p\'"' })[0]?.use).toMatchObject({ name: 'check', source: '/App Support/skills/check/SKILL.md' })
     expect(codexSkills({ ...command, exitCode: 1 })).toEqual([])
     expect(codexSkills({ ...command, command: 'echo /skills/check/SKILL.md' })).toEqual([])
     const mcp = { type: 'mcpToolCall' as const, id: 's', server: 'formula_skills', tool: 'load_skill', arguments: { name: 'check' }, result: { content: [{ type: 'text', text: 'Skill: check v7\nBody' }] }, status: 'completed', error: null }
