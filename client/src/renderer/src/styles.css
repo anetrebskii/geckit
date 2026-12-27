@@ -199,6 +199,12 @@
   box-sizing: border-box;
 }
 
+/* iOS enlarges the text of wide blocks by itself, and cards off screen kept it after a rotation. */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 html,
 body,
 #root {
