@@ -162,7 +162,7 @@ function list(uses: readonly SkillUse[]): string {
     groups.set(use.name, group)
   }
   return [...groups].map(([name, group]) => {
-    const versions = new Set(group.map(({ kind, version }) => kind === 'skill' ? version?.replace(/^(\d)/, 'v$1') : kind === 'unknown' ? 'unknown' : kind + ' ' + (version ?? '')))
+    const versions = new Set(group.map(({ kind, version }) => kind === 'skill' ? version?.replace(/^(\d)/, 'v$1') : kind === 'unknown' ? 'unknown' : kind === 'sha256' ? (version ?? '').slice(0, 7) : kind + ' ' + (version ?? '')))
     return name + ' (' + [...versions].join(', ') + (group.every(use => use.inferred) ? ', inferred' : '') + ')'
   }).join(', ')
 }

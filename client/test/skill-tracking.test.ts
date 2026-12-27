@@ -47,6 +47,7 @@ describe('skill evidence', () => {
     expect(use()).toMatchObject({ version: '2.3.1', kind: 'plugin' })
     rmSync(folder, { recursive: true })
     expect(use()).toMatchObject({ version: createHash('sha256').update(content).digest('hex'), kind: 'sha256' })
+    expect(jobLines([], () => undefined, 'm', [use()].flatMap(one => one ?? []))).toEqual(['Manager · check (' + createHash('sha256').update(content).digest('hex').slice(0, 7) + ')'])
     rmSync(source)
     expect(use()).toMatchObject({ kind: 'unknown' })
     expect(original?.version).toBe('5')

@@ -296,7 +296,8 @@ function SkillsUsed({ lines, files, onFile }: { readonly lines: readonly string[
         return (
           <div key={index} className="skills-used-line">
             {at < 0 ? <Icon name="bolt" size={11} /> : <span className="skills-used-job">{line.slice(0, at)}</span>}
-            {line.slice(at < 0 ? 0 : at + 3).split(/(?<=\)), /).map((skill) => {
+            {/* Saved footers and older hosts still carry the whole hash. */}
+            {line.slice(at < 0 ? 0 : at + 3).replace(/\bsha256 ([\da-f]{7})[\da-f]{57}\b/gi, '$1').split(/(?<=\)), /).map((skill) => {
               const [, name = skill, about] = /^(.*?) \((.*)\)$/.exec(skill) ?? []
               const file = at < 0 || line.startsWith('Manager · ') ? files?.find((one) => one.name === name)?.file : undefined
               const inside = <>{name}{about ? <span className="skill-chip-about">{about}</span> : null}</>
