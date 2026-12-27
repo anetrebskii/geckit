@@ -24,6 +24,7 @@ import { Board, keptTask, NewTask, TopBar } from './Board'
 import { movedOrder, ordered } from '../../../shared/order'
 import { CutOffDialog } from './CutOff'
 import { GoalSafeguard } from './GoalSafeguard'
+import { CloseSubtasks } from './CloseSubtasks'
 import { DeleteChats } from './DeleteChats'
 import { AppNav, PlacePage, useWidth } from './PlacePages'
 import { NAMES_FOLD, keptPlace, namesShown, placeName, togglesNames } from './places'
@@ -448,12 +449,13 @@ export function Chat(): React.JSX.Element {
     const key = (event: KeyboardEvent): void => {
       if (servers) return
       if (setting) return
-      if (clearing || deleting !== undefined || chat.compacting !== undefined) {
+      if (clearing || deleting !== undefined || chat.compacting !== undefined || chat.closing !== undefined) {
         if (event.key === 'Escape') {
           event.preventDefault()
           setClearing(false)
           setDeleting(undefined)
           chat.setCompacting(undefined)
+          chat.setClosing(undefined)
         }
         return
       }
@@ -1192,6 +1194,9 @@ export function Chat(): React.JSX.Element {
           </div>
         </div>
       ) : null}
+      {chat.closing === undefined ? null : (
+        <CloseSubtasks closing={chat.closing} chat={chat} onClose={() => chat.setClosing(undefined)} onConfirm={chat.closeWithSubtasks} />
+      )}
       {deleting === undefined ? null : (
         <DeleteChats
           chats={[deleting]}

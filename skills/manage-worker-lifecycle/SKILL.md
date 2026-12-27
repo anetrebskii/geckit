@@ -1,6 +1,6 @@
 ---
 name: manage-worker-lifecycle
-version: 1
+version: 2
 description: Coordinate a GeckIt Manager worker from a request through verified Done. Use for assigning work, correcting active or completed tasks, choosing reuse versus a new worker, and checking completion.
 ---
 

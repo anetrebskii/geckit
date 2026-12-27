@@ -350,10 +350,8 @@ const BoardView = memo(function BoardView({
     held.current = []
     setOver(undefined)
     setLanding(undefined)
-    for (const id of ids) {
-      const was = chat.sessions.find((one) => one.id === id)?.status
-      if (columnOf(was).id !== column.id) chat.mark(id, column.status)
-    }
+    const moved = ids.filter((id) => columnOf(chat.sessions.find((one) => one.id === id)?.status).id !== column.id)
+    if (moved.length > 0) chat.mark(moved, column.status)
     if (where !== undefined) place(column, ids, where)
   }
 
@@ -558,7 +556,7 @@ const BoardView = memo(function BoardView({
               const status = value.slice('status:'.length) as SessionStatus
               const ids = targets(menu.id)
               const all = ids.every((id) => chat.everyone.find((session) => session.id === id)?.status === status)
-              for (const id of ids) chat.mark(id, all ? undefined : status)
+              chat.mark(ids, all ? undefined : status)
             }
             const column = columnHolding(menu.id)
             if ((value === 'top' || value === 'bottom') && column !== undefined) {

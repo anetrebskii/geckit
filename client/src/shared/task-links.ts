@@ -121,3 +121,25 @@ export const parentOf = (session: Pick<ChatSession, 'linked' | 'parent'>): ChatS
 /** The links it waits on: of every kind that holds it until the other end is Done. */
 export const waitingLinks = (session: Pick<ChatSession, 'linked'>): readonly SessionLink[] =>
   (session.linked ?? []).filter((one) => one.way === 'out' && LINK_KINDS[one.kind].waits)
+
+/** Done and Archived close a task; anything else leaves it open. */
+export const closedStatus = (status: string | undefined): boolean => status === 'done' || status === 'archived'
+
+/**
+ * Every task started under this one, at any depth, that is still open, a parent before what it started.
+ * A closed task's own subtasks are looked at too; each task is read once, so a loop of links ends.
+ */
+export function openSubtasks<Task extends { readonly id: string; readonly status?: string }>(id: string, childrenOf: (id: string) => readonly Task[]): Task[] {
+  const open: Task[] = []
+  const seen = new Set([id])
+  const walk = (parent: string): void => {
+    for (const child of childrenOf(parent)) {
+      if (seen.has(child.id)) continue
+      seen.add(child.id)
+      if (!closedStatus(child.status)) open.push(child)
+      walk(child.id)
+    }
+  }
+  walk(id)
+  return open
+}

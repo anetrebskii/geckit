@@ -4751,6 +4751,36 @@ html.phone .request-foot .request-reply {
   color: var(--text-faint);
 }
 
+/* Closing a task with open subtasks: what is still open, as "Started 3" lists it, above the buttons. */
+.close-subtasks-list {
+  max-height: 260px;
+  padding: 4px 0;
+  margin: 0 0 16px;
+  overflow-y: auto;
+  list-style: none;
+  background: var(--bg-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.close-subtasks-list > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 6px 12px 6px calc(12px + var(--depth) * 16px);
+}
+
+.close-subtasks-list > li > .state-said {
+  flex: none;
+  margin-top: 6px;
+}
+
+.close-subtasks-number {
+  margin-right: 6px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
 /* The composer */
 
 .composer {

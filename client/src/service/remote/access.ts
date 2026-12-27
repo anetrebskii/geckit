@@ -341,7 +341,7 @@ export async function remoteAccess(runtime: ObservationRuntime & Partial<Pick<Co
               const value = await asActor(actorOf(current), async () => method === 'chat:send' && core['chat:send'] !== undefined ? await core['chat:send'](args[0] as SessionMessage, phone === undefined ? 'desktop' : 'phone', phone)
                 : method === 'chat:resumeGoalSafeguard' && core['chat:resumeGoalSafeguard'] !== undefined ? await core['chat:resumeGoalSafeguard'](args[0] as string, args[1] as SessionMessage | undefined, phone === undefined ? 'desktop' : 'phone', phone)
                 : (method === 'manager:sendAppPhone' || method === 'manager:sendApp' && phone !== undefined) && core['manager:sendAppPhone'] !== undefined ? await core['manager:sendAppPhone'](args[0] as ManagerSendRequest, phone)
-                : method === 'chat:mark' && phone !== undefined && core['chat:markPhone'] !== undefined ? core['chat:markPhone'](args[0] as string, args[1] as Parameters<CoreMethods['chat:markPhone']>[1]) as RemoteResult
+                : method === 'chat:mark' && phone !== undefined && core['chat:markPhone'] !== undefined ? core['chat:markPhone'](args[0] as string, args[1] as Parameters<CoreMethods['chat:markPhone']>[1], args[2] === true) as RemoteResult
                 : method === 'manager:view' ? forRemote(await operation(...args as never[]) as ManagerView) as RemoteResult : await operation(...args as never[]))
               timed(method, from)
               if (!ended && record.enabled && record.devices.some((one) => one.id === current.id && one.revoked === undefined)) send(channel, { type: 'core-result', id: request.id, value })

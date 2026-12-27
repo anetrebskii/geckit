@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { numberAsked, taskNumber } from '../src/shared/api'
 import { memoryNotes, Sessions } from '../src/main/sessions'
-import { linksOf, noteLinks, parentOf, withNoteLinks } from '../src/shared/task-links'
+import { linksOf, noteLinks, openSubtasks, parentOf, withNoteLinks } from '../src/shared/task-links'
 
 const cleanup: (() => void)[] = []
 afterEach(() => {
@@ -205,5 +205,57 @@ describe('one way of keeping every kind of link', () => {
     const id = await sessions.send({ session: planned, root: '/project', mode: 'auto', text: 'Planned' })
     expect(id).not.toBe(planned)
     expect(parentOf((await row(sessions, id)) ?? {})).toBe(asker)
+  })
+})
+
+describe('closing a task with subtasks', () => {
+  async function family() {
+    const built = fixture()
+    const parent = built.sessions.schedule({ root: '/project', mode: 'auto', text: 'Parent' })
+    const child = built.sessions.schedule({ root: '/project', mode: 'auto', text: 'Child' })
+    const grandchild = built.sessions.schedule({ root: '/project', mode: 'auto', text: 'Grandchild' })
+    await built.sessions.list(['/project'])
+    built.sessions.link(child, 'from', [parent])
+    built.sessions.link(grandchild, 'from', [child])
+    return { ...built, parent, child, grandchild }
+  }
+
+  it.each(['done', 'archived'] as const)('refuses %s while any subtask at any depth is open, naming them', async (status) => {
+    const { sessions, notes, parent, child } = await family()
+    expect(() => sessions.mark(parent, status)).toThrow('Close its subtasks first: T-2, T-3.')
+    sessions.mark(child, 'done', undefined, { subtasks: true })
+    expect(notes.all()[child]?.status).toBe('done')
+    sessions.mark(parent, status)
+    expect(notes.all()[parent]?.status).toBe(status)
+  })
+
+  it('closes every open subtask with it when asked to', async () => {
+    const { sessions, notes, parent, child, grandchild } = await family()
+    sessions.mark(grandchild, 'blocked')
+    sessions.mark(parent, 'done', undefined, { subtasks: true })
+    expect([parent, child, grandchild].map((id) => notes.all()[id]?.status)).toEqual(['done', 'done', 'done'])
+  })
+
+  it('opens every closed task above a subtask opened again, to where the subtask went', async () => {
+    const { sessions, notes, parent, child, grandchild } = await family()
+    sessions.mark(parent, 'done', undefined, { subtasks: true })
+    sessions.mark(grandchild, 'todo')
+    expect([parent, child, grandchild].map((id) => notes.all()[id]?.status)).toEqual(['todo', 'todo', 'todo'])
+    sessions.mark(parent, 'done', undefined, { subtasks: true })
+    sessions.mark(child, undefined)
+    expect([parent, child, grandchild].map((id) => notes.all()[id]?.status)).toEqual([undefined, undefined, 'done'])
+  })
+
+  it('leaves an open parent as it is when a subtask opens again', async () => {
+    const { sessions, notes, parent, child } = await family()
+    sessions.mark(parent, 'blocked')
+    sessions.mark(child, 'done', undefined, { subtasks: true })
+    sessions.mark(child, 'todo')
+    expect(notes.all()[parent]?.status).toBe('blocked')
+  })
+
+  it('reads a loop of parents once', () => {
+    const children: Record<string, { id: string; status?: string }[]> = { a: [{ id: 'b' }], b: [{ id: 'a', status: 'done' }, { id: 'c', status: 'done' }], c: [{ id: 'd' }] }
+    expect(openSubtasks('a', (id) => children[id] ?? []).map((one) => one.id)).toEqual(['b', 'd'])
   })
 })

@@ -24,7 +24,7 @@ import { setImmediate as nextTurn } from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
 
 import { letGo, taken } from '../lineup'
-import { LINK_KIND_NAMES, LINK_KINDS, START_LINK_KINDS, noteLinks, relinked, withLinked } from '../../shared/task-links'
+import { LINK_KIND_NAMES, LINK_KINDS, START_LINK_KINDS, noteLinks, openSubtasks, relinked, withLinked } from '../../shared/task-links'
 import type { KeptLinks, LinkKind, LinkRule, RefusedLink, StartLinksAnswered, TaskLink } from '../../shared/task-links'
 import type { ChecklistEdit, ChecklistItem, TaskChecklist } from '../../shared/checklists'
 import { awaitingApproval, checklistDone, checklistMet, checklistStopped, currentItem, goalChecklist, isPersonGoal, nextCondition, personTurn, taskChecklist } from '../../shared/checklists'
@@ -1111,7 +1111,8 @@ export class Sessions {
 
   /** Every item of a task's checklist passed: it is finished, so it goes to Done, unless a mark already says where it stands. */
   #goalsMet(id: string, attribution?: StatusAttribution): void {
-    if (this.#deps.notes.all()[id]?.status === undefined) this.mark(id, 'done', attribution)
+    // A task with open subtasks stays where it is until they are closed and it is closed by hand.
+    if (this.#deps.notes.all()[id]?.status === undefined && this.#openSubtasks(id).length === 0) this.mark(id, 'done', attribution)
   }
 
   /** A person's item is reached: like a question, it waits on them, so they are told wherever they are. */
@@ -4261,15 +4262,49 @@ export class Sessions {
     this.#glance()
   }
 
-  /** Marked in review, blocked or done; nothing takes the mark off. */
-  mark(id: string, status: SessionStatus | undefined, attribution?: StatusAttribution): void {
+  /**
+   * Marked in review, blocked or done; nothing takes the mark off. A task closes only once every task started under it
+   * is closed, or with them when `subtasks` says so; a closed one opened again opens the closed tasks above it.
+   */
+  mark(id: string, status: SessionStatus | undefined, attribution?: StatusAttribution, how: { readonly subtasks?: boolean; readonly restart?: boolean } = {}): void {
     if (status !== undefined && !SESSION_STATUSES.some((one) => one.status === status)) throw new Error('Invalid task status.')
+    if (checklistStopped(status)) {
+      const open = this.#openSubtasks(id)
+      if (open.length > 0 && how.subtasks !== true) throw new Error(`Close its subtasks first: ${open.map((one) => this.#said(one)).join(', ')}.`)
+      // A parent comes before what it started, so closing it has closed those already.
+      for (const one of open) if (!checklistStopped(this.#deps.notes.all()[one]?.status)) this.mark(one, status, attribution, { subtasks: true })
+    }
     const { status: was, cut, ...note } = this.#deps.notes.all()[id] ?? {}
     // Marked, it is dealt with, and no longer waits to be continued; put back into progress, it still does.
     this.#deps.notes.set(id, status === undefined ? { ...note, ...(cut === undefined ? {} : { cut }) } : { ...note, status }, attribution)
     this.#changed()
-    if (status === undefined && checklistStopped(was)) this.#advance(id, true)
+    if (status === undefined && checklistStopped(was) && how.restart !== false) this.#advance(id, true)
     if (checklistStopped(status) && !checklistStopped(was)) this.#stopGoal(id)
+    if (!checklistStopped(status) && checklistStopped(was)) {
+      const parent = noteLinks(note).find((one) => one.kind === 'from')
+      const above = parent === undefined ? undefined : this.#current(parent.to)
+      // Opened again only to hold its subtask: its work is not started again by itself.
+      if (above !== undefined && checklistStopped(this.#deps.notes.all()[above]?.status)) this.mark(above, status, attribution, { restart: false })
+    }
+  }
+
+  /** The tasks started under this one, at any depth, that are still open; deleted and hidden ones are not on the board. */
+  #openSubtasks(id: string): string[] {
+    const children = new Map<string, { id: string; status?: string }[]>()
+    for (const [child, note] of Object.entries(this.#deps.notes.all())) {
+      if (note.deleted === true || note.hidden === true) continue
+      const parent = noteLinks(note).find((one) => one.kind === 'from')
+      if (parent === undefined) continue
+      const to = this.#current(parent.to)
+      children.set(to, [...(children.get(to) ?? []), { id: child, ...(note.status === undefined ? {} : { status: note.status }) }])
+    }
+    return openSubtasks(id, (parent) => children.get(parent) ?? []).map((one) => one.id)
+  }
+
+  /** "T-12", or the title where a task has no number yet. */
+  #said(id: string): string {
+    const note = this.#deps.notes.all()[id]
+    return note?.number === undefined ? `"${note?.title ?? this.#rows.get(id)?.title ?? id}"` : taskNumber(note.number)
   }
 
   /** A task closed as Done or Archived works toward nothing: its goal is cleared, and sent again if it goes back into progress. */
@@ -4543,6 +4578,8 @@ export class Sessions {
     const root = this.#live.get(id)?.root ?? this.#rows.get(id)?.root
     if (root === undefined) throw new Error('The conversation is unavailable. Nothing was archived.')
     if (this.#closingSessions.has(id)) throw new Error('This conversation is already closing. Inspect its current operation.')
+    const open = this.#openSubtasks(id)
+    if (open.length > 0) throw new Error(`Close its subtasks first: ${open.map((one) => this.#said(one)).join(', ')}.`)
     this.#closingSessions.add(id)
     try {
       await this.#cancelWork(id, root, 'Runtime shutdown was not confirmed. The conversation was not archived; queued messages were canceled. Inspect the worker before trying again.')

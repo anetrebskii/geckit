@@ -388,7 +388,8 @@ return {
     rename: (id: string, title: string): void => rendererTransport.send('chat:rename', id, title),
     setChecklist: (id: string, checklist: TaskChecklist, edit?: ChecklistEdit): void => rendererTransport.send('chat:setChecklist', id, checklist, edit),
     skipCompact: (id: string, deadline: number): void => rendererTransport.send('chat:skipCompact', id, deadline),
-    mark: (id: string, status: SessionStatus | undefined): void => rendererTransport.send('chat:mark', id, status ?? null),
+    /** With `subtasks`, the open tasks started under it are closed with it; without, a task with open ones stays open. */
+    mark: (id: string, status: SessionStatus | undefined, subtasks?: boolean): void => rendererTransport.send('chat:mark', id, status ?? null, subtasks === true),
     hide: (id: string): void => rendererTransport.send('chat:hide', id),
     /** Keeps a general question for good, or lets it go a day after its last answer again. */
     keep: (id: string, stays: boolean): void => rendererTransport.send('chat:keep', id, stays),

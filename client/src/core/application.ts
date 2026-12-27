@@ -385,8 +385,8 @@ export function application(runtime: CoreRuntime) {
     'chat:setChecklist': (id: string, checklist: Parameters<Sessions['setChecklist']>[1], edit?: Parameters<Sessions['setChecklist']>[2]) => sessions.setChecklist(id, checklist, edit, moved('geckit')),
     'chat:skipCompact': (id: string, deadline: number) => sessions.skipCompact(id, deadline),
     // In progress comes as null over a remote link.
-    'chat:mark': (id: string, status: Parameters<Sessions['mark']>[1] | null) => sessions.mark(id, status ?? undefined, moved('desktop')),
-    'chat:markPhone': (id: string, status: Parameters<Sessions['mark']>[1] | null) => sessions.mark(id, status ?? undefined, moved('phone')),
+    'chat:mark': (id: string, status: Parameters<Sessions['mark']>[1] | null, subtasks?: boolean) => sessions.mark(id, status ?? undefined, moved('desktop'), { subtasks: subtasks === true }),
+    'chat:markPhone': (id: string, status: Parameters<Sessions['mark']>[1] | null, subtasks?: boolean) => sessions.mark(id, status ?? undefined, moved('phone'), { subtasks: subtasks === true }),
     'chat:keep': (...args: Parameters<Sessions['keep']>) => sessions.keep(...args),
     'chat:followParent': (...args: Parameters<Sessions['followParent']>) => sessions.followParent(...args),
     'chat:watching': (id: ChatSession['id'] | undefined) => sessions.watching(id, actorNow()),

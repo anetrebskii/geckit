@@ -30,6 +30,9 @@ import type {
   SessionStatus,
 } from '../../../shared/api'
 import { keptOrder } from '../../../shared/order'
+import { closedStatus } from '../../../shared/task-links'
+import type { Closing } from './CloseSubtasks'
+import { startedFrom } from './started'
 import { DEFAULT_SETTINGS, assistantFor, assistantsIn, homeOf, providerOf, resumeCommand, shownProjects } from '../../../shared/api'
 import { resolvedModel } from '../../../shared/model-details'
 import { isCodexProvider, modelPreference, providerModel, providerReasoning, reasoningPreference } from '../../../shared/providers'
@@ -243,7 +246,12 @@ export interface Chat {
   /** The person's edit of a task's checklist. */
   setChecklist: (id: string, checklist: TaskChecklist, edit?: ChecklistEdit) => void
   /** To do, blocked or done; a message sent takes the mark off. */
-  mark: (id: string, status: SessionStatus | undefined) => void
+  /** Marks one task or several; closing one with open subtasks asks first, through `closing`. */
+  mark: (id: string | readonly string[], status: SessionStatus | undefined) => void
+  /** Tasks waiting to be closed with their open subtasks, while the person is asked. */
+  closing: Closing | undefined
+  setClosing: (closing: Closing | undefined) => void
+  closeWithSubtasks: () => void
   hide: (id: string) => void
   /** Lets go of the process holding a quiet conversation. The next message takes it up again from the tool's own file. */
   letGo: (id: string) => void
@@ -1134,7 +1142,27 @@ export function useChat(): Chat {
 
   const rename = useCallback((id: string, title: string) => window.geckit.chat.rename(id, title), [])
   const setChecklist = useCallback((id: string, checklist: TaskChecklist, edit?: ChecklistEdit) => window.geckit.chat.setChecklist(id, checklist, edit), [])
-  const mark = useCallback((id: string, status: SessionStatus | undefined) => window.geckit.chat.mark(id, status), [])
+  const [closing, setClosing] = useState<Closing | undefined>()
+  /** Marks these tasks; closing one with open subtasks asks first, with them listed. */
+  const mark = useCallback((target: string | readonly string[], status: SessionStatus | undefined) => {
+    const ids: readonly string[] = typeof target === 'string' ? [target] : target
+    if (status === 'done' || status === 'archived') {
+      const subtasks = ids
+        .flatMap((id) => startedFrom(everyoneRef.current, id))
+        .filter(({ session }, index, all) => !ids.includes(session.id) && all.findIndex((one) => one.session.id === session.id) === index)
+      if (subtasks.some(({ session }) => !closedStatus(session.status))) {
+        setClosing({ ids, status, subtasks })
+        return
+      }
+    }
+    // Several at once may hold a parent and what it started, so each closes with those, whatever order they arrive in.
+    for (const id of ids) window.geckit.chat.mark(id, status, ids.length > 1)
+  }, [])
+  const closeWithSubtasks = useCallback(() => {
+    if (closing === undefined) return
+    for (const id of closing.ids) window.geckit.chat.mark(id, closing.status, true)
+    setClosing(undefined)
+  }, [closing])
 
   const hide = useCallback(
     (id: string) => {
@@ -1368,6 +1396,9 @@ export function useChat(): Chat {
     rename,
     setChecklist,
     mark,
+    closing,
+    setClosing,
+    closeWithSubtasks,
     hide,
     keep,
     followParent,
