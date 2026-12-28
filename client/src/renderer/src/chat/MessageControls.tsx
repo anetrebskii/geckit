@@ -249,10 +249,14 @@ export function useDictation({ settings, draft, setDraft, field, place, session,
     recorder.start()
     field.current?.focus()
   }
-  // Dropped on purpose: what was heard of it so far goes too.
-  const dropTake = (): void => {
+  // Send uses the visible draft. Stop recording and ignore partial transcripts still in flight.
+  const stopForSend = (): void => {
     take.current += 1
     recorder.cancel()
+  }
+  // Dropped on purpose: what was heard of it so far goes too.
+  const dropTake = (): void => {
+    stopForSend()
     setDraft(typedBefore.current)
   }
   const close = (): void => {
@@ -358,6 +362,11 @@ export function useDictation({ settings, draft, setDraft, field, place, session,
       keep()
       return true
     }
+    if (hearing && event.key === 'Enter') {
+      event.preventDefault()
+      event.stopPropagation()
+      return true
+    }
     if (!recorder.recording || (event.key !== 'Enter' && event.key !== 'Escape')) return false
     event.preventDefault()
     event.stopPropagation()
@@ -394,7 +403,7 @@ export function useDictation({ settings, draft, setDraft, field, place, session,
     restartOnMic.current = false
     startRecording()
   }, [settings.microphoneDeviceId, startRecording])
-  return { silentFor, sendingIn, sendAt: shownArmed?.at, keep, mics, micId: settings.microphoneDeviceId, pickMic, recorder, hearing, problem, model, record, close, listening, spoken, flipSpoken, opening, writing, phoneStatus, unheard, level, kept, listen, tryAgain, drop, keyDown, placeholder, capturing }
+  return { silentFor, sendingIn, sendAt: shownArmed?.at, keep, mics, micId: settings.microphoneDeviceId, pickMic, recorder, hearing, problem, model, record, stopForSend, close, listening, spoken, flipSpoken, opening, writing, phoneStatus, unheard, level, kept, listen, tryAgain, drop, keyDown, placeholder, capturing }
 }
 
 export function PhoneDictationStatus({ dictation, className = 'phone-hint' }: { readonly dictation: Dictation; readonly className?: string }): React.JSX.Element | null {
@@ -524,6 +533,10 @@ export function SendControls({ dictation, typed, pictures = 0, working, cannot, 
   const ears = ON_PHONE ? dictate() : undefined
   const micBusy = opening || listening !== undefined || writing
   const beside = !micBusy && (typed || pictures > 0 || working)
+  const send = (): void => {
+    if (!ON_PHONE) dictation.stopForSend()
+    onSend()
+  }
   const label = queues ? 'Queue' : 'Send'
   return (
     <>
@@ -543,8 +556,8 @@ export function SendControls({ dictation, typed, pictures = 0, working, cannot, 
         <button
           type="button"
           className="send"
-          disabled={cannot}
-          onClick={onSend}
+          disabled={cannot || hearing}
+          onClick={send}
           title={queue === undefined ? (ON_PHONE ? 'Send' : 'Send (Enter)') : `${queue}${ON_PHONE ? '' : ' (Enter)'}`}
           aria-label={queue === undefined ? 'Send' : 'Queue'}
         >
@@ -582,8 +595,8 @@ export function SendControls({ dictation, typed, pictures = 0, working, cannot, 
         <button
           type="button"
           className="send"
-          disabled={cannot || (!typed && pictures === 0)}
-          onClick={onSend}
+          disabled={cannot || hearing || (!typed && pictures === 0)}
+          onClick={send}
           title={ON_PHONE ? label : `${label} (Enter)`}
           aria-label={label}
         >
