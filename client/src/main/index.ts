@@ -1,6 +1,8 @@
 import type { TimeMarkInput } from '../shared/time'
 import type { HereSaid } from '../shared/here'
 import './local-data'
+import { registerSilero, silero } from './silero'
+import { registerCartesia } from './cartesia'
 
 import { exec, execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
@@ -635,6 +637,11 @@ function wire(): void {
     reveal: (path) => shell.showItemInFolder(path),
     restart: () => { app.relaunch(); app.quit() },
   })
+  registerSilero(ipcMain, isChatPage)
+  silero.watch((model) => {
+    for (const page of chatPages()) page.webContents.send('vad:model', model)
+  })
+  registerCartesia(ipcMain, safeStorage, join(app.getPath('userData'), 'cartesia.json'), isChatPage)
   ipcMain.handle('configuration:reveal', () => configuration.reveal())
   ipcMain.handle('configuration:export', () => configuration.export())
   ipcMain.handle('configuration:import', () => configuration.import())

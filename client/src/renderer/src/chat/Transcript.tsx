@@ -19,6 +19,7 @@ import type { Seek } from './Switcher'
 import { running } from './Tasks'
 import { stamp } from './time'
 import { Linked, usePictureMenu } from './ContextMenus'
+import { PlayVoice } from '../ui/Cartesia'
 import { RateAnswer } from './RateAnswer'
 import type { RatingKind, RatingReason } from '../../../shared/ratings'
 
@@ -347,11 +348,13 @@ function When({
   at,
   said,
   onCopy,
+  voice,
   rate,
 }: {
   readonly at: number
   readonly said: string
   readonly onCopy?: (() => void) | undefined
+  readonly voice?: React.ReactNode
   readonly rate?: React.ReactNode
 }): React.JSX.Element {
   return (
@@ -360,6 +363,7 @@ function When({
       {onCopy === undefined ? null : (
         <CopyButton className="copy-answer" title="Copy the answer, formatting and all" copy={onCopy} />
       )}
+      {voice}
       {rate}
     </div>
   )
@@ -482,6 +486,7 @@ const Turn = memo(function Turn({
           at={at}
           said={when}
           onCopy={item.kind === 'theirs' ? () => onCopyAnswer(item.id, skillsOf(item.text).text) : undefined}
+          voice={item.kind === 'theirs' && !active && !readOnly && item.phase !== 'commentary' && window.geckit.cartesia && <PlayVoice api={window.geckit.cartesia} text={item.text} />}
           rate={item.kind === 'theirs' && item.phase !== 'commentary' && onRate !== undefined ? <RateAnswer answer={item.id} ratings={item.ratings} onRate={onRate} /> : undefined}
         />
       )}

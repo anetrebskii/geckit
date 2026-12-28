@@ -1,0 +1,3 @@
+[Cartesia bytes](https://docs.cartesia.ai/api-reference/tts/bytes) supports a direct voice UUID, Sonic 3.6, bearer auth and WAV with API version 2026-08-14. Use the example voice by default. Explicit playback bounds consumption on the [free plan](https://cartesia.ai/pricing). Streaming conversation and microphone detection are separate work.
+
+[Silero VAD v6.2](https://github.com/snakers4/silero-vad/tree/v6.2) supplies the ONNX model. Its [reference wrapper](https://github.com/snakers4/silero-vad/blob/v6.2/src/silero_vad/utils_vad.py) defines frame size, context and state. The pinned model lives in the desktop whisper folder. The client sends only local audio samples to the desktop process while recording.

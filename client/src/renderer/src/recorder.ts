@@ -188,8 +188,10 @@ async function wav(audio: Blob): Promise<Blob> {
   source.buffer = decoded
   source.connect(offline.destination)
   source.start()
-  const samples = (await offline.startRendering()).getChannelData(0)
+  return speechWav((await offline.startRendering()).getChannelData(0))
+}
 
+export function speechWav(samples: Float32Array): Blob {
   const out = new DataView(new ArrayBuffer(44 + samples.length * 2))
   const text = (at: number, said: string): void => {
     for (let one = 0; one < said.length; one += 1) out.setUint8(at + one, said.charCodeAt(one))

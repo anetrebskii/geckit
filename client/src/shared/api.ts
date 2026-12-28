@@ -22,6 +22,24 @@ import type { SessionLink, StartLinkKind, TaskLink } from './task-links'
  * sessions, never about `stream-json`.
  */
 
+/** A saved voice ID of '' selects the default. No saved key is ever returned. */
+export interface CartesiaApi {
+  readonly voice: () => Promise<string | null>
+  readonly save: (key: string, voice: string) => Promise<void>
+  readonly remove: () => Promise<void>
+  readonly speak: (text: string) => Promise<ArrayBuffer>
+  readonly stop: () => void
+}
+
+export type VoiceActivity = 'quiet' | 'speaking' | 'ended'
+
+export interface VadApi {
+  readonly install: () => Promise<SpeechModel>
+  readonly onModel: (update: (model: SpeechModel) => void) => () => void
+  readonly frame: (samples: Float32Array, first: boolean) => Promise<VoiceActivity>
+  readonly end: () => void
+}
+
 export interface ConfigurationApi {
   readonly reveal: () => Promise<void>
   readonly export: () => Promise<boolean>

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cartesia voice preview</title></head>
+<body>
+<div id="root"></div>
+<script type="module">
+  import React from 'react'
+  import { createRoot } from 'react-dom/client'
+  import '/client/src/renderer/src/styles.css'
+  import { DEFAULT_SETTINGS } from '/client/src/shared/api.ts'
+  let voice = null
+  const api = {
+    voice: async () => voice,
+    save: async (_, id) => { voice = id },
+    remove: async () => { voice = null },
+    speak: async () => {
+      if (voice === null) throw new Error('Add a Cartesia API key in Settings under Voice mode.')
+      await new Promise(resolve => setTimeout(resolve, 1500))
+      throw new Error('Preview only. No audio requested.')
+    },
+    stop: () => {},
+  }
+  window.geckit = { platform: 'darwin', home: '/Users/demo', chat: { openLink: () => {} }, cartesia: api, vad: {
+    onModel: () => () => {},
+    install: async () => ({ state: 'ready', received: 2327524, total: 2327524 }),
+  } }
+  const { SettingsDialog } = await import('/client/src/renderer/src/ui/SettingsDialog.tsx')
+  const { PlayVoice } = await import('/client/src/renderer/src/ui/Cartesia.tsx')
+  const h = React.createElement
+  function Preview() {
+    const [talking, setTalking] = React.useState(false)
+    const [open, setOpen] = React.useState(true)
+    const [settings, update] = React.useState(DEFAULT_SETTINGS)
+    return h('main', { style: { padding: 32 } },
+      h('button', { className: 'quiet', onClick: () => setOpen(true) }, 'Settings'),
+      h('button', { className: 'quiet', onClick: () => {
+        const page = document.documentElement
+        page.dataset.theme = page.dataset.theme === 'dark' ? 'light' : 'dark'
+      } }, 'Switch theme'),
+      h('p', null, 'Prototype only. Use a dummy key.'),
+      h('div', { className: 'turn' }, 'Your tests passed.', h('div', { className: 'when' }, '12:00', h(PlayVoice, { api, text: 'Your tests passed.' }))),
+      talking
+        ? h('div', {className: 'dictating voice-conversation'}, h('span', {className: 'dictating-dot'}), 'Listening (preview)', h('button', {className: 'quiet', onClick: () => setTalking(false)}, 'End voice mode'))
+        : h('button', {className: 'quiet', onClick: () => setTalking(true)}, 'Start voice mode'),
+      open && h(SettingsDialog, { first: 'voice', settings, change: next => update({ ...settings, ...next }), onClose: () => setOpen(false), onShortcuts: () => {} }))
+  }
+  createRoot(document.getElementById('root')).render(h(Preview))
+</script>
+</body></html>

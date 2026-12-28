@@ -32,6 +32,7 @@ import { queueWhy } from './Queued'
 import { WaitNote } from './TaskRefs'
 import { waitingLinks } from '../../../shared/task-links'
 import type { Chat } from './useChat'
+import { VoiceConversation } from './VoiceConversation'
 
 const DESKTOP_FILE_PICKER = !ON_PHONE && !document.documentElement.classList.contains('remote-workspace-page')
 
@@ -121,8 +122,9 @@ function checklistHasFocus(): boolean {
  * Whose plan is about to answer is said here and not in a settings page,
  * because here is where the question is asked.
  */
-export function Composer({ chat, onContinue, onChecklist, onComment, checklistShown = false }: {
+export function Composer({ chat, visibleSession, onContinue, onChecklist, onComment, checklistShown = false }: {
   readonly chat: Chat
+  readonly visibleSession?: string | undefined
   readonly onContinue?: (queued?: QueuedMessage) => void
   /** On the desktop the checklist opens in the panel beside the conversation, not a dialog. */
   readonly onChecklist?: (() => void) | undefined
@@ -179,6 +181,9 @@ export function Composer({ chat, onContinue, onChecklist, onComment, checklistSh
     },
   })
   const { recorder, hearing, listening, writing } = dictation
+  const [voiceSession, setVoiceSession] = useState<string>()
+  const voiceAvailable = !ON_PHONE && visibleSession !== undefined && visibleSession === chat.session?.id && window.geckit.vad && window.geckit.cartesia
+  const talking = Boolean(voiceAvailable && voiceSession === visibleSession)
   const submit = (): void => {
     if (COMPACT.test(chat.draft)) {
       chat.setCompacting('typed')
@@ -847,6 +852,10 @@ export function Composer({ chat, onContinue, onChecklist, onComment, checklistSh
             submit()
           }}
         />
+        {talking && visibleSession && window.geckit.vad && window.geckit.cartesia && (
+          <VoiceConversation key={visibleSession} session={visibleSession} chat={chat} vad={window.geckit.vad} api={window.geckit.cartesia}
+            blocked={cannot || shownAway !== undefined} end={() => setVoiceSession(undefined)} />
+        )}
         <DictatingStrip dictation={dictation} />
         <div className="composer-bar">
           {DESKTOP_FILE_PICKER ? (
@@ -954,6 +963,14 @@ export function Composer({ chat, onContinue, onChecklist, onComment, checklistSh
               <Icon name="child" size={15} />
             </button>
           )}
+          {voiceAvailable && !talking && (
+            <button type="button" className="icon-button" aria-label="Start voice mode"
+              title="Start voice mode. Pauses send messages automatically. Cartesia reads replies aloud."
+              disabled={cannot || dictation.capturing || chat.loadingTranscript || shownAway !== undefined}
+              onClick={() => setVoiceSession(visibleSession)}>
+              <Icon name="waveform" size={16} />
+            </button>
+          )}
           <SendControls
             dictation={dictation}
             typed={chat.draft.trim() !== '' || chat.comments.length > 0}
@@ -962,7 +979,7 @@ export function Composer({ chat, onContinue, onChecklist, onComment, checklistSh
             cannot={cannot}
             checkingIp={chat.checkingIp}
             hidden={shownAway !== undefined}
-            micDisabled={chat.root === undefined}
+            micDisabled={chat.root === undefined || talking}
             queue={`Queue it: it goes when ${assistant} finishes`}
             queues={queues}
             onSend={submit}

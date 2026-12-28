@@ -21,11 +21,13 @@ import { BrowserProfiles } from './BrowserProfiles'
 import { AddAssistantButton, AddLibrary, FailedLibraryRow, LibraryActions, LibraryUpdates, useLibraries } from './Libraries'
 import { Channels } from './Channels'
 import { VpnIpSettings } from './VpnIpSettings'
+import { VoiceDetection } from './VoiceDetection'
+import { CartesiaSettings } from './Cartesia'
 import { ConfigurationSettings } from './ConfigurationSettings'
 import { ChecklistsSection } from './Checklists'
 
 /**
- * Settings, a section at a time: General, Profiles, Hosts, Phrases, Correct and dictation, Phone, Version.
+ * Settings, a section at a time: General, Profiles, Hosts, Phrases, Correct and dictation, Voice mode, Phone, Version.
  *
  * Chat needs no key: it runs on the Claude plan through the person's own
  * `claude`, which is signed in from a terminal and never from here.
@@ -52,7 +54,7 @@ export const LANGUAGES = [
   'Japanese',
 ]
 
-export type Section = 'general' | 'vpn' | 'assistants' | 'integrations' | 'secrets' | 'channels' | 'profiles' | 'hosts' | 'checklists' | 'phrases' | 'correct' | 'phone' | 'people' | 'version'
+export type Section = 'general' | 'vpn' | 'assistants' | 'integrations' | 'secrets' | 'channels' | 'profiles' | 'hosts' | 'checklists' | 'phrases' | 'correct' | 'voice' | 'phone' | 'people' | 'version'
 
 const SECTIONS: readonly { readonly value: Section; readonly label: string }[] = [
   { value: 'general', label: 'General' },
@@ -68,6 +70,7 @@ const SECTIONS: readonly { readonly value: Section; readonly label: string }[] =
   { value: 'checklists', label: 'Checklists' },
   { value: 'phrases', label: 'Phrases' },
   { value: 'correct', label: 'Correct and dictation' },
+  ...(window.geckit.cartesia || window.geckit.vad ? [{ value: 'voice', label: 'Voice mode' }] as const : []),
   { value: 'version', label: 'Version' },
 ]
 
@@ -200,6 +203,10 @@ export function SectionBody({
             {section === 'checklists' ? <ChecklistsSection settings={settings} change={change} /> : null}
             {section === 'phrases' ? <Phrases settings={settings} change={change} /> : null}
             {section === 'correct' ? <Correct settings={settings} change={change} /> : null}
+            {section === 'voice' && <>
+              {window.geckit.vad && <VoiceDetection api={window.geckit.vad} />}
+              {window.geckit.cartesia && <CartesiaSettings api={window.geckit.cartesia} language={settings.nativeLanguage} />}
+            </>}
             {section === 'phone' ? <PhoneAccess /> : null}
             {section === 'people' ? <People people={settings.people} /> : null}
             {section === 'version' ? <Updates settings={settings} change={change} /> : null}

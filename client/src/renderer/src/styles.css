@@ -5553,6 +5553,11 @@ html:not(.phone) .composer-bar > .composer-hint {
   color: var(--text-dim);
 }
 
+.voice-conversation {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+
 .dictating.failed {
   color: var(--danger);
 }
@@ -16331,6 +16336,7 @@ html.phone .manager-composer-hint {
 .configuration-settings h3 { margin: 0; font-size: 12px; font-weight: 600; }
 .configuration-settings p { margin: 0; color: var(--text-faint); font-size: 12px; overflow-wrap: anywhere; }
 .configuration-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.cartesia-error,
 .configuration-settings .configuration-error { color: var(--danger); }
 
 .remote-clients { display: flex; flex-direction: column; block-size: 100dvh; color: var(--text); background: var(--bg); font-size: 12px; }

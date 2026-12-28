@@ -1046,7 +1046,7 @@ export function Chat(): React.JSX.Element {
             />
           )}
           {chat.session === undefined || making ? null : <GoalSafeguard key={`${chat.session.id}:${String(chat.session.goalSignInUntil ?? '')}`} task={chat.session} />}
-          <Composer chat={chat} onContinue={followUp} onComment={ON_PHONE ? undefined : editComment} onChecklist={ON_PHONE ? undefined : () => showChecklist(!checklistShown)} checklistShown={checklistShown} />
+          <Composer chat={chat} visibleSession={making || asking ? undefined : visibleSession} onContinue={followUp} onComment={ON_PHONE ? undefined : editComment} onChecklist={ON_PHONE ? undefined : () => showChecklist(!checklistShown)} checklistShown={checklistShown} />
           {ON_PHONE ? null : <TalkStatus chat={chat} {...(SOLO === undefined ? { onClear: () => setClearing(true) } : {})} />}
           </div>
           {checklistShown && !ON_PHONE && chat.session !== undefined && chat.root !== undefined ? (

@@ -1,0 +1,1 @@
+One encrypted local credential with key and optional voice ID. Only presence and voice ID return to the UI. Temporary audio belongs to the requesting window and is discarded on stop, completion or failure.
