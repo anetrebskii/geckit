@@ -1,5 +1,15 @@
 import { expect, it } from 'vitest'
-import { spokenTurn, voiceAction, voiceSegments } from '../src/shared/voice-turn'
+import { spokenTurn, voiceAction, voiceSegments, voiceSendBlocked } from '../src/shared/voice-turn'
+
+it('accepts another phrase while the provider keeps the chat open but respects pending decisions and sends', () => {
+  const session = { state: 'idle', held: true } as const
+  expect(voiceSendBlocked(session)).toBe(false)
+  expect(voiceSendBlocked({ ...session, state: 'unread' })).toBe(false)
+  expect(voiceSendBlocked({ ...session, state: 'asks' })).toBe(true)
+  expect(voiceSendBlocked({ ...session, heldSend: true })).toBe(true)
+  expect(voiceSendBlocked({ ...session, goalPause: 'paused' })).toBe(true)
+  expect(voiceSendBlocked({ ...session, queued: [{ id: 'q', text: 'next', images: 0 }] })).toBe(true)
+})
 
 it('ends a conversation only for a direct spoken request', () => {
   for (const phrase of ['Выключи голосовой режим!', 'Заверши разговор, пожалуйста.', 'Давай выйдем из голосового режима.', 'Можешь отключить голосовое общение?', 'End voice mode.', 'Please stop voice chat.']) {

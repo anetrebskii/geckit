@@ -31,6 +31,7 @@ import { projectLabel } from './project'
 import { queueWhy } from './Queued'
 import { WaitNote } from './TaskRefs'
 import { waitingLinks } from '../../../shared/task-links'
+import { voiceSendBlocked } from '../../../shared/voice-turn'
 import type { Chat } from './useChat'
 import { StartVoiceMode, VoiceConversation } from './VoiceConversation'
 
@@ -857,7 +858,7 @@ export function Composer({ chat, visibleSession, onContinue, onChecklist, onComm
             device={chat.settings.microphoneDeviceId} items={chat.itemsFor === visibleSession ? chat.items : []}
             working={chat.working} send={(text) => chat.send(undefined, text)} end={() => setVoiceSession(undefined)}
             blocked={cannot || shownAway !== undefined || chat.itemsFor !== visibleSession || chat.checkingIp ||
-              chat.session?.goalPause !== undefined || Boolean(chat.session?.held || chat.session?.queued?.length)} />
+              voiceSendBlocked(chat.session)} />
         )}
         <DictatingStrip dictation={dictation} />
         <div className="composer-bar">

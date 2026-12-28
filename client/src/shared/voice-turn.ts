@@ -1,5 +1,10 @@
 import { skillsOf } from './channel-safety'
-import type { SessionItem, VoiceActivity } from './api'
+import type { ChatSession, SessionItem, VoiceActivity } from './api'
+
+/** A provider can keep an idle chat in memory (held) between spoken turns. */
+export function voiceSendBlocked(session: Pick<ChatSession, 'state' | 'goalPause' | 'heldSend' | 'queued'> | undefined): boolean {
+  return !session || session.state === 'asks' || session.goalPause !== undefined || Boolean(session.heldSend || session.queued?.length)
+}
 
 const normalized = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 
