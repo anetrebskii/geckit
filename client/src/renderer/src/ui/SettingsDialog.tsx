@@ -21,8 +21,7 @@ import { BrowserProfiles } from './BrowserProfiles'
 import { AddAssistantButton, AddLibrary, FailedLibraryRow, LibraryActions, LibraryUpdates, useLibraries } from './Libraries'
 import { Channels } from './Channels'
 import { VpnIpSettings } from './VpnIpSettings'
-import { VoiceDetection } from './VoiceDetection'
-import { CartesiaSettings } from './Cartesia'
+import { VoiceSettings } from './VoiceDetection'
 import { ConfigurationSettings } from './ConfigurationSettings'
 import { ChecklistsSection } from './Checklists'
 
@@ -203,10 +202,7 @@ export function SectionBody({
             {section === 'checklists' ? <ChecklistsSection settings={settings} change={change} /> : null}
             {section === 'phrases' ? <Phrases settings={settings} change={change} /> : null}
             {section === 'correct' ? <Correct settings={settings} change={change} /> : null}
-            {section === 'voice' && <>
-              {window.geckit.vad && <VoiceDetection api={window.geckit.vad} />}
-              {window.geckit.cartesia && <CartesiaSettings api={window.geckit.cartesia} language={settings.nativeLanguage} />}
-            </>}
+            {section === 'voice' && <VoiceSettings vad={window.geckit.vad} cartesia={window.geckit.cartesia} language={settings.nativeLanguage} />}
             {section === 'phone' ? <PhoneAccess /> : null}
             {section === 'people' ? <People people={settings.people} /> : null}
             {section === 'version' ? <Updates settings={settings} change={change} /> : null}

@@ -4,7 +4,7 @@ import type { CartesiaApi, SessionItem, VadApi } from '../../../shared/api'
 import { base64, speechWav } from '../recorder'
 import { listenContinuously } from '../vad'
 import { spokenTurn, voiceAction } from '../../../shared/voice-turn'
-import { useVoicePlayback } from '../ui/Cartesia'
+import { useVoicePlayback, VoiceSetup } from '../ui/Cartesia'
 import { Icon } from '../ui/Icon'
 
 export function StartVoiceMode({ disabled, start }: { readonly disabled: boolean; readonly start: () => void }): React.JSX.Element {
@@ -31,6 +31,7 @@ export function VoiceConversation({ items, working, device, send, manager = fals
   const [issue, setIssue] = useState('')
   const [failed, setFailed] = useState(false)
   const [caption, setCaption] = useState('')
+  const [needsKey, setNeedsKey] = useState(false)
   const pending = useRef<ReturnType<typeof spokenTurn>>(undefined)
   const clip = useRef('')
   const playback = useVoicePlayback(api, undefined, () => { pending.current = undefined })
@@ -86,8 +87,9 @@ export function VoiceConversation({ items, working, device, send, manager = fals
       setIssue(error.message)
     }
     const start = async (): Promise<void> => {
-      if (await api.voice() === null) throw new Error('Add a Cartesia API key in Settings under Voice mode.')
+      if (await api.voice() === null) { if (active) setNeedsKey(true); return }
       if (!active) return
+      setNeedsKey(false)
       close = listenContinuously(vad, device, () => setStatus('Listening'), (samples) => {
         const interrupted = echo
         const current = ++revision
@@ -132,14 +134,16 @@ export function VoiceConversation({ items, working, device, send, manager = fals
     if (part) readAnswer(part)
   }, [items, working, playback.state, status])
 
+  if (needsKey) return <VoiceSetup api={api} cancel={end} saved={() => { setNeedsKey(false); retry(attempt + 1) }} />
+
   return <div className="dictating voice-conversation">
     {!failed && <span className="dictating-dot" />}
     <span role="status">{status}{working ? ' · Assistant working' : ''}{playback.state === 'loading' ? ' · Generating audio…' : playback.state === 'playing' ? ' · Speaking' : ''}</span>
     {(issue || playback.problem) && <span role="alert" className="cartesia-error">{issue || playback.problem}</span>}
     <div className="spacer" />
-    {failed && <button type="button" className="quiet" onClick={() => { setFailed(false); setIssue(''); setStatus('Starting voice mode…'); retry(attempt + 1) }}>Retry</button>}
-    {playback.state !== 'idle' && <button type="button" className="quiet" onClick={skip}>Skip audio</button>}
-    <button type="button" className="quiet" onClick={end}>End voice mode</button>
+    {failed && <button type="button" className="voice-action" onClick={() => { setFailed(false); setIssue(''); setStatus('Starting voice mode…'); retry(attempt + 1) }}>Retry</button>}
+    {playback.state !== 'idle' && <button type="button" className="voice-action" onClick={skip}>Skip audio</button>}
+    <button type="button" className="voice-action voice-end" onClick={end}><Icon name="close" size={12} />End voice mode</button>
     {caption && <span className="voice-caption" aria-label="Live transcript">{caption}</span>}
   </div>
 }

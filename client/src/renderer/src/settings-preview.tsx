@@ -34,6 +34,14 @@ registerProviderInfo(libraries)
 document.documentElement.dataset.theme = theme
 Object.assign(window.geckit, { chat: { openLink: () => undefined, getProviderPluginFailures: async (): Promise<readonly ProviderPluginFailure[]> => failedLibraries, account: async (provider: SessionProvider): Promise<ClaudeAccount> => ({ provider, here: true, signedIn: true, plan: provider === 'codex' ? 'Plus' : 'Max', program: { version: 'preview' }, usage: { quotas: [{ id: 'five-hour', name: '5h', part: 0.24 }, { id: 'week', name: 'Week', part: 0.63 }], measuredAt: Date.now() } }), onAccount: () => () => undefined } })
 
+// Settings, Voice mode: ?cartesia=saved for a stored key, ?vad=downloading|failed.
+let cartesiaVoice: string | null = query.get('cartesia') === 'saved' ? '' : null
+const vadState = query.get('vad') ?? 'ready'
+Object.assign(window.geckit, {
+  vad: { install: async () => ({ state: vadState, received: 1_100_000, total: 2_300_000 }), onModel: () => () => undefined },
+  cartesia: { voice: async () => cartesiaVoice, save: async (_key: string, voice: string) => { cartesiaVoice = voice }, remove: async () => { cartesiaVoice = null }, speak: async () => { throw new Error('Preview has no audio.') }, stop: () => undefined },
+})
+
 const PREVIEW_CHECKLISTS: Settings['checklists'] = [
   { id: 'c1', name: 'Feature flow', root: '/Users/alex/Projects/app', isDefault: true, items: [
     { id: 'i1', title: 'UX doc approved', description: 'docs/ux has the change and Alex said yes', check: 'person' },
@@ -271,7 +279,7 @@ function Preview(): React.JSX.Element {
   if (query.has('phone')) return open ? <PhoneVpnSettings settings={settings} save={save} back="Settings" onBack={() => setOpen(false)} /> : <Page title="Settings"><div className="phone-group"><Cell label="VPN IP check" value={settings.vpnIpCheck ? 'On' : 'Off'} onPress={() => setOpen(true)} /></div></Page>
   return <>
     <header className="board-head"><h1>GeckIt</h1><button ref={trigger} type="button" className="quiet" onClick={() => setOpen(true)}>Settings</button></header>
-    {open ? <SettingsDialog first={query.get('section') === 'vpn' ? 'vpn' : query.get('section') === 'general' ? 'general' : query.get('section') === 'assistants' ? 'assistants' : query.get('section') === 'integrations' ? 'integrations' : query.get('section') === 'channels' ? 'channels' : query.get('section') === 'secrets' ? 'secrets' : query.get('section') === 'checklists' ? 'checklists' : query.get('section') === 'phone' ? 'phone' : 'assistants'} settings={settings} change={change} onClose={() => setOpen(false)} onShortcuts={() => undefined} /> : null}
+    {open ? <SettingsDialog first={query.get('section') === 'vpn' ? 'vpn' : query.get('section') === 'general' ? 'general' : query.get('section') === 'assistants' ? 'assistants' : query.get('section') === 'integrations' ? 'integrations' : query.get('section') === 'channels' ? 'channels' : query.get('section') === 'secrets' ? 'secrets' : query.get('section') === 'checklists' ? 'checklists' : query.get('section') === 'phone' ? 'phone' : query.get('section') === 'voice' ? 'voice' : 'assistants'} settings={settings} change={change} onClose={() => setOpen(false)} onShortcuts={() => undefined} /> : null}
   </>
 }
 

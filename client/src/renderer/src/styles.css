@@ -5558,6 +5558,70 @@ html:not(.phone) .composer-bar > .composer-hint {
   overflow-wrap: anywhere;
 }
 
+/* Compact pills, so the status line keeps its height and the actions read as part of it. */
+.voice-action {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  font-size: 12px;
+  color: var(--text-dim);
+  background: var(--bg-hover);
+  border-radius: 11px;
+}
+
+.voice-action:hover {
+  color: var(--text);
+}
+
+.voice-end:hover {
+  color: var(--danger-text);
+  background: var(--danger-solid);
+}
+
+/* Settings, Voice mode, and the setup card in the composer when there is no Cartesia key. */
+.voice-settings { display: flex; flex-direction: column; gap: 16px; }
+.voice-settings-head { display: flex; align-items: flex-start; gap: 12px; }
+.voice-settings-head h4 { margin: 0 0 2px; color: var(--text); font-size: 13px; font-weight: 600; }
+.voice-settings-head p { max-width: 62ch; margin: 0; color: var(--text-dim); font-size: 12px; line-height: 1.5; }
+.voice-settings-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 9px; }
+.voice-settings-group { overflow: hidden; background: var(--bg-raised); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.voice-row { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; }
+.voice-row + .voice-row { border-block-start: 1px solid var(--border); }
+.voice-row-main { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.voice-row-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; color: var(--text-dim); background: var(--fill); border-radius: 7px; }
+.voice-row-copy { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.voice-row-name { color: var(--text); font-size: 13px; font-weight: 500; }
+.voice-row-detail { color: var(--text-dim); font-size: 11px; line-height: 1.4; }
+.voice-row-state { display: inline-flex; flex: none; align-items: center; gap: 6px; color: var(--text-dim); font-size: 11px; white-space: nowrap; }
+.voice-row-state.failed { color: var(--danger); }
+.voice-row-state .quiet { padding: 2px 8px; font-size: 11px; }
+.voice-row .progress { height: 3px; margin: 0 0 0 40px; overflow: hidden; background: var(--bg-hover); border-radius: 2px; }
+.voice-row .progress > span { display: block; height: 100%; background: var(--accent); transition: width var(--settle) var(--ease); }
+.voice-row-actions, .voice-row-form, .voice-row-note { margin-inline-start: 40px; }
+.voice-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
+.voice-row-actions .quiet { padding: 4px 10px; font-size: 12px; }
+.voice-row-actions .voice-remove { margin-inline-start: auto; border-color: transparent; }
+.voice-row-actions .voice-remove:hover:not(:disabled) { color: var(--danger); }
+.voice-row-form { display: flex; flex-direction: column; gap: 6px; animation: pop var(--settle) var(--ease) both; }
+.voice-row-form label { margin-block-start: 4px; color: var(--text-dim); font-size: 12px; }
+.voice-row-form .configuration-actions { margin-block-start: 6px; }
+.voice-optional { color: var(--text-faint); font-size: 11px; }
+.voice-fineprint, .voice-row-note { margin-block: 0; color: var(--text-faint); font-size: 11px; }
+.cartesia-free { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 9px 12px; color: var(--text); font-size: 12px; background: color-mix(in srgb, var(--accent) 8%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent); border-radius: var(--radius); }
+.cartesia-free-badge { padding: 1px 7px; color: var(--accent-text); font-size: 10px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; background: var(--accent); border-radius: 9px; }
+.cartesia-free a, .voice-setup-foot a { display: inline-flex; align-items: center; gap: 3px; color: var(--accent); font-weight: 500; text-decoration: none; }
+.cartesia-free a:hover, .voice-setup-foot a:hover { text-decoration: underline; }
+.voice-setup { display: flex; align-items: flex-start; gap: 12px; margin: 2px 6px 6px; padding: 12px 14px; background: color-mix(in srgb, var(--accent) 6%, var(--bg-raised)); border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent); border-radius: var(--radius-lg); animation: pop var(--settle) var(--ease) both; }
+.voice-setup-body { display: flex; flex: 1; flex-direction: column; gap: 8px; min-width: 0; }
+.voice-setup h4 { margin: 0; color: var(--text); font-size: 13px; font-weight: 600; }
+.voice-setup p { margin: 0; color: var(--text-dim); font-size: 12px; line-height: 1.45; }
+.voice-setup-row { display: flex; gap: 8px; }
+.voice-setup-row input { flex: 1; min-width: 0; }
+.voice-setup-row .primary { flex: none; padding: 5px 12px; font-size: 12px; }
+.voice-setup-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; color: var(--text-faint); font-size: 11px; }
+
 .voice-caption {
   flex-basis: 100%;
   color: var(--text);
