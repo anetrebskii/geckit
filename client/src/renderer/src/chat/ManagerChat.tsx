@@ -44,7 +44,9 @@ function Decision({ decision, session, disabled }: { readonly decision: ManagerD
   return <div className="card manager-decision"><div className="card-title">{decision.title}</div>{decision.choices.length === 0 ? <p>Open GeckIt on your computer to answer this request.</p> : <div className="card-actions">{decision.choices.map((choice) => <button key={choice.value} type="button" className="quiet" disabled={disabled || sending} onClick={() => answer(choice.value)}>{choice.label}</button>)}</div>}{error === '' ? null : <p role="status">{error}</p>}</div>
 }
 
-const History = memo(function History({ view, connected, onReady }: { readonly view: ManagerView; readonly connected: boolean; readonly onReady: (id: string, ready: boolean) => void }): React.JSX.Element {
+type VoiceHistory = Pick<SessionItems, 'id' | 'items'>
+
+const History = memo(function History({ view, connected, onReady, onVoice }: { readonly onVoice?: ((history: VoiceHistory) => void) | undefined; readonly view: ManagerView; readonly connected: boolean; readonly onReady: (id: string, ready: boolean) => void }): React.JSX.Element {
   const [read, setRead] = useState<InspectionRead>()
   const [failure, setFailure] = useState<Pick<InspectionRead, 'id' | 'attempt'> & { readonly text: string }>()
   const [retry, setRetry] = useState(0)
@@ -88,6 +90,10 @@ const History = memo(function History({ view, connected, onReady }: { readonly v
   }, [id, connected, view.appChat, view.config.enabled, view.state])
   const items = read !== undefined && read.id === id && read.attempt === retry ? read.items : EMPTY
   const left = read !== undefined && read.id === id && read.attempt === retry ? read.left : 0
+  // Reuse the selected transcript for live speech without a second IPC subscription.
+  useEffect(() => {
+    if (id !== undefined) onVoice?.({ id, items })
+  }, [id, items, onVoice])
   const first = items[0]?.id
   const earlier = useCallback(async (): Promise<void> => {
     const before = window.geckit.manager.before
@@ -298,7 +304,13 @@ export function ManagerChat({ view: all, settings, connected = true, onSettings,
   // A new conversation is opened once its first message made it on the computer.
   const arrived = chosen === NEW_CONVERSATION && made !== undefined ? all.threads?.find((one) => one.session === made) : undefined
   const picked = arrived?.id ?? chosen
-  const setPicked = useCallback((id: string): void => { setMade(undefined); setChosen(id) }, [])
+  const [voice, setVoice] = useState<VoiceHistory>()
+  const setPicked = useCallback((id: string): void => {
+    if (id === picked) return
+    setVoice(undefined)
+    setMade(undefined)
+    setChosen(id)
+  }, [picked])
   const drafting = picked === NEW_CONVERSATION
   const fresh = useMemo((): ManagerThread | undefined => drafting ? { id: NEW_CONVERSATION, title: 'New conversation', provider: all.config.provider, model: draftModel ?? all.config.chatModel, labels: {}, state: 'idle', at: 0, owns: [] } : undefined, [drafting, all.config.provider, all.config.chatModel, draftModel])
   const threads = useMemo(() => [...(fresh === undefined ? [] : [fresh]), ...threadOrder(all.threads ?? [])], [all.threads, fresh])
@@ -310,6 +322,8 @@ export function ManagerChat({ view: all, settings, connected = true, onSettings,
     return () => window.geckit.time?.watchManager(undefined)
   }, [activeSession])
   const channel = thread?.place !== undefined
+  const talking = voice !== undefined && !channel && (thread?.id ?? MANAGER_MAIN_THREAD) === picked &&
+    (voice.id === '' || voice.id === activeSession)
   const start = useCallback((): void => { setDraftModel(undefined); setPicked(NEW_CONVERSATION) }, [setPicked])
   useEffect(() => {
     const sent = (event: Event): void => { if (event instanceof CustomEvent && typeof event.detail === 'string') setMade(event.detail) }
@@ -404,8 +418,12 @@ export function ManagerChat({ view: all, settings, connected = true, onSettings,
       {recoverable ? <button type="button" className="quiet small" onClick={recover}>{view.state === 'paused' ? 'Resume' : 'Try again'}</button> : null}
       {setUp ? <button type="button" className="quiet small" onClick={onSettings}>Open Manager in Team</button> : null}
     </div>}
-    <History key={view.session?.id ?? thread?.id ?? 'manager'} view={view} connected={connected} onReady={historyRead} />
-    <ManagerComposer view={view} settings={settings} connected={connected} historyReady={view.session === undefined || (history?.id === view.session.id && history.ready)} closed={!channel ? undefined : thread.closed ?? (thread.session === undefined ? 'This thread has no Manager session yet.' : undefined)} posted={channel ? `Manager's answer is also posted to ${thread.place ?? 'the channel'}.` : undefined} thread={thread} onModel={pickModel} />
+    <History key={view.session?.id ?? thread?.id ?? 'manager'} view={view} connected={connected} onReady={historyRead} onVoice={talking ? setVoice : undefined} />
+    <ManagerComposer voiceItems={talking ? voice.items : undefined}
+      onVoice={(on) => setVoice(on ? { id: activeSession ?? '', items: EMPTY } : undefined)}
+      view={view} settings={settings} connected={connected} historyReady={view.session === undefined
+        ? thread?.session === undefined && !(drafting && made !== undefined)
+        : history?.id === view.session.id && history.ready} closed={!channel ? undefined : thread.closed ?? (thread.session === undefined ? 'This thread has no Manager session yet.' : undefined)} posted={channel ? `Manager's answer is also posted to ${thread.place ?? 'the channel'}.` : undefined} thread={thread} onModel={pickModel} />
     {ON_PHONE || drafting ? null : <ManagerStatus view={view} cant={cant} onCompact={compact} onClear={clear} />}
     {!askCompact ? null : <Menu anchor={new DOMRect()} title="Compact this thread?" note={COMPACT_ASK} choices={[{ value: 'compact', label: 'Compact' }]} onPick={compact} onClose={() => setAskCompact(false)} />}
   </div>

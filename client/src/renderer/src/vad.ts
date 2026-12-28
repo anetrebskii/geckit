@@ -3,7 +3,7 @@ import { voiceSegments } from '../../shared/voice-turn'
 import worklet from './vad-worklet.js?url&no-inline'
 
 /** One stream per conversation, including the pauses between spoken turns. */
-export function listenContinuously(api: VadApi, device: string, ready: () => void, phrase: (samples: Float32Array | null, overlapped: boolean) => void, fail: (error: Error) => void, playing: () => boolean): () => void {
+export function listenContinuously(api: VadApi, device: string, ready: () => void, phrase: (samples: Float32Array | null) => void, fail: (error: Error) => void, onset: () => void, preview: (samples: Float32Array) => void): () => void {
   let active = true
   let node: AudioWorkletNode | undefined
   let stream: MediaStream | undefined
@@ -35,22 +35,20 @@ export function listenContinuously(api: VadApi, device: string, ready: () => voi
     if (!active) return
     node = new AudioWorkletNode(audio, 'voice-samples', { channelCount: 1, channelCountMode: 'explicit' })
     node.onprocessorerror = () => failed(new Error('Could not process microphone audio.'))
-    const collect = voiceSegments()
+    const collect = voiceSegments(preview)
     let first = true
-    let overlapped = false
+    let speaking = false
     let queue = Promise.resolve()
     node.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
-      const audible = playing()
       queue = queue.then(async () => {
         if (!active) return
         const activity = await api.frame(data, first)
         first = false
         if (!active) return
+        if (!speaking && activity === 'speaking') onset()
+        speaking = activity === 'speaking'
         const segment = collect(activity, data)
-        // A reply picked up by the mic must never become a new prompt.
-        if (activity === 'quiet') overlapped = false
-        else if (audible) overlapped = true
-        if (segment !== undefined) { phrase(segment, overlapped); overlapped = false }
+        if (segment !== undefined) phrase(segment)
       }).catch(failed)
     }
     audio.createMediaStreamSource(stream).connect(node)

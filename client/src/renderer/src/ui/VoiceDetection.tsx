@@ -20,7 +20,7 @@ export function VoiceDetection({ api }: {
   }, [api, attempt])
   return <section className="field configuration-settings">
     <h3>Voice conversations</h3>
-    <p>Start Voice mode beside the microphone in a chat. A pause sends your words automatically. Cartesia reads replies aloud using your credits. Say “end voice mode” or press End voice mode to leave.</p>
+    <p>Start Voice mode beside the microphone in a chat. Watch your words appear as you speak. A pause sends the final transcript. Cartesia reads progress and replies one phrase at a time. Speak to interrupt. Phrases already sent may use credits. Say “end voice mode” or press End voice mode to leave.</p>
     <p>Silero VAD detects speech on this computer and downloads once (2.3 MB).</p>
     {model?.state === 'failed'
       ? <div role="alert" className="configuration-error">Could not download Silero VAD. <button type="button" className="quiet" onClick={() => { setModel(undefined); retry(attempt + 1) }}>Retry</button></div>

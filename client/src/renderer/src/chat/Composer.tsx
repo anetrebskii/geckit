@@ -32,7 +32,7 @@ import { queueWhy } from './Queued'
 import { WaitNote } from './TaskRefs'
 import { waitingLinks } from '../../../shared/task-links'
 import type { Chat } from './useChat'
-import { VoiceConversation } from './VoiceConversation'
+import { StartVoiceMode, VoiceConversation } from './VoiceConversation'
 
 const DESKTOP_FILE_PICKER = !ON_PHONE && !document.documentElement.classList.contains('remote-workspace-page')
 
@@ -853,8 +853,11 @@ export function Composer({ chat, visibleSession, onContinue, onChecklist, onComm
           }}
         />
         {talking && visibleSession && window.geckit.vad && window.geckit.cartesia && (
-          <VoiceConversation key={visibleSession} session={visibleSession} chat={chat} vad={window.geckit.vad} api={window.geckit.cartesia}
-            blocked={cannot || shownAway !== undefined} end={() => setVoiceSession(undefined)} />
+          <VoiceConversation key={visibleSession} api={window.geckit.cartesia} vad={window.geckit.vad}
+            device={chat.settings.microphoneDeviceId} items={chat.itemsFor === visibleSession ? chat.items : []}
+            working={chat.working} send={(text) => chat.send(undefined, text)} end={() => setVoiceSession(undefined)}
+            blocked={cannot || shownAway !== undefined || chat.itemsFor !== visibleSession || chat.checkingIp ||
+              chat.session?.goalPause !== undefined || Boolean(chat.session?.held || chat.session?.queued?.length)} />
         )}
         <DictatingStrip dictation={dictation} />
         <div className="composer-bar">
@@ -964,12 +967,8 @@ export function Composer({ chat, visibleSession, onContinue, onChecklist, onComm
             </button>
           )}
           {voiceAvailable && !talking && (
-            <button type="button" className="icon-button" aria-label="Start voice mode"
-              title="Start voice mode. Pauses send messages automatically. Cartesia reads replies aloud."
-              disabled={cannot || dictation.capturing || chat.loadingTranscript || shownAway !== undefined}
-              onClick={() => setVoiceSession(visibleSession)}>
-              <Icon name="waveform" size={16} />
-            </button>
+            <StartVoiceMode disabled={cannot || dictation.capturing || chat.loadingTranscript || shownAway !== undefined}
+              start={() => setVoiceSession(visibleSession)} />
           )}
           <SendControls
             dictation={dictation}

@@ -2,7 +2,8 @@ import { existsSync, readFileSync, rmSync } from 'node:fs'
 import type { IpcMain, SafeStorage, WebContents } from 'electron'
 
 import { writeJson } from '../core/configuration'
-import { containsSecret, skillsOf } from '../shared/channel-safety'
+import { containsSecret } from '../shared/channel-safety'
+import { voiceProse } from '../shared/voice-turn'
 
 const DEFAULT_VOICE = 'db6b0ed5-d5d3-463d-ae85-518a07d3c2b4'
 const SETUP = 'Add a Cartesia API key in Settings under Voice mode.'
@@ -41,15 +42,7 @@ export function cartesiaStore(path: string, storage: Protection) {
 
 export async function synthesize(text: string, key: string, voice: string, signal: AbortSignal): Promise<ArrayBuffer> {
   if (typeof text !== 'string') throw new Error('Expected text.')
-  let fence = ''
-  const transcript = skillsOf(text).text.split('\n').filter((line) => {
-    const marker = line.trimStart().slice(0, 3)
-    if (marker !== '```' && marker !== '~~~') return !fence
-    if (!fence) fence = marker
-    else if (marker === fence) fence = ''
-    return false
-  }).join('\n')
-    .replace(/!?\[([^\]]*)\]\([^)]+\)/g, '$1').replace(/https?:\/\/\S+|[*`#]/g, '').trim()
+  const transcript = voiceProse(text)
   if (!transcript) throw new Error('No text to read aloud.')
   if (transcript.length > 5000) throw new Error('Cartesia playback is limited to 5,000 characters.')
   if (containsSecret(transcript) || /\bsk_car_/.test(transcript) || transcript.includes(key)) throw new Error('This answer may contain a secret. Playback skipped.')

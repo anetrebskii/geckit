@@ -5558,6 +5558,14 @@ html:not(.phone) .composer-bar > .composer-hint {
   overflow-wrap: anywhere;
 }
 
+.voice-caption {
+  flex-basis: 100%;
+  color: var(--text);
+  max-height: 4.5em;
+  overflow-y: auto;
+  user-select: text;
+}
+
 .dictating.failed {
   color: var(--danger);
 }

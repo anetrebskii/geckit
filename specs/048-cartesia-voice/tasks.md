@@ -25,3 +25,11 @@ The client build, typecheck and lint passed. The full suite passed 2,640 tests, 
 An isolated Electron test supplied two consecutive synthetic utterances to the same microphone stream. The built worklet and preload, Silero, Whisper and the conversation component were real. The agent and Cartesia were fixtures. Each turn was sent and played once. The third phrase, “Пожалуйста, выключи голосовой режим”, closed the stream without sending a message. In a separate run, clicking End voice mode while Whisper was pending stopped capture and discarded the late result. Physical microphone, echo on speakers, real agent and live Cartesia remain unverified.
 
 Final verification passed typecheck, lint, build and 2,644 client tests (11 skipped). The oversized phrase test verifies that the next phrase is accepted without reopening the microphone.
+
+- [x] T010 US3 FR9 Connect ManagerComposer and ManagerChat to VoiceConversation and verify local conversations, thread changes and channel exclusion.
+- [x] T011 US3 FR10–12 Speak progress and incremental answers, show provisional speech and verify interruption and request limits.
+
+## Manager and incremental speech verification
+In isolated Electron, a synthetic stream through the worklet, Silero and Whisper showed partial words before submission. Two turns used one microphone and one newly created Manager session. For each turn, the Cartesia fixture received the progress sentence and the first answer sentence. Speech interrupted both seven-second clips before later sentences were requested. The typed draft survived. A separate switch to Slack during transcription discarded late results. Physical echo cancellation, a live Manager and Cartesia billing remain unverified.
+
+Typecheck, lint and build passed. The full client suite passed 2,649 tests with 11 skipped after increasing the file descriptor limit for the settings watcher. Tests cover voiced progress, duplicate snapshots, request size, CLI results, stop commands and rolling previews.

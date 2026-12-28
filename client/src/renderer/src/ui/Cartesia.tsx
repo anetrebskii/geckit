@@ -7,7 +7,7 @@ const KEYS = 'https://play.cartesia.ai/keys'
 const reason = (error: Error): string => error.message.replace(/^Error invoking remote method '[^']+': Error: /, '')
 let stopCurrent: (() => void) | undefined
 
-export function useVoicePlayback(api: CartesiaApi, text?: string) {
+export function useVoicePlayback(api: CartesiaApi, text?: string, interrupted?: () => void) {
   const [state, setState] = useState<'idle' | 'loading' | 'playing'>('idle')
   const [problem, setProblem] = useState('')
   const own = useRef<() => void>(undefined)
@@ -27,17 +27,19 @@ export function useVoicePlayback(api: CartesiaApi, text?: string) {
       } else api.stop()
       setState('idle')
     }
-    own.current = stopCurrent = stop
+    own.current = stop
+    stopCurrent = () => { interrupted?.(); stop() }
     try {
       const bytes = await api.speak(message)
       if (own.current !== stop) return
       audio = new Audio(URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' })))
       audio.onended = stop
-      audio.onerror = () => { setProblem('Could not play Cartesia audio.'); stop() }
+      audio.onerror = () => { interrupted?.(); setProblem('Could not play Cartesia audio.'); stop() }
       await audio.play()
       if (own.current === stop) setState('playing')
     } catch (error) {
       if (own.current !== stop) return
+      interrupted?.()
       setProblem(error instanceof Error ? reason(error) : 'Could not play Cartesia audio.')
       stop()
     }
@@ -97,7 +99,7 @@ export function CartesiaSettings({ api, language }: { readonly api: CartesiaApi;
   const changed = key.trim() !== '' || (saved !== null && saved !== voice.trim())
   return <section className="field configuration-settings" aria-labelledby="cartesia-heading">
     <h3 id="cartesia-heading">Cartesia voice</h3>
-    <p>Preview sends a sample to Cartesia. Play and Voice mode send answer text. Both use credits. Your key stays encrypted on this computer.</p>
+    <p>Preview sends a sample to Cartesia. Play sends an answer. Voice mode sends progress and replies in short phrases. Each request uses credits. Your key stays encrypted on this computer.</p>
     <label htmlFor="cartesia-key">API key</label>
     <p><a href={KEYS} onClick={(event) => { event.preventDefault(); window.geckit.chat.openLink(KEYS) }}>Get a Cartesia API key</a></p>
     <input id="cartesia-key" type="password" autoComplete="off" disabled={busy} placeholder={saved === null ? 'Cartesia API key' : 'Key saved — enter a new key to replace it'} value={key} onChange={(event) => { setKey(event.target.value); setNotice('') }} />

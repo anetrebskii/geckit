@@ -1,16 +1,26 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 
-import type { CartesiaApi, VadApi } from '../../../shared/api'
+import type { CartesiaApi, SessionItem, VadApi } from '../../../shared/api'
 import { base64, speechWav } from '../recorder'
 import { listenContinuously } from '../vad'
-import { endsVoiceMode, spokenAnswer } from '../../../shared/voice-turn'
-import type { SpokenTurn } from '../../../shared/voice-turn'
+import { spokenTurn, voiceAction } from '../../../shared/voice-turn'
 import { useVoicePlayback } from '../ui/Cartesia'
-import type { Chat } from './useChat'
+import { Icon } from '../ui/Icon'
 
-export function VoiceConversation({ chat, session, api, vad, end, blocked }: {
-  readonly chat: Chat
-  readonly session: string
+export function StartVoiceMode({ disabled, start }: { readonly disabled: boolean; readonly start: () => void }): React.JSX.Element {
+  return <button type="button" className="icon-button" aria-label="Start voice mode"
+    title="Start voice mode. Pauses send messages automatically. Cartesia reads replies aloud."
+    disabled={disabled} onClick={start}>
+    <Icon name="waveform" size={16} />
+  </button>
+}
+
+export function VoiceConversation({ items, working, device, send, manager = false, api, vad, end, blocked }: {
+  readonly items: readonly SessionItem[]
+  readonly working: boolean
+  readonly manager?: boolean
+  readonly device: string
+  readonly send: (text: string) => void
   readonly api: CartesiaApi
   readonly vad: VadApi
   readonly end: () => void
@@ -20,32 +30,57 @@ export function VoiceConversation({ chat, session, api, vad, end, blocked }: {
   const [status, setStatus] = useState('Starting voice mode…')
   const [issue, setIssue] = useState('')
   const [failed, setFailed] = useState(false)
-  const pending = useRef<SpokenTurn>(undefined)
-  const playback = useVoicePlayback(api)
-  const device = chat.settings.microphoneDeviceId
-
-  const receive = useEffectEvent((text: string, duringPlayback: boolean) => {
-    if (endsVoiceMode(text)) { end(); return }
-    if (duringPlayback || !text) return
-    if (blocked || chat.itemsFor !== session || chat.checkingIp || chat.session?.goalPause !== undefined ||
-        chat.working || chat.session?.held || chat.session?.queued?.length) {
+  const [caption, setCaption] = useState('')
+  const pending = useRef<ReturnType<typeof spokenTurn>>(undefined)
+  const clip = useRef('')
+  const playback = useVoicePlayback(api, undefined, () => { pending.current = undefined })
+  const skip = (): void => {
+    pending.current = undefined
+    playback.stop()
+  }
+  const interrupt = useEffectEvent(() => {
+    if (playback.state === 'idle') return undefined
+    skip()
+    return playback.state === 'playing' ? clip.current : ''
+  })
+  const receive = useEffectEvent((text: string, interrupted: string | undefined) => {
+    const action = voiceAction(text, interrupted)
+    if (action === 'ignore') return
+    if (action === 'end') { end(); return }
+    if (blocked || (working && interrupted === undefined)) {
       setIssue('Message not sent. Wait for the chat to be ready, then speak again.')
       return
     }
     setIssue('')
     playback.stop()
-    pending.current = { text, previous: chat.items.findLast((item) => item.kind === 'mine')?.id }
-    chat.send(undefined, text)
+    pending.current = spokenTurn(text, items.findLast((item) => item.kind === 'mine')?.id, manager)
+    send(text)
   })
 
-  const speaking = useEffectEvent(() => playback.state === 'playing')
   useLayoutEffect(() => {
     let active = true
     let close: (() => void) | undefined
     let queue = Promise.resolve()
+    let revision = 0
+    let previewing = false
+    let echo: string | undefined
+    const preview = async (samples: Float32Array): Promise<void> => {
+      if (previewing) return
+      previewing = true
+      const current = revision
+      try {
+        const audio = await base64(speechWav(samples))
+        if (!active || current !== revision) return
+        const result = await window.geckit.transcribe({ audio })
+        if (active && current === revision && result.ok && result.text) setCaption(result.text.trim())
+      } catch {
+        // Previews are optional. The complete phrase reports transcription failures.
+      } finally { previewing = false }
+    }
     const fail = (error: Error): void => {
       if (!active) return
       active = false
+      setCaption('')
       setFailed(true)
       setStatus('Voice mode paused')
       setIssue(error.message)
@@ -53,46 +88,58 @@ export function VoiceConversation({ chat, session, api, vad, end, blocked }: {
     const start = async (): Promise<void> => {
       if (await api.voice() === null) throw new Error('Add a Cartesia API key in Settings under Voice mode.')
       if (!active) return
-      close = listenContinuously(vad, device, () => setStatus('Listening'), (samples, overlapped) => {
+      close = listenContinuously(vad, device, () => setStatus('Listening'), (samples) => {
+        const interrupted = echo
+        const current = ++revision
         if (samples === null) {
+          setCaption('')
+          setStatus('Listening')
           setIssue('This phrase exceeded three minutes and was not sent. Pause, then speak again.')
           return
         }
         queue = queue.then(async () => {
           if (!active) return
-          setStatus('Transcribing…')
+          if (current === revision) setStatus('Transcribing…')
           const audio = await base64(speechWav(samples))
           if (!active) return
           const answer = await window.geckit.transcribe({ audio })
           if (!active) return
           if (!answer.ok) throw new Error(answer.error ?? 'Could not transcribe this phrase.')
-          setStatus('Listening')
-          receive(answer.text?.trim() ?? '', overlapped)
+          receive(answer.text?.trim() ?? '', interrupted)
         }).catch((error: Error) => {
-          if (active) { setStatus('Listening'); setIssue(error.message) }
+          if (active) setIssue(error.message)
+        }).finally(() => {
+          if (active && current === revision) { setStatus('Listening'); setCaption('') }
         })
-      }, fail, speaking)
+      }, fail, () => {
+        revision++
+        setCaption('')
+        setStatus('Hearing you…')
+        echo = interrupt()
+      }, (samples) => { void preview(samples) })
     }
     void start().catch(fail)
     return () => { active = false; close?.() }
   }, [api, vad, device, attempt])
 
-  const readAnswer = useEffectEvent((text: string) => { void playback.play(text) })
+  const readAnswer = useEffectEvent((text: string) => {
+    clip.current = text
+    void playback.play(text)
+  })
   useEffect(() => {
-    if (!pending.current || chat.working || chat.itemsFor !== session) return
-    const answer = spokenAnswer(chat.items, pending.current)
-    if (!answer) return
-    pending.current = undefined
-    readAnswer(answer)
-  }, [chat.items, chat.working, chat.itemsFor, session])
+    if (playback.state !== 'idle' || status !== 'Listening') return
+    const part = pending.current?.(items, working)
+    if (part) readAnswer(part)
+  }, [items, working, playback.state, status])
 
   return <div className="dictating voice-conversation">
     {!failed && <span className="dictating-dot" />}
-    <span role="status">{status}{chat.working ? ' · Assistant working' : playback.state === 'loading' ? ' · Generating audio…' : playback.state === 'playing' ? ' · Speaking' : ''}</span>
+    <span role="status">{status}{working ? ' · Assistant working' : ''}{playback.state === 'loading' ? ' · Generating audio…' : playback.state === 'playing' ? ' · Speaking' : ''}</span>
     {(issue || playback.problem) && <span role="alert" className="cartesia-error">{issue || playback.problem}</span>}
     <div className="spacer" />
     {failed && <button type="button" className="quiet" onClick={() => { setFailed(false); setIssue(''); setStatus('Starting voice mode…'); retry(attempt + 1) }}>Retry</button>}
-    {playback.state !== 'idle' && <button type="button" className="quiet" onClick={playback.stop}>Skip audio</button>}
+    {playback.state !== 'idle' && <button type="button" className="quiet" onClick={skip}>Skip audio</button>}
     <button type="button" className="quiet" onClick={end}>End voice mode</button>
+    {caption && <span className="voice-caption" aria-label="Live transcript">{caption}</span>}
   </div>
 }
