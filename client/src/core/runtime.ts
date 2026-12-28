@@ -14,6 +14,7 @@ import { VoiceMemosSource } from '../main/voice-memos'
 import { localTranscriptionReadiness } from '../main/local-transcription'
 import { transcribeInstalledFile } from '../main/transcribe'
 import { installedSpeechModel, onSpeechModel, whisperCli } from '../main/whisper'
+import { silero } from '../main/silero'
 import { stopFindModelDownload } from '../cli/find-model'
 import { sweepRecordings } from '../main/recordings'
 import { ChannelAttachments } from '../main/channel-attachments'
@@ -297,7 +298,9 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
     keepBrowserBridge(getSettings().chromeBridge)
     await started.setAllInstructions(getSettings()).catch((error: Error) => { console.warn('Could not set provider instructions:', error.message) })
     plans = new Plans({ sessions: () => started, routes: () => routes, projects: () => getSettings().projects, changed: (places) => events.emit('chat:plans', places) })
-    stopSpeech = onSpeechModel((model) => events.emit('speech:model', model))
+    const stopWhisper = onSpeechModel((model) => events.emit('speech:model', model))
+    const stopSilero = silero.watch((model) => events.emit('vad:model', model))
+    stopSpeech = () => { stopWhisper(); stopSilero() }
     const guideKey = (): string => { const settings = getSettings(); return JSON.stringify([settings.chromeBridge, settings.guideClaude, settings.guideCodex, settings.guidePlugins, settings.browserNames, settings.providerPlugins.map((one) => one.id)]) }
     let guided = guideKey()
     let people = getSettings().people
@@ -343,7 +346,7 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
       void Promise.allSettled(hosts.map((id) => routes.hosts.ensure(id))).then(() => stopped ? undefined : started.reattach(running)).catch((error: Error) => console.error(error.message))
     }
     const configureManager = (change: Partial<ManagerConfig>): Promise<ManagerView> => coordinator.configure(change)
-    return { time, shortcutRuns: runs, cliRegistry: (args: readonly string[]): string => { if (cliTargets === undefined) throw new Error('Computer registry is unavailable on this runtime.'); return cliTargets.registry(args) }, setCliTargets: (targets: NonNullable<typeof cliTargets>) => { cliTargets = targets }, sessions: started, manager: coordinator, channels: hub, shares, plans, employees, routes, notes, hostNamed, start, stopUpdates, dispose, wake: () => { resumeSchedule?.(); started.again() }, configureManager, checkProviderUpdates, subscribe: events.subscribe, emit: events.emit, managerView: () => view, refreshManager: async () => { view = await coordinator.view(); events.emit('manager:view', view) }, sessionList, current: () => ({ ...sessionList(), lineup, settings: getSettings(), employees: employees.list(), hosts: routes.hosts.views(), prompts: routes.hosts.prompts(), channels: hub.views(), channelPhoneViews: hub.views('phone'), shares: shares.rooms(), working: started.working(), wanting: started.wanting(), watched: started.watched() }) }
+    return { time, shortcutRuns: runs, cliRegistry: (args: readonly string[]): string => { if (cliTargets === undefined) throw new Error('Computer registry is unavailable on this runtime.'); return cliTargets.registry(args) }, setCliTargets: (targets: NonNullable<typeof cliTargets>) => { cliTargets = targets }, sessions: started, manager: coordinator, channels: hub, vault, shares, plans, employees, routes, notes, hostNamed, start, stopUpdates, dispose, wake: () => { resumeSchedule?.(); started.again() }, configureManager, checkProviderUpdates, subscribe: events.subscribe, emit: events.emit, managerView: () => view, refreshManager: async () => { view = await coordinator.view(); events.emit('manager:view', view) }, sessionList, current: () => ({ ...sessionList(), lineup, settings: getSettings(), employees: employees.list(), hosts: routes.hosts.views(), prompts: routes.hosts.prompts(), channels: hub.views(), channelPhoneViews: hub.views('phone'), shares: shares.rooms(), working: started.working(), wanting: started.wanting(), watched: started.watched() }) }
   } catch (error) {
     await dispose()
     throw error

@@ -24,6 +24,7 @@ import { VpnIpSettings } from './VpnIpSettings'
 import { VoiceSettings } from './VoiceDetection'
 import { ConfigurationSettings } from './ConfigurationSettings'
 import { ChecklistsSection } from './Checklists'
+import { ON_PHONE } from '../on-phone'
 
 /**
  * Settings, a section at a time: General, Profiles, Hosts, Phrases, Correct and dictation, Voice mode, Phone, Version.
@@ -69,7 +70,7 @@ const SECTIONS: readonly { readonly value: Section; readonly label: string }[] =
   { value: 'checklists', label: 'Checklists' },
   { value: 'phrases', label: 'Phrases' },
   { value: 'correct', label: 'Correct and dictation' },
-  ...(window.geckit.cartesia || window.geckit.vad ? [{ value: 'voice', label: 'Voice mode' }] as const : []),
+  ...(!ON_PHONE && (window.geckit.cartesia || window.geckit.vad) ? [{ value: 'voice', label: 'Voice mode' }] as const : []),
   { value: 'version', label: 'Version' },
 ]
 

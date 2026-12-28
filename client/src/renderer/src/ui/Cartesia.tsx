@@ -136,7 +136,7 @@ export function CartesiaSettings({ api, language }: { readonly api: CartesiaApi;
         <button type="submit" className="primary" disabled={busy || !ready}>{connected ? 'Save' : 'Connect Cartesia'}</button>
         {connected && <button type="button" className="quiet" onClick={() => { setEditing(false); setKey(''); setVoice(saved) }}>Cancel</button>}
       </div>
-      <p className="voice-fineprint">Your key stays encrypted on this computer. Preview, Play and voice mode send text to Cartesia.</p>
+      <p className="voice-fineprint">Your key stays encrypted where your conversations run. Preview, Play and voice mode send text to Cartesia.</p>
     </form>}
     {notice && <p role="status" className="voice-row-note">{notice}</p>}
     {problem && <p role="alert" className="voice-row-note configuration-error">{problem}</p>}
@@ -175,7 +175,7 @@ export function VoiceSetup({ api, saved, cancel }: {
       {problem && <p role="alert" className="cartesia-error">{problem}</p>}
       <div className="voice-setup-foot">
         <a href={KEYS} onClick={openKeys}>Get a free API key <Icon name="external" size={11} /></a>
-        <span>Stays encrypted on this computer</span>
+        <span>Stays encrypted where your conversations run</span>
         <span className="spacer" />
         <button type="button" className="voice-action" onClick={cancel}>Not now</button>
       </div>

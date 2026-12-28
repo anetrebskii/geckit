@@ -38,6 +38,8 @@ export interface CoreEvents {
   'channels:changed': (view: ChannelsView) => void
   'peer:shares': (shares: ReturnType<Shares['rooms']>) => void
   'speech:model': (model: SpeechModel) => void
+  /** Silero, which voice mode hears pauses with, and how far its download has come. */
+  'vad:model': (model: SpeechModel) => void
   'core:terminal': (root: string, command: string, status?: string) => void
 }
 

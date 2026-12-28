@@ -48,7 +48,7 @@ function VoiceDetection({ api }: { readonly api: VadApi }): React.JSX.Element {
       <span className="voice-row-icon" aria-hidden="true"><Icon name="mic" size={15} /></span>
       <span className="voice-row-copy">
         <span className="voice-row-name">Speech detection</span>
-        <span className="voice-row-detail">Silero VAD hears when you start and stop talking, on this computer. A one-time 2.3 MB download.</span>
+        <span className="voice-row-detail">Silero VAD hears when you start and stop talking, where your conversations run. A one-time 2.3 MB download.</span>
       </span>
       {failed
         ? <span role="alert" className="voice-row-state failed"><span className="host-dot needs" />Download failed <button type="button" className="quiet" onClick={() => { setModel(undefined); retry(attempt + 1) }}>Retry</button></span>
