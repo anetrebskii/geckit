@@ -881,7 +881,11 @@ export function useChat(): Chat {
     [listing],
   )
 
-  const captureSend = useCallback((): SendFrom => ({ shown: shownRef.current, root: rootRef.current, held: held.current }), [])
+  // Only the choices: the words are read when it sends, so what was edited meanwhile goes.
+  const captureSend = useCallback((): SendFrom => {
+    const { mode, model, provider, reasoning, prepared } = held.current
+    return { shown: shownRef.current, root: rootRef.current, held: { mode, model, provider, reasoning, prepared } }
+  }, [])
   const send = useCallback(
     (again?: string, said?: string, from?: SendFrom) => {
       const where = from === undefined ? rootRef.current : from.root
