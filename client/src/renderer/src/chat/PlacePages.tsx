@@ -152,15 +152,18 @@ function PageHead({ title, children }: { readonly title: string; readonly childr
 
 function ManagerPlace({ chat, onSetUp, onOpen }: { readonly chat: Pick<Chat, 'settings'>; readonly onSetUp: () => void; readonly onOpen: (id: string) => void }): React.JSX.Element {
   const view = useManager()
-  if (view === undefined) return <div className="place-body"><p className="place-note">Loading Manager...</p></div>
+  if (view === undefined) return <><PageHead title="Manager" /><div className="place-body"><p className="place-note" role="status">Loading Manager...</p></div></>
   if (!view.config.enabled && view.session === undefined) {
     return (
+      <>
+      <PageHead title="Manager" />
       <div className="place-body">
         <div className="place-column">
           <p className="place-note">Manager is off. It keeps the board moving and answers in Slack, Telegram and Discord threads once it is on.</p>
           <div><button type="button" className="primary" onClick={onSetUp}>Set up Manager</button></div>
         </div>
       </div>
+      </>
     )
   }
   const stand = managerStand(view)
