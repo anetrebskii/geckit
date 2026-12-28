@@ -27,7 +27,7 @@ import { Sheet } from '../ui/Sheet'
 import { MOD, said } from '../ui/Shortcuts'
 import { DeleteChats } from './DeleteChats'
 import { NameField } from './NameField'
-import { KeptRecording, PhoneDictationStatus, useDictation } from './MessageControls'
+import { DictatingStrip, KeptRecording, PhoneDictationStatus, useDictation } from './MessageControls'
 import { ChecklistField } from './ChecklistField'
 import { checklistLabel } from './TaskChecklist'
 import type { TaskChecklist } from '../../../shared/checklists'
@@ -1069,6 +1069,8 @@ export function NewTask({
     // Once, as the form opens: the quote is fixed for its life.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+  // Dictated in the form itself, as in a conversation's composer, and started by itself once it has waited untouched.
+  const dictation = useDictation({ settings: chat.settings, draft: text, setDraft: setText, field, place: question ? 'question' : 'new-task', session: undefined, autoSend: () => start() })
   // A screenshot taken while the form is open goes among its pictures.
   useEffect(() => window.geckit.chat.onScreenshot((image) => setPictures((held) => [...held, image].slice(0, 8))), [])
 
@@ -1302,8 +1304,10 @@ export function NewTask({
               aria-label={question ? 'Question' : 'What to do'}
               rows={7}
               value={text}
+              readOnly={dictation.capturing}
               onChange={(event) => { typed(); setText(event.target.value) }}
-              placeholder={question ? 'Ask anything. Paste a picture, drop a file, or record the screen' : `What should ${providerInfo.shortName} do? Paste a picture, drop a file, or record the screen`}
+              onKeyDown={(event) => { dictation.keyDown(event) }}
+              placeholder={dictation.placeholder(question ? 'Ask anything. Paste a picture, drop a file, or record the screen' : `What should ${providerInfo.shortName} do? Paste a picture, drop a file, or record the screen`)}
               onPaste={(event) => {
                 const files = [...event.clipboardData.files]
                 if (files.length === 0) return
@@ -1340,17 +1344,16 @@ export function NewTask({
               </button>
               <button
                 type="button"
-                className="quiet"
-                title={`Say it instead of typing it (${said(ANYWHERE.dictate)})`}
-                onClick={() => {
-                  field.current?.focus()
-                  window.geckit.voice.dictate()
-                }}
+                className={dictation.recorder.recording ? 'quiet on' : 'quiet'}
+                disabled={dictation.hearing || starting}
+                title={dictation.recorder.recording ? `Finish (Enter or ${MOD}+D)` : `Say it instead of typing it (${MOD}+D)`}
+                onClick={dictation.record}
               >
-                <Icon name="mic" size={13} />
-                Dictate
+                <Icon name={dictation.recorder.recording ? 'check' : 'mic'} size={13} />
+                {dictation.recorder.recording ? 'Done' : 'Dictate'}
               </button>
             </div>
+            <DictatingStrip dictation={dictation} />
           </div>
           {copying === undefined ? null : <p className={copying.failed ? 'error' : 'new-task-why'}>{copying.text}</p>}
           {question ? null : <ChecklistField checklists={chat.settings.checklists ?? []} root={root} value={checklist} onChange={setChecklist} onManage={onChecklists} disabled={starting} />}
@@ -1470,7 +1473,7 @@ function PhoneNewTask({
   const from = useRef<number | undefined>(undefined)
   const photos = useRef<HTMLInputElement>(null)
   const field = useRef<HTMLTextAreaElement>(null)
-  const dictation = useDictation({ settings: chat.settings, draft: text, setDraft: onText, field, place: question ? 'question' : 'new-task', session: undefined })
+  const dictation = useDictation({ settings: chat.settings, draft: text, setDraft: onText, field, place: question ? 'question' : 'new-task', session: undefined, autoSend: onStart })
   const { capturing, level, listening, opening, spoken, writing } = dictation
   const ears = dictate()
   useEffect(() => {

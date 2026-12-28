@@ -5659,6 +5659,86 @@ html:not(.phone) .composer-bar > .composer-hint {
   font-variant-numeric: tabular-nums;
 }
 
+.dictating-mic {
+  display: inline-block;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.sending-in {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 26px;
+  overflow: hidden;
+  color: var(--text-dim);
+}
+
+.sending-in-icon {
+  color: var(--accent);
+}
+
+.sending-in-left {
+  display: inline-block;
+  min-width: 1ch;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  text-align: center;
+}
+
+.sending-in-keep {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 2px 6px;
+  font: inherit;
+  color: var(--text-dim);
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+}
+
+.sending-in-keep:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.sending-in-keep kbd {
+  padding: 0 4px;
+  font-family: var(--font-code);
+  font-size: 10px;
+  line-height: 15px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+}
+
+/* Drains over the wait, so how long is left reads at a glance. */
+.sending-in-bar {
+  position: absolute;
+  inset: auto 12px 0;
+  height: 2px;
+  background: var(--accent);
+  border-radius: 1px;
+  opacity: 0.55;
+  transform-origin: left;
+  animation: sending-in var(--send-after) linear var(--send-gone, 0s) forwards;
+}
+
+@keyframes sending-in {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sending-in-bar { display: none; }
+}
+
 .dictate-mic.on {
   color: var(--danger);
 }

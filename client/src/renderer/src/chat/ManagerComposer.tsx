@@ -9,6 +9,7 @@ import { llmProviderInfo } from '../../../shared/providers'
 import { Picker } from '../ui/Menu'
 import { keep, readKept } from '../kept'
 import { ON_PHONE } from '../on-phone'
+import { useComposerKey } from './composer-keys'
 import { DictatingStrip, fitField, KeptRecording, PhoneDictationStatus, SendControls, useDictation } from './MessageControls'
 import { StartVoiceMode, VoiceConversation } from './VoiceConversation'
 
@@ -102,9 +103,9 @@ export function ManagerComposer({ view, settings, connected, historyReady, close
   useEffect(() => { if (!ON_PHONE && ready && blocked === undefined && !busy) field.current?.focus({ preventScroll: true }) }, [ready, blocked, busy])
   useLayoutEffect(() => { if (field.current !== null) fitField(field.current, held.text) }, [held.text])
   const write = (text: string): void => { void save({ text, ...(held.pending?.phase === 'failed' ? {} : held.pending === undefined ? {} : { pending: held.pending }) }) }
-  const dictation = useDictation({ settings, draft: held.text, setDraft: write, field, place: view.session?.id ?? 'manager', session: view.session?.id })
+  const dictation = useDictation({ settings, draft: held.text, setDraft: write, field, place: view.session?.id ?? 'manager', session: view.session?.id, autoSend: () => { void send() }, sendLater: () => { const go = send; return () => void go() } })
   const send = async (spoken?: string): Promise<void> => {
-    const text = spoken ?? held.text
+    const text = spoken ?? draft.text
     if (!ready || !historyReady || (draft.pending !== undefined && draft.pending.phase !== 'failed') || blocked !== undefined || text.trim() === '') return
     const request: ManagerSendRequest = held.pending?.phase === 'failed' &&
       Boolean(held.pending.spoken) === (spoken !== undefined) && held.pending.request.text === text &&
@@ -123,6 +124,10 @@ export function ManagerComposer({ view, settings, connected, historyReady, close
   const cannot = !ready || !historyReady || busy || blocked !== undefined
   const voiceAvailable = !ON_PHONE && thread?.place === undefined && window.geckit.vad && window.geckit.cartesia
   const talking = Boolean(voiceAvailable && voiceItems)
+  useComposerKey('voice', field, () => {
+    if (talking) onVoice(false)
+    else if (!cannot && !dictation.capturing) onVoice(true)
+  }, Boolean(voiceAvailable))
   const hint = blocked ?? posted ?? ''
   const session = view.session?.id
   return <div className="composer manager-composer">

@@ -6,10 +6,11 @@ import { listenContinuously } from '../vad'
 import { spokenTurn, voiceAction } from '../../../shared/voice-turn'
 import { useVoicePlayback, VoiceSetup } from '../ui/Cartesia'
 import { Icon } from '../ui/Icon'
+import { MOD } from '../ui/Shortcuts'
 
 export function StartVoiceMode({ disabled, start }: { readonly disabled: boolean; readonly start: () => void }): React.JSX.Element {
   return <button type="button" className="icon-button" aria-label="Start voice mode"
-    title="Start voice mode. Pauses send messages automatically. Cartesia reads replies aloud."
+    title={`Start voice mode (${MOD}+Shift+D). Pauses send messages automatically. Cartesia reads replies aloud.`}
     disabled={disabled} onClick={start}>
     <Icon name="waveform" size={16} />
   </button>

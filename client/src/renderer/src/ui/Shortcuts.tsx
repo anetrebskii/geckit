@@ -40,6 +40,8 @@ const GROUPS: readonly { readonly title: string; readonly keys: readonly (readon
       ['F2', 'Rename the conversation; or click its name at the top'],
       [`${MOD}+click, Shift+click`, 'Select several conversations; Delete deletes them, Esc lets them go'],
       [`${MOD}+R`, 'Refresh'],
+      [`${MOD}+D`, 'Dictate into the message field; again to finish. The words appear as you speak'],
+      [`${MOD}+Shift+D`, 'Start voice mode in this conversation or Manager; again to end it'],
       ['Enter', 'Send'],
       ['Shift+Enter', 'New line'],
     ['Up, Down', 'What you said before in this conversation, from the first line of the field'],
