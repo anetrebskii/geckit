@@ -888,6 +888,8 @@ export interface CorrectRequest {
 
 export interface Answered {
   readonly ok: boolean
+  /** Silero found no speech in this clip, so Whisper did not run. */
+  readonly noSpeech?: boolean
   readonly text?: string
   readonly error?: string
   /** What was said out loud, read as orders and waiting for a yes. */

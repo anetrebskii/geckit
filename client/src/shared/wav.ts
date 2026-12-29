@@ -1,9 +1,8 @@
 const bytes = (audio: string): Uint8Array => Uint8Array.from(atob(audio), (one) => one.charCodeAt(0))
 
 // The samples of a WAV, past whatever chunks the recorder put before them.
-function samples(audio: string): Uint8Array {
-  const wav = bytes(audio)
-  const view = new DataView(wav.buffer)
+export function samples(wav: Uint8Array): Uint8Array {
+  const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength)
   for (let at = 12; at + 8 <= wav.length; at += 8 + view.getUint32(at + 4, true) + (view.getUint32(at + 4, true) % 2)) {
     if (String.fromCharCode(...wav.subarray(at, at + 4)) === 'data') return wav.subarray(at + 8, at + 8 + view.getUint32(at + 4, true))
   }
@@ -12,7 +11,7 @@ function samples(audio: string): Uint8Array {
 
 /** Two recordings as one WAV, 16 kHz mono 16-bit as the phone records them. */
 export function join(first: string, second: string): string {
-  const [a, b] = [samples(first), samples(second)]
+  const [a, b] = [samples(bytes(first)), samples(bytes(second))]
   const wav = new Uint8Array(44 + a.length + b.length)
   const view = new DataView(wav.buffer)
   const text = (at: number, word: string): void => wav.set([...word].map((one) => one.charCodeAt(0)), at)

@@ -6,6 +6,8 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 
 import type { Answered, TranscribeRequest } from '../shared/api'
+import { samples } from '../shared/wav'
+import { speechEnd } from './silero'
 import { fetchSpeechModel, installedSpeechModel, whisperCli } from './whisper'
 
 const run = promisify(execFile)
@@ -28,7 +30,19 @@ const heard = (printed: string): string =>
 export async function transcribe(request: TranscribeRequest): Promise<Answered> {
   const path = join(tmpdir(), `geckit-${randomUUID()}.wav`)
   try {
-    writeFileSync(path, request.audio, 'base64')
+    const wav = Buffer.from(request.audio, 'base64')
+    if (wav.length < 44 || wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 16) !== 'WAVEfmt ' ||
+        wav.readUInt16LE(20) !== 1 || wav.readUInt16LE(22) !== 1 || wav.readUInt32LE(24) !== 16000 || wav.readUInt16LE(34) !== 16) {
+      throw new Error('Expected a 16 kHz mono PCM16 WAV recording')
+    }
+    const pcm = samples(wav)
+    if (!pcm.length || pcm.length % 2) throw new Error('Invalid recording')
+    const end = await speechEnd(pcm)
+    if (!end) return { ok: true, noSpeech: true, text: '' }
+    const start = pcm.byteOffset - wav.byteOffset
+    wav.writeUInt32LE(start + end - 8, 4)
+    wav.writeUInt32LE(end, start - 4)
+    writeFileSync(path, wav.subarray(0, start + end))
     const model = await fetchSpeechModel()
     const threads = String(Math.min(8, availableParallelism()))
     const language = /^[a-z]{2}$/.test(request.language ?? '') ? (request.language ?? 'auto') : 'auto'

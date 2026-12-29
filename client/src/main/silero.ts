@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { setImmediate } from 'node:timers/promises'
 import type { OnnxValue } from 'onnxruntime-web'
 
 import type { VoiceActivity } from '../shared/api'
@@ -54,9 +55,34 @@ export async function loadSilero(path: string) {
   }
 }
 
+let engine: ReturnType<typeof loadSilero> | undefined
+
+function beginRecording() {
+  engine ??= silero.install().then(loadSilero).catch((error: Error) => { engine = undefined; throw error })
+  return engine.then((begin) => begin())
+}
+
+/** Byte offset after the last speech, including the endpoint's 800 ms of padding. */
+export async function speechEnd(pcm: Uint8Array): Promise<number> {
+  const detect = await beginRecording()
+  const view = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength)
+  const frame = new Float32Array(512)
+  let end = 0
+  const frameBytes = frame.length * 2
+  for (let at = 0; at < pcm.length; at += frameBytes) {
+    // Let the service handle other requests during long recordings.
+    if (at && at % (128 * frameBytes) === 0) await setImmediate()
+    for (let i = 0; i < frame.length; i++) {
+      const offset = at + i * 2
+      frame[i] = offset + 1 < pcm.length ? view.getInt16(offset, true) / 32768 : 0
+    }
+    if (await detect(frame) !== 'quiet') end = Math.min(at + frameBytes, pcm.length)
+  }
+  return end
+}
+
 /** Each client's recording by an id it picked, so frames from two windows or computers never share Silero's state. */
 export function voiceActivity() {
-  let engine: ReturnType<typeof loadSilero> | undefined
   const recordings = new Map<string, Promise<(samples: Float32Array) => Promise<VoiceActivity>>>()
   return {
     install: () => silero.install().then(() => silero.status()),
@@ -64,9 +90,8 @@ export function voiceActivity() {
     frame: async (id: string, bytes: Uint8Array, first: boolean): Promise<VoiceActivity> => {
       if (typeof id !== 'string' || id.length > 64 || !(bytes instanceof Uint8Array) || bytes.byteLength !== 8192 || silero.status().state !== 'ready') throw new Error('Silero is unavailable')
       if (first) {
-        engine ??= silero.install().then(loadSilero).catch((error: Error) => { engine = undefined; throw error })
         recordings.delete(id)
-        recordings.set(id, engine.then((begin) => begin()))
+        recordings.set(id, beginRecording())
         // A client gone without ending leaves its recording; the oldest go past 32.
         for (const old of recordings.keys()) { if (recordings.size <= 32) break; recordings.delete(old) }
       }

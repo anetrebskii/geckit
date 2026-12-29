@@ -31,6 +31,24 @@ it('waits for the final in flight and skips the silence after it', async () => {
   expect(read).toHaveBeenCalledTimes(1)
 })
 
+it('ignores a click after a pause without losing spoken words or blocking the final', async () => {
+  const show = vi.fn()
+  const phrases = dictationPhrases({ split: async () => clip('Thank you'), soFar: vi.fn() },
+    async audio => audio.size === 1 ? null : audio.text(), show, () => true)
+  const last = Date.now() + 1000
+  phrases.tick(last + 1000, last)
+  expect(await phrases.finish(clip('!'), last + 1200)).toBe('Thank you.')
+  expect(show).toHaveBeenCalledTimes(1)
+})
+
+it('does not send a preview when the final detector disagrees', async () => {
+  const phrases = dictationPhrases({ split: vi.fn(), soFar: () => clip('preview') },
+    vi.fn(async (): Promise<string | null> => null).mockResolvedValueOnce('preview'), vi.fn(), () => true)
+  const last = Date.now() + 3000
+  phrases.tick(last, last)
+  await expect(phrases.finish(clip('noise'), last)).rejects.toThrow('Nothing was heard')
+})
+
 it.each([
   ['Закончено', 'Закончено.'],
   ['Мы готовы,', 'Мы готовы.'],

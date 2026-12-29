@@ -192,6 +192,7 @@ export function useDictation({ settings, draft, setDraft, field, place, session,
     phrases.current = dictationPhrases({ split, soFar }, async (audio) => {
       const answer = await window.geckit.transcribe(await toHear(audio))
       if (!answer.ok) throw new Error(answer.error ?? 'Nothing was heard')
+      if (answer.noSpeech) return null
       return answer.text?.trim() ?? ''
     }, (text) => setDraft(after(text)), () => mine === take.current)
     startRecording()

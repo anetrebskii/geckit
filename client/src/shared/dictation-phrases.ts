@@ -17,7 +17,7 @@ function endSentence(text: string): string {
 /** One Whisper request at a time. Only the unfinished phrase can replace its preview. */
 export function dictationPhrases(
   recorder: PhraseRecorder,
-  transcribe: (audio: Blob) => Promise<string>,
+  transcribe: (audio: Blob) => Promise<string | null>,
   show: (text: string) => void,
   current: () => boolean,
 ) {
@@ -40,6 +40,7 @@ export function dictationPhrases(
       try {
         const text = clip.size ? await transcribe(clip) : ''
         if (!current()) return
+        if (text === null && preview === fixed) return
         if (final && !text) throw new Error('Nothing was heard in part of the recording')
         if (!text) return
         const phrase = kind === 'pause' ? endSentence(text) : text
