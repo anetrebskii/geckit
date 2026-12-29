@@ -50,6 +50,21 @@ describe('reading what claude prints', () => {
     expect(readClaude(state, { type: 'result', subtype: 'success' }).signals).toContainEqual({ kind: 'ended', how: 'done' })
   })
 
+  it('keeps a turn the model spoke in open until turn_duration', () => {
+    const state = claudeState(ROOT)
+    readClaude(state, { type: 'user', message: { content: 'Fix the PR' } })
+    expect(state.answerDue).toBe(false)
+    readClaude(state, { type: 'assistant', message: { model: 'claude-test', content: [{ type: 'tool_use', id: 'use', name: 'Bash', input: { command: 'true' } }] } })
+    readClaude(state, { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'use', content: '' }] } })
+    expect(state.answerDue).toBe(true)
+    readClaude(state, { type: 'assistant', message: { model: '<synthetic>', content: [{ type: 'text', text: 'No response requested.' }] } })
+    readClaude(state, { type: 'system', subtype: 'turn_duration', durationMs: 100 })
+    expect(state.answerDue).toBe(false)
+    readClaude(state, { type: 'assistant', message: { model: 'claude-test', content: [{ type: 'text', text: 'Stopped' }] } })
+    readClaude(state, { type: 'user', message: { content: [{ type: 'text', text: '[Request interrupted by user]' }] } })
+    expect(state.answerDue).toBe(false)
+  })
+
   it('does not stop work for a non-blocking Stop hook error', () => {
     const state = claudeState(ROOT)
     expect(readClaude(state, { type: 'system', subtype: 'hook_response', hook_event: 'Stop', exit_code: 1, outcome: 'error', stderr: 'No stderr output' }).signals).toEqual([])

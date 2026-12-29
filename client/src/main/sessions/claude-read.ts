@@ -81,6 +81,8 @@ export interface ClaudeState {
   limit: { resetsAt?: number } | undefined
   /** The line for a summary just made, until the summary itself comes, as a message of its own right after it. */
   summarised: string | undefined
+  /** The model has spoken since the turn last closed. A tmux reader must wait for `turn_duration`: the screen can look idle before the last entries are flushed. */
+  answerDue: boolean
   /** Tasks that went on in the background, whose ending is worth a line. One the tool waits on is not. */
   readonly backgrounded: Set<string>
   /** What is known of every task this run has had, and the task each tool use became. */
@@ -107,6 +109,7 @@ export function claudeState(root: string): ClaudeState {
     hookBlocked: undefined,
     limit: undefined,
     summarised: undefined,
+    answerDue: false,
     backgrounded: new Set(),
     tasks: new Map(),
     uses: new Map(),
@@ -497,6 +500,11 @@ export function readClaude(state: ClaudeState, message: Json): Reading {
   if (message['parent_tool_use_id'] !== undefined && message['parent_tool_use_id'] !== null) {
     return out
   }
+
+  if (type === 'assistant') {
+    const model = string(object(message['message'])['model'])
+    if (model !== '' && model !== '<synthetic>') state.answerDue = true
+  } else if ((type === 'user' && !list(object(message['message'])['content']).some((block) => string(object(block)['type']) === 'tool_result')) || (type === 'system' && string(message['subtype']) === 'turn_duration')) state.answerDue = false
 
   if (type === 'system') {
     const subtype = string(message['subtype'])
