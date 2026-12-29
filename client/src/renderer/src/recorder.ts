@@ -23,6 +23,8 @@ export interface Recorder {
   /** Stops and hands back what was recorded, or nothing where there was none. */
   stop: () => void
   cancel: () => void
+  /** What has been recorded so far, while it records, to be heard before it ends. */
+  soFar: () => Blob | undefined
 }
 
 export function useRecorder(
@@ -120,7 +122,8 @@ export function useRecorder(
           setRecording(false)
           if (keep.current && audio.size > 0) said.current(audio, seconds)
         }
-        recorder.start()
+        // A piece a second, so what was said so far can be heard while it goes on.
+        recorder.start(1000)
         opening.current = undefined
         tracking.current = recordingTime(session)
         watch(live)
@@ -156,9 +159,11 @@ export function useRecorder(
     }
   }, [release])
 
+  const soFar = useCallback((): Blob | undefined => (media.current === undefined || chunks.current.length === 0 ? undefined : new Blob(chunks.current, { type: 'audio/webm' })), [])
+
   useEffect(() => release, [release])
 
-  return { recording, elapsed, levels, error, start, stop, cancel }
+  return { recording, elapsed, levels, error, start, stop, cancel, soFar }
 }
 
 /** base64, which is how a recording crosses to the main process. */

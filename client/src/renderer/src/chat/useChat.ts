@@ -57,6 +57,13 @@ const hasItems = (checklist: TaskChecklist): boolean => checklist.items.some((on
 
 export type Shown = { readonly kind: 'new' } | { readonly kind: 'session'; readonly id: string }
 
+/** Where a send goes and the choices it goes with, taken while the conversation is shown, to send there later. */
+export interface SendFrom {
+  readonly shown: Shown
+  readonly root: string | undefined
+  readonly held: { readonly mode: SessionMode; readonly model: string; readonly provider: SessionProvider; readonly reasoning: ReasoningEffort | '' | undefined; readonly prepared: boolean }
+}
+
 const NEW = 'new'
 
 interface OpenTranscript {
@@ -206,7 +213,10 @@ export interface Chat {
   setProvider: (provider: SessionProvider) => void
   /** Asks which models the Claude Code that runs a project has for this chat. */
   askModels: () => void
-  send: (again?: string, said?: string) => void
+  /** With from, it goes to the conversation captureSend named, with its choices then, whatever is shown now. */
+  send: (again?: string, said?: string, from?: SendFrom) => void
+  /** Where Send would go now and with what choices, to send there later even after the conversation is closed. */
+  captureSend?: () => SendFrom
   /** A general question, in no project, which the board and the list never show. */
   ask: (text: string, images?: readonly SessionImage[]) => Promise<void>
   /** A new conversation from the board's form: the work goes first, then the goal. */
@@ -871,12 +881,23 @@ export function useChat(): Chat {
     [listing],
   )
 
+  // Only the choices: the words are read when it sends, so what was edited meanwhile goes.
+  const captureSend = useCallback((): SendFrom => {
+    const { mode, model, provider, reasoning, prepared } = held.current
+    return { shown: shownRef.current, root: rootRef.current, held: { mode, model, provider, reasoning, prepared } }
+  }, [])
   const send = useCallback(
-    (again?: string, said?: string) => {
-      const where = rootRef.current
-      const key = keyOf(shownRef.current)
+    (again?: string, said?: string, from?: SendFrom) => {
+      const where = from === undefined ? rootRef.current : from.root
+      const sentFrom = from?.shown ?? shownRef.current
+      const key = keyOf(sentFrom)
       if (pendingSendsRef.current.has(key)) return
-      const now = held.current
+      const clearDraft = (): void => {
+        draftEdits.current.set(key, (draftEdits.current.get(key) ?? 0) + 1)
+        setDrafts((all) => ({ ...all, [key]: '' }))
+      }
+      // Later from a closed conversation: its words as they are now, its choices as they were.
+      const now = from === undefined ? held.current : { ...held.current, ...from.held }
       if (now.prepared && !persistedDrafts.current.has(key)) return
       const original = again === undefined ? undefined : itemsRef.current.find((item): item is Extract<SessionItem, { kind: 'mine' }> => item.kind === 'mine' && item.id === again)
       if (again !== undefined && original === undefined) return
@@ -894,10 +915,10 @@ export function useChat(): Chat {
       const command = again === undefined && said === undefined && !now.prepared && text.trim().startsWith('!') ? text.trim().slice(1).trim() : undefined
       if (command !== undefined) {
         if (command === '') return
-        setDraft('')
+        clearDraft()
         setTrouble('')
         void window.geckit.chat
-          .shell({ ...(shownRef.current.kind === 'session' ? { session: shownRef.current.id } : {}), provider: now.provider, root: where, command })
+          .shell({ ...(sentFrom.kind === 'session' ? { session: sentFrom.id } : {}), provider: now.provider, root: where, command })
           .then((id) => {
             if (shownRef.current.kind === 'session' && shownRef.current.id === id) return
             open({ kind: 'session', id })
@@ -909,12 +930,12 @@ export function useChat(): Chat {
         return
       }
       if (fromDraft) {
-        setDraft('')
+        clearDraft()
         setPictures((all) => ({ ...all, [key]: [] }))
         if (noted.length > 0) setComments((all) => ({ ...all, [key]: NO_COMMENTS }))
       }
       setTrouble('')
-      const into = shownRef.current
+      const into = sentFrom
       const submission = now.settings.vpnIpCheck || now.prepared ? (into.kind === 'session' ? into.id : `${now.provider === 'claude' ? '' : `${now.provider}:`}pending-${crypto.randomUUID()}`) : undefined
       if (submission !== undefined) {
         pendingSendsRef.current.set(key, submission)
@@ -961,7 +982,7 @@ export function useChat(): Chat {
           }
         })
     },
-    [open, setDraft],
+    [open],
   )
 
   const vpnHeld = useMemo(() => sessions.filter((one) => one.vpnHeld === true).length, [sessions])
@@ -1329,6 +1350,7 @@ export function useChat(): Chat {
       void readAccount(provider).then(setAccount, () => undefined)
     },
     send,
+    captureSend,
     ask,
     startTask,
     clearDraft,

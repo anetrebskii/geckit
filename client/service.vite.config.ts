@@ -5,7 +5,7 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
   resolve: { alias: { 'electron-log': 'electron-log/node' } },
-  ssr: { noExternal: true, external: ['node-datachannel', 'playwright-core'] },
+  ssr: { noExternal: true, external: ['node-datachannel', 'playwright-core', 'onnxruntime-web'] },
   plugins: [{
     name: 'no-electron-runtime',
     resolveId(id) { if (id === 'electron' || id.startsWith('electron/')) throw new Error(`Headless runtime must not import ${id}.`) },
@@ -13,7 +13,7 @@ export default defineConfig({
       for (const entry of Object.values(bundle)) {
         if (entry.type !== 'chunk') continue
         for (const dependency of [...entry.imports, ...entry.dynamicImports]) {
-          if (!isBuiltin(dependency) && dependency !== 'node-datachannel' && dependency !== 'playwright-core' && bundle[dependency] === undefined) throw new Error(`Unexpected headless runtime dependency: ${dependency}`)
+          if (!isBuiltin(dependency) && dependency !== 'node-datachannel' && dependency !== 'playwright-core' && dependency !== 'onnxruntime-web' && bundle[dependency] === undefined) throw new Error(`Unexpected headless runtime dependency: ${dependency}`)
         }
       }
       this.emitFile({ type: 'asset', fileName: 'package.json', source: JSON.stringify({ name: 'geckit-headless', private: true, type: 'module', engines: { node: '>=22' }, scripts: { start: 'node service.js' } }, undefined, 2) })
@@ -28,6 +28,10 @@ export default defineConfig({
         const folder = name === 'node-datachannel' ? resolve(require.resolve(name), '../../../..') : resolve(require.resolve(`${name}/package.json`), '..')
         cpSync(folder, resolve(target, name), { recursive: true })
       }
+      // Silero runs in onnxruntime's Node build, which loads its WebAssembly beside itself; only those files go, not the 145 MB of browser builds.
+      const ort = resolve(import.meta.dirname, 'node_modules/onnxruntime-web')
+      for (const file of ['package.json', 'dist/ort.node.min.mjs', 'dist/ort-wasm-simd-threaded.mjs', 'dist/ort-wasm-simd-threaded.wasm']) cpSync(resolve(ort, file), resolve(target, 'onnxruntime-web', file))
+      cpSync(resolve(import.meta.dirname, 'node_modules/onnxruntime-common'), resolve(target, 'onnxruntime-common'), { recursive: true })
     },
   }],
   build: {

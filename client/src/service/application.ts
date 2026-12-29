@@ -41,12 +41,16 @@ export interface SecretMigration {
   readonly hosts: readonly MigratedHostSecret[]
   /** Files a channel sealed with the desktop's storage, by name, as the desktop read them. */
   readonly sealed?: { readonly [name: string]: string }
+  /** The Cartesia key the desktop decrypted from its own storage. */
+  readonly cartesia?: string
 }
 export interface MigrationState {
   readonly available: boolean
   readonly hosts: readonly HostConfig['id'][]
   /** Files channels still need the desktop to read, by name in the data folder. */
   readonly sealed: readonly string[]
+  /** Whether `cartesia.json` still holds a key only the desktop can read. */
+  readonly cartesia?: boolean
   readonly detail?: string
 }
 
@@ -152,7 +156,18 @@ export function migrationState(directory: string, security: ServiceSecurity, leg
   catch { detail = 'Saved host secrets could not be read. Existing files were preserved.' }
   try { sealed = legacy.filter((name) => { const path = join(directory, name); return existsSync(path) && !isVaultEnvelope(readFileSync(path)) }) }
   catch { detail = 'Saved channel settings could not be read. Existing files were preserved.' }
-  return { available: security.vault.available(), hosts, sealed, ...(detail === undefined ? {} : { detail }) }
+  let cartesia = false
+  try { const kept = cartesiaKept(directory); cartesia = kept !== undefined && !isVaultEnvelope(Buffer.from(kept.key, 'base64')) }
+  catch { detail = 'Saved Cartesia settings could not be read. Existing files were preserved.' }
+  return { available: security.vault.available(), hosts, sealed, ...(cartesia ? { cartesia } : {}), ...(detail === undefined ? {} : { detail }) }
+}
+
+function cartesiaKept(directory: string): { readonly key: string; readonly voice: string } | undefined {
+  const path = join(directory, 'cartesia.json')
+  if (!existsSync(path)) return undefined
+  const kept: unknown = JSON.parse(readFileSync(path, 'utf8'))
+  if (kept === null || typeof kept !== 'object' || !('key' in kept) || typeof kept.key !== 'string' || !('voice' in kept) || typeof kept.voice !== 'string') throw new Error('Saved Cartesia settings could not be read.')
+  return { key: kept.key, voice: kept.voice }
 }
 
 function replaceSealed(path: string, bytes: Buffer, verify: (bytes: Buffer) => void): void {
@@ -196,6 +211,14 @@ export function migrateSecrets(directory: string, security: ServiceSecurity, req
     const path = join(directory, name)
     if (text === undefined || text === '' || !existsSync(path) || isVaultEnvelope(readFileSync(path))) continue
     replaceSealed(path, security.vault.encrypt(text), (bytes) => { if (security.vault.decrypt(bytes) !== text) throw new Error('Saved channel secret verification failed.') })
+  }
+  const cartesia = cartesiaKept(directory)
+  if (request.cartesia !== undefined && request.cartesia !== '' && cartesia !== undefined && !isVaultEnvelope(Buffer.from(cartesia.key, 'base64'))) {
+    const key = request.cartesia
+    replaceSealed(join(directory, 'cartesia.json'), Buffer.from(JSON.stringify({ key: security.vault.encrypt(key).toString('base64'), voice: cartesia.voice })), (bytes) => {
+      const parsed = JSON.parse(bytes.toString('utf8')) as { readonly key?: unknown }
+      if (typeof parsed.key !== 'string' || security.vault.decrypt(Buffer.from(parsed.key, 'base64')) !== key) throw new Error('Saved Cartesia key verification failed.')
+    })
   }
   return migrationState(directory, security, legacy)
 }

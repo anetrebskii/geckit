@@ -1,18 +1,18 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs'
-import type { IpcMain, SafeStorage, WebContents } from 'electron'
 
 import { writeJson } from '../core/configuration'
-import { containsSecret, skillsOf } from '../shared/channel-safety'
+import type { VaultStorage } from '../core/vault'
+import { containsSecret } from '../shared/channel-safety'
+import { voiceProse } from '../shared/voice-turn'
 
 const DEFAULT_VOICE = 'db6b0ed5-d5d3-463d-ae85-518a07d3c2b4'
 const SETUP = 'Add a Cartesia API key in Settings under Voice mode.'
 const STORAGE = 'Cannot access secure storage for Cartesia on this computer.'
 
-type Protection = Pick<SafeStorage, 'isEncryptionAvailable' | 'getSelectedStorageBackend' | 'encryptString' | 'decryptString'>
-
-export function cartesiaStore(path: string, storage: Protection) {
+/** The key sealed by the service's vault in `cartesia.json`, with the voice beside it. */
+export function cartesiaStore(path: string, storage: VaultStorage) {
   function protectedStorage(): void {
-    if (!storage.isEncryptionAvailable() || (process.platform === 'linux' && storage.getSelectedStorageBackend() === 'basic_text')) throw new Error(STORAGE)
+    if (!storage.isEncryptionAvailable()) throw new Error(STORAGE)
   }
   function read() {
     if (!existsSync(path)) return null
@@ -41,15 +41,7 @@ export function cartesiaStore(path: string, storage: Protection) {
 
 export async function synthesize(text: string, key: string, voice: string, signal: AbortSignal): Promise<ArrayBuffer> {
   if (typeof text !== 'string') throw new Error('Expected text.')
-  let fence = ''
-  const transcript = skillsOf(text).text.split('\n').filter((line) => {
-    const marker = line.trimStart().slice(0, 3)
-    if (marker !== '```' && marker !== '~~~') return !fence
-    if (!fence) fence = marker
-    else if (marker === fence) fence = ''
-    return false
-  }).join('\n')
-    .replace(/!?\[([^\]]*)\]\([^)]+\)/g, '$1').replace(/https?:\/\/\S+|[*`#]/g, '').trim()
+  const transcript = voiceProse(text)
   if (!transcript) throw new Error('No text to read aloud.')
   if (transcript.length > 5000) throw new Error('Cartesia playback is limited to 5,000 characters.')
   if (containsSecret(transcript) || /\bsk_car_/.test(transcript) || transcript.includes(key)) throw new Error('This answer may contain a secret. Playback skipped.')
@@ -72,24 +64,24 @@ export async function synthesize(text: string, key: string, voice: string, signa
   return audio
 }
 
-export function registerCartesia(ipc: IpcMain, storage: Protection, path: string, allowed: (sender: WebContents) => boolean): void {
+/** Reading aloud for every client, each by an id it picked, so Stop in one window leaves another's playback alone. */
+export function cartesiaVoice(path: string, storage: VaultStorage) {
   const store = cartesiaStore(path, storage)
-  const pending = new WeakMap<WebContents, AbortController>()
-  function check(sender: WebContents): void {
-    if (!allowed(sender)) throw new Error('Open Cartesia in the desktop chat.')
+  const pending = new Map<string, AbortController>()
+  return {
+    voice: (): string | null => store.read()?.voice ?? null,
+    save: (key: string, voice: string): void => store.save(key, voice),
+    remove: (): void => store.remove(),
+    stop: (id: string): void => pending.get(id)?.abort(),
+    speak: async (id: string, text: string): Promise<ArrayBuffer> => {
+      if (typeof id !== 'string' || id.length > 64) throw new Error('Expected a playback id.')
+      const saved = store.read()
+      if (!saved) throw new Error(SETUP)
+      pending.get(id)?.abort()
+      const controller = new AbortController()
+      pending.set(id, controller)
+      try { return await synthesize(text, saved.key, saved.voice, controller.signal) }
+      finally { if (pending.get(id) === controller) pending.delete(id) }
+    },
   }
-  ipc.handle('cartesia:voice', ({ sender }) => { check(sender); return store.read()?.voice ?? null })
-  ipc.handle('cartesia:save', ({ sender }, key: string, voice: string) => { check(sender); store.save(key, voice) })
-  ipc.handle('cartesia:remove', ({ sender }) => { check(sender); store.remove() })
-  ipc.on('cartesia:stop', ({ sender }) => pending.get(sender)?.abort())
-  ipc.handle('cartesia:speak', async ({ sender }, text: string) => {
-    check(sender)
-    const saved = store.read()
-    if (!saved) throw new Error(SETUP)
-    pending.get(sender)?.abort()
-    const controller = new AbortController()
-    pending.set(sender, controller)
-    try { return await synthesize(text, saved.key, saved.voice, controller.signal) }
-    finally { if (pending.get(sender) === controller) pending.delete(sender) }
-  })
 }

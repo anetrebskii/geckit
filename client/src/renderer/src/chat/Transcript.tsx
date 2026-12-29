@@ -22,6 +22,7 @@ import { Linked, usePictureMenu } from './ContextMenus'
 import { PlayVoice } from '../ui/Cartesia'
 import { RateAnswer } from './RateAnswer'
 import type { RatingKind, RatingReason } from '../../../shared/ratings'
+import { ON_PHONE } from '../on-phone'
 
 /**
  * The conversation, as it happened.
@@ -486,7 +487,7 @@ const Turn = memo(function Turn({
           at={at}
           said={when}
           onCopy={item.kind === 'theirs' ? () => onCopyAnswer(item.id, skillsOf(item.text).text) : undefined}
-          voice={item.kind === 'theirs' && !active && !readOnly && item.phase !== 'commentary' && window.geckit.cartesia && <PlayVoice api={window.geckit.cartesia} text={item.text} />}
+          voice={item.kind === 'theirs' && !active && !readOnly && item.phase !== 'commentary' && !ON_PHONE && window.geckit.cartesia && <PlayVoice api={window.geckit.cartesia} text={item.text} />}
           rate={item.kind === 'theirs' && item.phase !== 'commentary' && onRate !== undefined ? <RateAnswer answer={item.id} ratings={item.ratings} onRate={onRate} /> : undefined}
         />
       )}

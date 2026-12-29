@@ -55,6 +55,8 @@ import { transcribe } from '../main/transcribe'
 import { voiceMemosConnection } from '../main/voice-memos'
 import { checkVpnIp } from '../main/vpn-ip'
 import { fetchSpeechModel, installedSpeechModel, speechModel, whisperCli } from '../main/whisper'
+import { voiceActivity } from '../main/silero'
+import { cartesiaVoice } from '../main/cartesia'
 import { applyReadyPlugin, installPlugin, providerPluginFailures, reinstallFailedPlugin, uninstallPlugin } from '../main/sessions/plugins'
 import { instructionsFor, registerProviderInfo } from '../shared/providers'
 import type { SessionProvider } from '../shared/api'
@@ -113,7 +115,10 @@ export function uninstallProvider(runtime: Pick<CoreRuntime, 'managerView'> & { 
 }
 
 export function application(runtime: CoreRuntime) {
-  const { sessions, employees, manager, routes, shares, channels } = runtime
+  const { sessions, employees, manager, routes, shares, channels, vault } = runtime
+  // Voice mode hears pauses and reads aloud here, so every client, this computer's or another's, only sends audio and plays what comes back.
+  const activity = voiceActivity()
+  const cartesia = cartesiaVoice(join(dataDirectory(), 'cartesia.json'), { isEncryptionAvailable: () => vault.available(), encryptString: (text) => vault.encrypt(text), decryptString: (bytes) => vault.decrypt(bytes) })
   let cutOffered = false
   let planned: { readonly orders: readonly Order[]; readonly told: readonly Told[]; readonly recording?: Recording } | undefined
   const unfavorite = (ids: readonly string[]): void => {
@@ -231,6 +236,14 @@ export function application(runtime: CoreRuntime) {
     'transcribe': (request: TranscribeRequest) => transcribe(request),
     'speech:model': () => speechModel(),
     'speech:fetch': () => fetchSpeechModel(),
+    'vad:install': () => activity.install(),
+    'vad:frame': (id: string, samples: Uint8Array, first: boolean) => activity.frame(id, samples, first),
+    'vad:end': (id: string) => activity.end(id),
+    'cartesia:voice': () => cartesia.voice(),
+    'cartesia:save': (key: string, voice: string) => cartesia.save(key, voice),
+    'cartesia:remove': () => cartesia.remove(),
+    'cartesia:speak': (id: string, text: string) => cartesia.speak(id, text),
+    'cartesia:stop': (id: string) => cartesia.stop(id),
     'browser:state': () => browserBridgeState(),
     'browser:fetchModel': () => { if (browserBridgeOn() && findModelServer()) void fetchFindModel() },
     'browser:deleteModel': async () => { if (!browserBridgeOn()) await deleteFindModel() },

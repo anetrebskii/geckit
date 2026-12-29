@@ -223,7 +223,7 @@ const chat: Partial<Geckit['chat']> = {
   search: async (text) => text === '' || !`${worker.title} worker`.toLowerCase().includes(text.toLowerCase()) ? [] : [{ id: worker.id, root, said: 'Worker renderer fixture', count: 1 }], list: async () => [worker], hidden: async () => [], items: async (id) => { if (id !== worker.id && id !== unknownWorker) throw new Error(`Error invoking remote method 'chat:items': Error: ${MANAGER_CHAT_GUIDANCE}`); return [...items] }, watching: noop, listening: noop,
   send: async (message) => { if (message.session !== worker.id && message.session !== unknownWorker) throw new Error(MANAGER_CHAT_GUIDANCE); const at = String(Date.now()); items = [...items, { kind: 'mine', id: `fixture-mine-${at}`, text: message.text }, { kind: 'theirs', id: `fixture-reply-${at}`, text: 'Worker renderer fixture received this message. No provider was contacted.' }]; for (const callback of itemListeners) callback({ id: message.session, items }); return message.session },
   onSessions: (callback) => { sessionsListeners.add(callback); return () => sessionsListeners.delete(callback) }, onItems: (callback) => { itemListeners.add(callback); return () => itemListeners.delete(callback) },
-  account: async (provider) => ({ provider: provider ?? 'claude', here: true, signedIn: true, plan: 'Fixture' }), onAccount: listen, plan: async () => undefined, plans: async () => [], onPlan: listen, onPlans: listen,
+  peoplePhotos: async () => ({}), account: async (provider) => ({ provider: provider ?? 'claude', here: true, signedIn: true, plan: 'Fixture' }), onAccount: listen, plan: async () => undefined, plans: async () => [], onPlan: listen, onPlans: listen,
   models: async (_root, provider) => query.has('modelsFailure') ? undefined : [...modelsFor(provider ?? 'claude')],
   onNotice: listen, onTask: listen, onEarlier: listen, onShow: (callback) => { if (query.has('staleManager')) queueMicrotask(() => callback('archived-manager-fixture')); else if (query.has('unknownWorker')) queueMicrotask(() => callback(unknownWorker)); else if (query.has('worker')) queueMicrotask(() => callback(worker.id)); return noop }, onSpotlight: listen, onScreenshot: listen,
   cutOff: async () => [], links: async () => [], waiting: async () => undefined, repo: async () => undefined, onGit: listen, git: async () => undefined, files: async () => [], picture: async () => undefined, queuedPicture: async () => undefined, read: noop,
@@ -264,5 +264,11 @@ if (query.has('historyActions')) {
 }
 const phone: Pick<PhoneCalls, 'connected' | 'onConnection' | 'version'> = { connected: () => connected, onConnection: (callback) => { connectionListeners.add(callback); return () => connectionListeners.delete(callback) }, version: async () => 'preview' }
 Object.assign(window, { geckit: bridge, ...(query.has('phone') ? { geckitPhone: phone } : {}) })
+// Voice mode with no Cartesia key yet: ?voice shows the setup card in the composer.
+let previewVoice: string | null = null
+if (query.has('voice')) Object.assign(bridge, {
+  vad: { install: async () => ({ state: 'ready', received: 1, total: 1 }), onModel: () => () => undefined, frame: async () => 'quiet', end: () => undefined },
+  cartesia: { voice: async () => previewVoice, save: async () => { previewVoice = '' }, remove: async () => { previewVoice = null }, speak: async () => new ArrayBuffer(0), stop: () => undefined },
+})
 const { Chat } = await import('./chat/Chat')
 createRoot(document.getElementById('root')!).render(<Chat />)

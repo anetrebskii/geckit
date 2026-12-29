@@ -31,8 +31,10 @@ import { projectLabel } from './project'
 import { queueWhy } from './Queued'
 import { WaitNote } from './TaskRefs'
 import { waitingLinks } from '../../../shared/task-links'
-import type { Chat } from './useChat'
-import { VoiceConversation } from './VoiceConversation'
+import { voiceSendBlocked } from '../../../shared/voice-turn'
+import type { Chat, SendFrom } from './useChat'
+import { useComposerKey } from './composer-keys'
+import { StartVoiceMode, VoiceConversation } from './VoiceConversation'
 
 const DESKTOP_FILE_PICKER = !ON_PHONE && !document.documentElement.classList.contains('remote-workspace-page')
 
@@ -168,6 +170,7 @@ export function Composer({ chat, visibleSession, onContinue, onChecklist, onComm
   const [unphrasing, setUnphrasing] = useState<{ readonly phrase: string; readonly at: DOMRect } | undefined>()
   const phraseHeld = useRef<{ timer: number; held: boolean }>({ timer: 0, held: false })
   const [looking, setLooking] = useState<string | undefined>()
+  const sentFrom = useRef<SendFrom | undefined>(undefined)
   const dictation = useDictation({
     settings: chat.settings,
     draft: chat.draft,
@@ -179,11 +182,30 @@ export function Composer({ chat, visibleSession, onContinue, onChecklist, onComm
       putCaret.current = next.length
       setCaret(next.length)
     },
+    autoSend: () => {
+      const from = sentFrom.current
+      const still = from === undefined || (from.shown.kind === 'session' ? from.shown.id === chat.session?.id : chat.session === undefined)
+      if (!still) chat.send(undefined, undefined, from)
+      else if (!cannot && shownAway === undefined && !chat.checkingIp) submit()
+    },
+    // Taken as the countdown starts, so it still reaches this conversation once it is closed or another is opened.
+    ...(chat.captureSend === undefined ? {} : {
+      sendLater: () => {
+        const from = chat.captureSend?.()
+        const go = chat.send
+        sentFrom.current = from
+        return () => go(undefined, undefined, from)
+      },
+    }),
   })
   const { recorder, hearing, listening, writing } = dictation
   const [voiceSession, setVoiceSession] = useState<string>()
   const voiceAvailable = !ON_PHONE && visibleSession !== undefined && visibleSession === chat.session?.id && window.geckit.vad && window.geckit.cartesia
   const talking = Boolean(voiceAvailable && voiceSession === visibleSession)
+  useComposerKey('voice', field, () => {
+    if (talking) setVoiceSession(undefined)
+    else if (!(cannot || dictation.capturing || chat.loadingTranscript || shownAway !== undefined)) setVoiceSession(visibleSession)
+  }, Boolean(voiceAvailable))
   const submit = (): void => {
     if (COMPACT.test(chat.draft)) {
       chat.setCompacting('typed')
@@ -853,8 +875,11 @@ export function Composer({ chat, visibleSession, onContinue, onChecklist, onComm
           }}
         />
         {talking && visibleSession && window.geckit.vad && window.geckit.cartesia && (
-          <VoiceConversation key={visibleSession} session={visibleSession} chat={chat} vad={window.geckit.vad} api={window.geckit.cartesia}
-            blocked={cannot || shownAway !== undefined} end={() => setVoiceSession(undefined)} />
+          <VoiceConversation key={visibleSession} api={window.geckit.cartesia} vad={window.geckit.vad}
+            device={chat.settings.microphoneDeviceId} items={chat.itemsFor === visibleSession ? chat.items : []}
+            working={chat.working} send={(text) => chat.send(undefined, text)} end={() => setVoiceSession(undefined)}
+            blocked={cannot || shownAway !== undefined || chat.itemsFor !== visibleSession || chat.checkingIp ||
+              voiceSendBlocked(chat.session)} />
         )}
         <DictatingStrip dictation={dictation} />
         <div className="composer-bar">
@@ -964,12 +989,8 @@ export function Composer({ chat, visibleSession, onContinue, onChecklist, onComm
             </button>
           )}
           {voiceAvailable && !talking && (
-            <button type="button" className="icon-button" aria-label="Start voice mode"
-              title="Start voice mode. Pauses send messages automatically. Cartesia reads replies aloud."
-              disabled={cannot || dictation.capturing || chat.loadingTranscript || shownAway !== undefined}
-              onClick={() => setVoiceSession(visibleSession)}>
-              <Icon name="waveform" size={16} />
-            </button>
+            <StartVoiceMode disabled={cannot || dictation.capturing || chat.loadingTranscript || shownAway !== undefined}
+              start={() => setVoiceSession(visibleSession)} />
           )}
           <SendControls
             dictation={dictation}

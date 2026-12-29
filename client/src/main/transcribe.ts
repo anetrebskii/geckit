@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { unlinkSync, writeFileSync } from 'node:fs'
 import { availableParallelism, tmpdir } from 'node:os'
@@ -25,7 +26,7 @@ const heard = (printed: string): string =>
  * file goes as soon as it has been read.
  */
 export async function transcribe(request: TranscribeRequest): Promise<Answered> {
-  const path = join(tmpdir(), `geckit-${String(Date.now())}.wav`)
+  const path = join(tmpdir(), `geckit-${randomUUID()}.wav`)
   try {
     writeFileSync(path, request.audio, 'base64')
     const model = await fetchSpeechModel()

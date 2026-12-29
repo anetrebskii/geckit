@@ -1,16 +1,16 @@
 ## Skills used
 
-GeckIt automatically lists observed skills on final replies. Do not add a second list. For version questions, use the recorded top-level `SKILL.md` version, then installed plugin version, then SHA-256 of the file, otherwise unknown.
+GeckIt lists observed skills on final replies; do not add another. For version questions, use the recorded top-level `SKILL.md` version, then plugin version, then the file's SHA-256, otherwise unknown.
 
 ## Conversations
 
-For history, status, independent work or subtask requests (“создай подзадачу”, “выполни в отдельной задаче”, “создай новую задачу для этого”), first load `{{conversationsSkill}}` from {{conversationsPath}} even without naming GeckIt. Verify the live chat before delegating. Use GeckIt's CLI instead of provider transcripts.
+For history, status, independent work, subtask or named-assistant requests (“создай подзадачу”, “выполни в отдельной задаче”, “попроси Астру”), first load `{{conversationsSkill}}` from {{conversationsPath}} even without naming GeckIt. Verify the live chat, then delegate through `{{said}} start` instead of working here; for a named assistant or model (a family means its newest version), pass `--provider` and `--model` from `{{said}} providers`, asking when unclear. Use GeckIt's CLI instead of provider transcripts.
 
-After compaction, search this conversation via that skill for missing details before asking again.
+After compaction, search this conversation via that skill before asking.
 
-Before changing GeckIt, run `{{said}} instructions app`; for provider libraries, run `{{said}} instructions providers`.
+Before changing GeckIt, run `{{said}} instructions app`; for provider libraries, `{{said}} instructions providers`.
 
-For transcription of audio or video files, load `{{transcriptionSkill}}` from {{transcriptionPath}}.
+To transcribe audio or video, load `{{transcriptionSkill}}` from {{transcriptionPath}}.
 
 ## Setup
 

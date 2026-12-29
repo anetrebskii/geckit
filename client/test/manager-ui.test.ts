@@ -56,6 +56,7 @@ describe('Manager navigation state', () => {
 
 vi.stubGlobal('window', { geckit: { platform: 'darwin' } })
 vi.stubGlobal('document', { documentElement: { classList: { contains: () => false } } })
+vi.stubGlobal('localStorage', { getItem: () => null })
 const { originFor } = await import('../src/renderer/src/chat/Request')
 const managerHook = await import('../src/renderer/src/chat/useManager')
 const { ManagerSettings } = await import('../src/renderer/src/chat/Manager')
@@ -290,6 +291,20 @@ describe('Manager threads in the window', () => {
     { id: 'slack:C1:1', place: 'Slack', title: '#dev', labels: { starter: 'Maria Ivanova' }, from: 'Maria Ivanova', link: 'https://slack.example/p1', session: 'manager-slack', conversation: slackSession, provider: 'claude', model: '', state: 'working', at: 20, owns: ['codex:owned', 'codex:followed'] },
     { id: 'main', title: 'Manager', labels: {}, session: 'manager-main', conversation: backing, provider: 'claude', model: '', state: 'idle', at: 10, owns: [] },
   ] }
+
+  it('offers voice mode in new and existing desktop Manager chats only, excluding posted channel threads', () => {
+    const render = (initial: string) => renderToStaticMarkup(createElement(ManagerChat, { view: { ...threaded, appChat: true }, initial, settings: DEFAULT_SETTINGS }))
+    const label = 'aria-label="Start voice mode"'
+    expect(render('main')).not.toContain(label)
+    vi.stubGlobal('window', { geckit: { platform: 'darwin', vad: {}, cartesia: {} } })
+    try {
+      expect(render('main')).toContain(label)
+      expect(render('new')).toContain(label)
+      expect(render('slack:C1:1')).not.toContain(label)
+    } finally {
+      vi.stubGlobal('window', { geckit: { platform: 'darwin' } })
+    }
+  })
 
   it('shows host-reported skill versions in the selected connected phone thread even while Manager waits for workers', async () => {
     const phone = vi.spyOn(await import('../src/renderer/src/on-phone'), 'ON_PHONE', 'get').mockReturnValue(true)

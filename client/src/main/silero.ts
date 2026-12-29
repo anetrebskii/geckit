@@ -1,5 +1,4 @@
 import { join } from 'node:path'
-import type { IpcMain, WebContents } from 'electron'
 import type { OnnxValue } from 'onnxruntime-web'
 
 import type { VoiceActivity } from '../shared/api'
@@ -55,21 +54,25 @@ export async function loadSilero(path: string) {
   }
 }
 
-export function registerSilero(ipc: IpcMain, allowed: (sender: WebContents) => boolean): void {
+/** Each client's recording by an id it picked, so frames from two windows or computers never share Silero's state. */
+export function voiceActivity() {
   let engine: ReturnType<typeof loadSilero> | undefined
-  const recordings = new WeakMap<WebContents, Promise<(samples: Float32Array) => Promise<VoiceActivity>>>()
-  ipc.handle('vad:install', ({ sender }) => {
-    if (!allowed(sender)) throw new Error('Open Voice mode on this computer.')
-    return silero.install().then(() => silero.status())
-  })
-  ipc.handle('vad:frame', async ({ sender }, samples: Float32Array, first: boolean) => {
-    if (!allowed(sender) || !(samples instanceof Float32Array) || samples.length !== 2048 || silero.status().state !== 'ready') throw new Error('Silero is unavailable')
-    if (first) {
-      engine ??= silero.install().then(loadSilero).catch((error: Error) => { engine = undefined; throw error })
-      recordings.set(sender, engine.then((begin) => begin()))
-    }
-    const record = await recordings.get(sender)
-    return record ? record(samples) : 'quiet'
-  })
-  ipc.on('vad:end', ({ sender }) => recordings.delete(sender))
+  const recordings = new Map<string, Promise<(samples: Float32Array) => Promise<VoiceActivity>>>()
+  return {
+    install: () => silero.install().then(() => silero.status()),
+    /** 2048 samples at 16 kHz as float32 bytes, which every transport carries as they are. */
+    frame: async (id: string, bytes: Uint8Array, first: boolean): Promise<VoiceActivity> => {
+      if (typeof id !== 'string' || id.length > 64 || !(bytes instanceof Uint8Array) || bytes.byteLength !== 8192 || silero.status().state !== 'ready') throw new Error('Silero is unavailable')
+      if (first) {
+        engine ??= silero.install().then(loadSilero).catch((error: Error) => { engine = undefined; throw error })
+        recordings.delete(id)
+        recordings.set(id, engine.then((begin) => begin()))
+        // A client gone without ending leaves its recording; the oldest go past 32.
+        for (const old of recordings.keys()) { if (recordings.size <= 32) break; recordings.delete(old) }
+      }
+      const record = await recordings.get(id)
+      return record ? record(new Float32Array(bytes.slice().buffer)) : 'quiet'
+    },
+    end: (id: string): void => { recordings.delete(id) },
+  }
 }

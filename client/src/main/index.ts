@@ -1,8 +1,6 @@
 import type { TimeMarkInput } from '../shared/time'
 import type { HereSaid } from '../shared/here'
 import './local-data'
-import { registerSilero, silero } from './silero'
-import { registerCartesia } from './cartesia'
 
 import { exec, execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
@@ -570,7 +568,7 @@ function applySnapshot(next: ServiceSnapshot): void {
   if (watched !== undefined) void invoke('chat:items', watched).then((items) => shownPeer()?.webContents.send('peer:tell', 'chat:items', { id: watched ?? '', items })).catch(report)
 }
 
-const CORE_CHANNELS = ["secrets:list", "secrets:history", "secrets:revoke", "secrets:status", "secrets:prepare", "secrets:save", "secrets:update", "hosts:list", "hosts:known", "hosts:check", "hosts:update", "hosts:forget", "hosts:remove", "hosts:connect", "hosts:reconnect", "hosts:disconnect", "hosts:folders", "hosts:addFolder", "hosts:addFolderSaying", "hosts:prompts", "hosts:answer", "hosts:install", "hosts:trustNewKey", "hosts:running", "hosts:working", "hosts:conversations", "hosts:resumeLine", "employees:list", "employees:save", "employees:archive", "employees:restore", "employees:retryInstructions", "employees:memory", "chat:assignEmployee", "chat:assignPerson", "chat:rate", "people:remove", "people:photos", "people:names", "chat:tag", "chat:link", "tags:edit", "tags:delete", "manager:history", "manager:view", "manager:configure", "manager:pause", "manager:stop", "manager:setModel", "manager:rename", "manager:resume", "manager:retry", "manager:restart", "manager:compact", "manager:sendApp", "manager:receipt", "manager:answerApp", "manager:answerCard", "manager:unfollow", "channels:view", "channels:screen", "channels:request", "channels:install", "channels:configure", "channels:remove", "channels:inspect", "channels:checkUpdates", "settings:get", "correct", "transcribe", "speech:model", "speech:fetch", "browser:state", "browser:fetchModel", "browser:deleteModel", "browser:openTest", "browser:deleteTest", "browser:account", "browser:updateTest", "browser:locationSettings", "browser:proxySettings", "browser:viewStart", "browser:viewInput", "browser:viewEnd", "voice:video", "voice:videoPart", "chat:account", "chat:taskUsage", "chat:installProvider", "chat:reinstallProvider", "chat:uninstallProvider", "chat:applyProviderUpdate", "chat:checkProviderUpdates", "chat:providerPluginFailures", "chat:models", "chat:plan", "chat:plans", "chat:git", "chat:forgetProject", "chat:rememberProject", "chat:hidden", "chat:bring", "chat:list", "chat:listStatus", "chat:search", "chat:delete", "chat:items", "chat:firstAsked", "chat:exportConversation", "chat:continueConversation", "chat:copyConversation", "chat:schedule", "chat:preparedDraft", "chat:savePreparedDraft", "chat:links", "chat:waiting", "chat:cutOff", "chat:proceed", "chat:retry", "chat:retryVpn", "chat:send", "chat:answer", "chat:answerRequest", "chat:startAll", "chat:answerTeamRequest", "chat:stop", "chat:resumeGoalSafeguard", "chat:goalSignInLink", "lineup:state", "chat:unqueue", "chat:injectQueued", "chat:queuedPicture", "chat:requeue", "chat:reorderQueued", "chat:delegate", "chat:mode", "chat:transport", "chat:rename", "chat:setChecklist", "chat:skipCompact", "chat:mark", "chat:hide", "chat:keep", "chat:followParent", "chat:read", "chat:remote", "chat:handOver", "chat:upload", "chat:shell", "chat:stopShell", "chat:typeShell", "chat:toBackground", "chat:stopTask", "chat:clearTask", "chat:taskOutput", "chat:exists", "chat:file", "chat:repo", "chat:files", "chat:commands", "shortcuts:save", "shortcuts:remove", "shortcuts:postpone", "shortcuts:hold", "shortcuts:run", "shortcuts:destinations", "shortcuts:runs", "shortcuts:history"] as const satisfies readonly (keyof ServiceMethods)[]
+const CORE_CHANNELS = ["secrets:list", "secrets:history", "secrets:revoke", "secrets:status", "secrets:prepare", "secrets:save", "secrets:update", "hosts:list", "hosts:known", "hosts:check", "hosts:update", "hosts:forget", "hosts:remove", "hosts:connect", "hosts:reconnect", "hosts:disconnect", "hosts:folders", "hosts:addFolder", "hosts:addFolderSaying", "hosts:prompts", "hosts:answer", "hosts:install", "hosts:trustNewKey", "hosts:running", "hosts:working", "hosts:conversations", "hosts:resumeLine", "employees:list", "employees:save", "employees:archive", "employees:restore", "employees:retryInstructions", "employees:memory", "chat:assignEmployee", "chat:assignPerson", "chat:rate", "people:remove", "people:photos", "people:names", "chat:tag", "chat:link", "tags:edit", "tags:delete", "manager:history", "manager:view", "manager:configure", "manager:pause", "manager:stop", "manager:setModel", "manager:rename", "manager:resume", "manager:retry", "manager:restart", "manager:compact", "manager:sendApp", "manager:receipt", "manager:answerApp", "manager:answerCard", "manager:unfollow", "channels:view", "channels:screen", "channels:request", "channels:install", "channels:configure", "channels:remove", "channels:inspect", "channels:checkUpdates", "settings:get", "correct", "transcribe", "speech:model", "speech:fetch", "vad:install", "vad:frame", "vad:end", "cartesia:voice", "cartesia:save", "cartesia:remove", "cartesia:speak", "cartesia:stop", "browser:state", "browser:fetchModel", "browser:deleteModel", "browser:openTest", "browser:deleteTest", "browser:account", "browser:updateTest", "browser:locationSettings", "browser:proxySettings", "browser:viewStart", "browser:viewInput", "browser:viewEnd", "voice:video", "voice:videoPart", "chat:account", "chat:taskUsage", "chat:installProvider", "chat:reinstallProvider", "chat:uninstallProvider", "chat:applyProviderUpdate", "chat:checkProviderUpdates", "chat:providerPluginFailures", "chat:models", "chat:plan", "chat:plans", "chat:git", "chat:forgetProject", "chat:rememberProject", "chat:hidden", "chat:bring", "chat:list", "chat:listStatus", "chat:search", "chat:delete", "chat:items", "chat:firstAsked", "chat:exportConversation", "chat:continueConversation", "chat:copyConversation", "chat:schedule", "chat:preparedDraft", "chat:savePreparedDraft", "chat:links", "chat:waiting", "chat:cutOff", "chat:proceed", "chat:retry", "chat:retryVpn", "chat:send", "chat:answer", "chat:answerRequest", "chat:startAll", "chat:answerTeamRequest", "chat:stop", "chat:resumeGoalSafeguard", "chat:goalSignInLink", "lineup:state", "chat:unqueue", "chat:injectQueued", "chat:queuedPicture", "chat:requeue", "chat:reorderQueued", "chat:delegate", "chat:mode", "chat:transport", "chat:rename", "chat:setChecklist", "chat:skipCompact", "chat:mark", "chat:hide", "chat:keep", "chat:followParent", "chat:read", "chat:remote", "chat:handOver", "chat:upload", "chat:shell", "chat:stopShell", "chat:typeShell", "chat:toBackground", "chat:stopTask", "chat:clearTask", "chat:taskOutput", "chat:exists", "chat:file", "chat:repo", "chat:files", "chat:commands", "shortcuts:save", "shortcuts:remove", "shortcuts:postpone", "shortcuts:hold", "shortcuts:run", "shortcuts:destinations", "shortcuts:runs", "shortcuts:history"] as const satisfies readonly (keyof ServiceMethods)[]
 
 const COUNTED: Partial<Record<typeof CORE_CHANNELS[number], EventName>> = {
   correct: 'correct',
@@ -637,11 +635,6 @@ function wire(): void {
     reveal: (path) => shell.showItemInFolder(path),
     restart: () => { app.relaunch(); app.quit() },
   })
-  registerSilero(ipcMain, isChatPage)
-  silero.watch((model) => {
-    for (const page of chatPages()) page.webContents.send('vad:model', model)
-  })
-  registerCartesia(ipcMain, safeStorage, join(app.getPath('userData'), 'cartesia.json'), isChatPage)
   ipcMain.handle('configuration:reveal', () => configuration.reveal())
   ipcMain.handle('configuration:export', () => configuration.export())
   ipcMain.handle('configuration:import', () => configuration.import())
@@ -1155,7 +1148,13 @@ async function migrateSecrets(): Promise<void> {
     const bytes = readFileSync(join(app.getPath('userData'), name))
     if (!isVaultEnvelope(bytes)) sealed[name] = safeStorage.decryptString(bytes)
   }
-  if (hosts.length > 0 || Object.keys(sealed).length > 0) await invoke('desktop:migrateSecrets', { hosts, sealed })
+  // Older services do not name it; then the key stays where the desktop wrote it.
+  let cartesia: string | undefined
+  if (hello.migration.cartesia === true) {
+    const kept = JSON.parse(readFileSync(join(app.getPath('userData'), 'cartesia.json'), 'utf8')) as { readonly key: string }
+    cartesia = safeStorage.decryptString(Buffer.from(kept.key, 'base64'))
+  }
+  if (hosts.length > 0 || Object.keys(sealed).length > 0 || cartesia !== undefined) await invoke('desktop:migrateSecrets', { hosts, sealed, ...(cartesia === undefined ? {} : { cartesia }) })
 }
 
 const SIGN_IN = 'geckit://signin'

@@ -15,3 +15,7 @@ Alex requested a separate Voice mode section on 2026-12-28. The settings render 
 US3 FR6–FR8 adds a conversation control beside Dictate and installation progress above the voice form in the same prototype. Preserve manual dictation and its keyboard behavior. Test installation, threshold transitions, cancellation and offline behavior.
 
 The explicit continuous conversation request supersedes the single-draft pause switch. See the continuous voice section of the desktop UX.
+
+US3 FR9 reuses the same button and listening strip in Manager. Verify the first turn, draft preservation, thread changes and channel exclusion.
+
+US3 FR10–12 uses the existing inline strip for provisional captions, listening state, Skip audio and End voice mode. The person can interrupt aloud. Check the request count before and after interruption.

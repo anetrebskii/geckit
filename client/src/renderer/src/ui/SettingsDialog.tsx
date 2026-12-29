@@ -21,10 +21,10 @@ import { BrowserProfiles } from './BrowserProfiles'
 import { AddAssistantButton, AddLibrary, FailedLibraryRow, LibraryActions, LibraryUpdates, useLibraries } from './Libraries'
 import { Channels } from './Channels'
 import { VpnIpSettings } from './VpnIpSettings'
-import { VoiceDetection } from './VoiceDetection'
-import { CartesiaSettings } from './Cartesia'
+import { VoiceSettings } from './VoiceDetection'
 import { ConfigurationSettings } from './ConfigurationSettings'
 import { ChecklistsSection } from './Checklists'
+import { ON_PHONE } from '../on-phone'
 
 /**
  * Settings, a section at a time: General, Profiles, Hosts, Phrases, Correct and dictation, Voice mode, Phone, Version.
@@ -70,7 +70,7 @@ const SECTIONS: readonly { readonly value: Section; readonly label: string }[] =
   { value: 'checklists', label: 'Checklists' },
   { value: 'phrases', label: 'Phrases' },
   { value: 'correct', label: 'Correct and dictation' },
-  ...(window.geckit.cartesia || window.geckit.vad ? [{ value: 'voice', label: 'Voice mode' }] as const : []),
+  ...(!ON_PHONE && (window.geckit.cartesia || window.geckit.vad) ? [{ value: 'voice', label: 'Voice mode' }] as const : []),
   { value: 'version', label: 'Version' },
 ]
 
@@ -203,10 +203,7 @@ export function SectionBody({
             {section === 'checklists' ? <ChecklistsSection settings={settings} change={change} /> : null}
             {section === 'phrases' ? <Phrases settings={settings} change={change} /> : null}
             {section === 'correct' ? <Correct settings={settings} change={change} /> : null}
-            {section === 'voice' && <>
-              {window.geckit.vad && <VoiceDetection api={window.geckit.vad} />}
-              {window.geckit.cartesia && <CartesiaSettings api={window.geckit.cartesia} language={settings.nativeLanguage} />}
-            </>}
+            {section === 'voice' && <VoiceSettings vad={window.geckit.vad} cartesia={window.geckit.cartesia} language={settings.nativeLanguage} />}
             {section === 'phone' ? <PhoneAccess /> : null}
             {section === 'people' ? <People people={settings.people} /> : null}
             {section === 'version' ? <Updates settings={settings} change={change} /> : null}

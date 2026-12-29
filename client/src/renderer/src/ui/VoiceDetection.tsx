@@ -1,11 +1,34 @@
 import { useEffect, useState } from 'react'
 
-import type { SpeechModel, VadApi } from '../../../shared/api'
+import type { CartesiaApi, SpeechModel, VadApi } from '../../../shared/api'
 import { percent } from '../speech'
+import { CartesiaSettings } from './Cartesia'
+import { Icon } from './Icon'
 
-export function VoiceDetection({ api }: {
-  readonly api: VadApi
+// Settings, Voice mode: what it does, then its two parts as rows, each with its own state.
+const share = (model?: SpeechModel): number => model && model.total > 0 ? percent(model) : 0
+
+export function VoiceSettings({ vad, cartesia, language }: {
+  readonly vad: VadApi | undefined
+  readonly cartesia: CartesiaApi | undefined
+  readonly language: string
 }): React.JSX.Element {
+  return <section className="voice-settings" aria-labelledby="voice-settings-heading">
+    <header className="voice-settings-head">
+      <span className="voice-settings-mark" aria-hidden="true"><Icon name="waveform" size={18} /></span>
+      <span>
+        <h4 id="voice-settings-heading">Voice mode</h4>
+        <p>Talk to an assistant hands-free: pause to send, speak to interrupt. Start it with the waveform button beside the microphone in any chat, and say “end voice mode” to stop.</p>
+      </span>
+    </header>
+    <div className="voice-settings-group">
+      {vad && <VoiceDetection api={vad} />}
+      {cartesia && <CartesiaSettings api={cartesia} language={language} />}
+    </div>
+  </section>
+}
+
+function VoiceDetection({ api }: { readonly api: VadApi }): React.JSX.Element {
   const [model, setModel] = useState<SpeechModel>()
   const [attempt, retry] = useState(0)
   useEffect(() => {
@@ -18,12 +41,19 @@ export function VoiceDetection({ api }: {
     })
     return () => { active = false; off() }
   }, [api, attempt])
-  return <section className="field configuration-settings">
-    <h3>Voice conversations</h3>
-    <p>Start Voice mode beside the microphone in a chat. A pause sends your words automatically. Cartesia reads replies aloud using your credits. Say “end voice mode” or press End voice mode to leave.</p>
-    <p>Silero VAD detects speech on this computer and downloads once (2.3 MB).</p>
-    {model?.state === 'failed'
-      ? <div role="alert" className="configuration-error">Could not download Silero VAD. <button type="button" className="quiet" onClick={() => { setModel(undefined); retry(attempt + 1) }}>Retry</button></div>
-      : <p role="status">{model?.state === 'ready' ? 'Silero VAD is ready.' : `Downloading Silero VAD… ${model ? percent(model) : 0}%`}</p>}
-  </section>
+  const failed = model?.state === 'failed'
+  const ready = model?.state === 'ready'
+  return <div className="voice-row">
+    <div className="voice-row-main">
+      <span className="voice-row-icon" aria-hidden="true"><Icon name="mic" size={15} /></span>
+      <span className="voice-row-copy">
+        <span className="voice-row-name">Speech detection</span>
+        <span className="voice-row-detail">Silero VAD hears when you start and stop talking, where your conversations run. A one-time 2.3 MB download.</span>
+      </span>
+      {failed
+        ? <span role="alert" className="voice-row-state failed"><span className="host-dot needs" />Download failed <button type="button" className="quiet" onClick={() => { setModel(undefined); retry(attempt + 1) }}>Retry</button></span>
+        : <span role="status" className="voice-row-state"><span className={ready ? 'host-dot' : 'host-dot connecting'} />{ready ? 'Ready' : `Downloading ${share(model)}%`}</span>}
+    </div>
+    {!ready && !failed && <div className="progress" aria-hidden="true"><span style={{ width: `${share(model)}%` }} /></div>}
+  </div>
 }

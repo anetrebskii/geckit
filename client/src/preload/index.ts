@@ -3,7 +3,7 @@ import { createRendererApi } from '../shared/renderer-api'
 import type { BrowserViewFrameReply, RendererArgument, RendererTransport } from '../shared/renderer-api'
 import type { Pairing } from '../shared/pairing'
 import type { ConnectionStorage } from '../shared/remote/storage'
-import type { CartesiaApi, SessionImage, VadApi } from '../shared/api'
+import type { SessionImage } from '../shared/api'
 import type { TabVideoEvent } from '../shared/live-view'
 
 const connectionStorage: ConnectionStorage = {
@@ -32,19 +32,6 @@ const rendererApi = createRendererApi(transport, {
 })
 
 const geckit = {
-  vad: {
-    install: () => transport.invoke('vad:install'),
-    onModel: (update) => transport.listen('vad:model', update),
-    frame: (samples, first) => transport.invoke('vad:frame', samples, first),
-    end: () => transport.send('vad:end'),
-  } satisfies VadApi,
-  cartesia: {
-    voice: () => transport.invoke('cartesia:voice'),
-    save: (key, voice) => transport.invoke('cartesia:save', key, voice),
-    remove: () => transport.invoke('cartesia:remove'),
-    speak: (text) => transport.invoke('cartesia:speak', text),
-    stop: () => ipcRenderer.send('cartesia:stop'),
-  } satisfies CartesiaApi,
   connectionStorage,
   /** Shows a paired computer in its own window, a new one when `open`; false when it has none and the window asking should show it. */
   showComputer: (id: string, open: boolean): Promise<boolean> => ipcRenderer.invoke('computer:show', id, open),

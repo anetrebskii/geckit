@@ -53,6 +53,8 @@ import type {
   Settings,
   TaskOutput,
   SpeechModel,
+  CartesiaApi,
+  VadApi,
   BrowserBridgeState,
   BrowserLocationOverrides,
   BrowserProxy,
@@ -103,6 +105,8 @@ const data = made ?? clientData({ call: (name, ...args) => raw.invoke(name, ...(
 const rendererTransport: RendererTransport = { ...raw, listen: (channel, said) => data.listen(channel, said as (value: never) => void) ?? raw.listen(channel, said) }
 // The service on this computer came back: what is on screen is read again.
 if (made === undefined) raw.listen('chat:reconnected', () => data.reconnected())
+// This window's recording and playback on the service, which serves other windows and computers too.
+const voiceId = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('')
 return {
   platform: native.platform,
   time: {
@@ -236,6 +240,22 @@ return {
     fetch: (): void => rendererTransport.send('speech:fetch'),
     onModel: (said: (model: SpeechModel) => void): (() => void) => rendererTransport.listen('speech:model', said),
   },
+
+  /** Voice mode hears pauses with Silero on the service; each frame is sent as its bytes and answered with what it heard. */
+  vad: {
+    install: () => rendererTransport.invoke('vad:install'),
+    onModel: (said) => rendererTransport.listen('vad:model', said),
+    frame: (samples, first) => rendererTransport.invoke('vad:frame', voiceId, new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength), first),
+    end: () => rendererTransport.send('vad:end', voiceId),
+  } satisfies VadApi,
+  /** Cartesia reads replies aloud on the service, with the key kept there. */
+  cartesia: {
+    voice: () => rendererTransport.invoke('cartesia:voice'),
+    save: (key, voice) => rendererTransport.invoke('cartesia:save', key, voice),
+    remove: () => rendererTransport.invoke('cartesia:remove'),
+    speak: (text) => rendererTransport.invoke('cartesia:speak', voiceId, text),
+    stop: () => rendererTransport.send('cartesia:stop', voiceId),
+  } satisfies CartesiaApi,
 
   /** A sign-in link opened from another app: the desktop shows its computer's live view. */
   signIn: {
