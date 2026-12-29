@@ -2659,6 +2659,11 @@ html.framed .topbar {
 .tip {
   position: fixed;
   z-index: 100;
+  /* A title can be a whole command or reply: past 12 lines it ends in an ellipsis instead of outgrowing the window. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 12;
+  overflow: hidden;
   max-width: 320px;
   padding: 4px 8px;
   font-size: 12px;
