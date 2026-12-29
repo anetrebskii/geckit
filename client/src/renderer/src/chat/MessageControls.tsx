@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 
 import type { Settings } from '../../../shared/api'
 import { dictate, dropUnheard, hearAgain, languageCode, readUnheard, useDictationLanguage, useLevel } from '../dictate'
 import type { Dictate, Unheard } from '../dictate'
 import { ON_PHONE } from '../on-phone'
+import { dictationPhrases } from '../../../shared/dictation-phrases'
 import { useComposerKey } from './composer-keys'
 import { BARS, time, toHear, useRecorder } from '../recorder'
 import { downloading, useSpeechModel } from '../speech'
@@ -39,9 +40,6 @@ const SILENCE_STOP = 10
 const SILENCE_SAID = 5
 /** How far over the room's own noise, on the 0 to 1 bars, counts as someone speaking. */
 const SPEAKING = 0.2
-
-/** How often, in milliseconds, what is being recorded is heard so far. */
-const PARTIAL_EVERY = 3000
 
 /** How long what was dictated waits in the field before it goes by itself. */
 const SEND_AFTER = 5
@@ -158,54 +156,48 @@ export function useDictation({ settings, draft, setDraft, field, place, session,
   const typedBefore = useRef('')
   const take = useRef(0)
   const after = (text: string): string => (typedBefore.current === '' ? text : `${typedBefore.current} ${text}`)
+  const phrases = useRef<ReturnType<typeof dictationPhrases>>(undefined)
+  const loudAt = useRef(0)
   const hear = async (audio: Blob): Promise<void> => {
-    take.current += 1
+    const mine = take.current
+    const activePhrases = phrases.current
+    if (!activePhrases) return
     setHearing(true)
     try {
-      const answer = await window.geckit.transcribe(await toHear(audio))
-      const text = answer.text?.trim() ?? ''
-      if (!answer.ok || text === '') {
-        setMicError(answer.error ?? 'Nothing was heard')
+      const text = await activePhrases.finish(audio, loudAt.current)
+      if (take.current !== mine) return
+      if (!text) {
+        setMicError('Nothing was heard')
         return
       }
       const next = after(text)
-      setDraft(next)
       onHeard?.(next)
       armSend(next)
     } catch (error) {
-      setMicError(error instanceof Error ? error.message : String(error))
+      if (take.current === mine) setMicError(error instanceof Error ? error.message : String(error))
     } finally {
-      setHearing(false)
-      field.current?.focus()
+      if (take.current === mine) {
+        setHearing(false)
+        field.current?.focus()
+      }
     }
   }
   const recorder = useRecorder(settings.microphoneDeviceId, (audio) => void hear(audio), undefined, session)
-  const { cancel: dropRecording, soFar, recording } = recorder
+  const { cancel: dropRecording, recording, start: startRecording, split, soFar } = recorder
   // While it records, what was said so far is written into the field every few seconds, one at a time, so it shows
   // as it goes and stays there, kept with the draft, if the recording breaks off.
-  useEffect(() => {
-    if (!recording) return
-    const mine = take.current
-    let busy = false
-    const timer = window.setInterval(() => {
-      const audio = soFar()
-      if (busy || audio === undefined) return
-      busy = true
-      void toHear(audio)
-        .then((request) => window.geckit.transcribe(request))
-        .then((answer) => {
-          const text = answer.text?.trim() ?? ''
-          if (take.current === mine && answer.ok && text !== '') setDraft(after(text))
-        }, () => undefined)
-        .finally(() => { busy = false })
-    }, PARTIAL_EVERY)
-    return () => window.clearInterval(timer)
-    // setDraft is the field's own and is read when an answer comes; a new one must not restart the timer.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recording, soFar])
+  const startTake = (): void => {
+    const mine = ++take.current
+    typedBefore.current = draft.trimEnd()
+    phrases.current = dictationPhrases({ split, soFar }, async (audio) => {
+      const answer = await window.geckit.transcribe(await toHear(audio))
+      if (!answer.ok) throw new Error(answer.error ?? 'Nothing was heard')
+      return answer.text?.trim() ?? ''
+    }, (text) => setDraft(after(text)), () => mine === take.current)
+    startRecording()
+  }
   // A recording nobody speaks into for SILENCE_STOP seconds finishes by itself, as Enter would. The room's noise is
   // the quietest the bars have been, rising slowly, so a fan or a noisy mic does not count as speech.
-  const loudAt = useRef(0)
   const floor = useRef(1)
   const [silentFor, setSilentFor] = useState(0)
   const { levels, stop: finishRecording } = recorder
@@ -217,13 +209,16 @@ export function useDictation({ settings, draft, setDraft, field, place, session,
   }, [recording, levels])
   useEffect(() => {
     if (!recording) return
-    loudAt.current = Date.now()
+    const began = Date.now()
+    loudAt.current = 0
     floor.current = 1
     const timer = window.setInterval(() => {
-      const quiet = Math.floor((Date.now() - loudAt.current) / 1000)
+      const now = Date.now()
+      phrases.current?.tick(now, loudAt.current)
+      const quiet = Math.floor((now - (loudAt.current || began)) / 1000)
       setSilentFor(quiet)
       if (quiet >= SILENCE_STOP) finishRecording()
-    }, 500)
+    }, 200)
     return () => {
       window.clearInterval(timer)
       setSilentFor(0)
@@ -235,8 +230,9 @@ export function useDictation({ settings, draft, setDraft, field, place, session,
   useEffect(() => () => {
     // Left while recording: what was heard so far stays in this field's draft, and an answer still on its way is not put in another's.
     take.current += 1
+    setHearing(false)
     dropRecording()
-  }, [dropRecording, session])
+  }, [dropRecording, session, place])
   const record = (): void => {
     if (recorder.recording) {
       recorder.stop()
@@ -244,9 +240,7 @@ export function useDictation({ settings, draft, setDraft, field, place, session,
     }
     setMicError('')
     keep()
-    typedBefore.current = draft.trimEnd()
-    take.current += 1
-    recorder.start()
+    startTake()
     field.current?.focus()
   }
   // Send uses the visible draft. Stop recording and ignore partial transcripts still in flight.
@@ -392,17 +386,17 @@ export function useDictation({ settings, draft, setDraft, field, place, session,
   const pickMic = (deviceId: string): void => {
     if (deviceId === settings.microphoneDeviceId) return
     if (recorder.recording) {
-      recorder.cancel()
+      stopForSend()
       restartOnMic.current = true
     }
     void window.geckit.settings.set({ microphoneDeviceId: deviceId })
   }
-  const { start: startRecording } = recorder
+  const restart = useEffectEvent(startTake)
   useEffect(() => {
     if (!restartOnMic.current) return
     restartOnMic.current = false
-    startRecording()
-  }, [settings.microphoneDeviceId, startRecording])
+    restart()
+  }, [settings.microphoneDeviceId])
   return { silentFor, sendingIn, sendAt: shownArmed?.at, keep, mics, micId: settings.microphoneDeviceId, pickMic, recorder, hearing, problem, model, record, stopForSend, close, listening, spoken, flipSpoken, opening, writing, phoneStatus, unheard, level, kept, listen, tryAgain, drop, keyDown, placeholder, capturing }
 }
 

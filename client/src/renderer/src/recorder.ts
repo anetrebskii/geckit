@@ -1,6 +1,7 @@
 import { recordingTime } from './time-marks'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import type { PhraseRecorder } from '../../shared/dictation-phrases'
 import type { TranscribeRequest } from '../../shared/api'
 
 /**
@@ -12,7 +13,7 @@ import type { TranscribeRequest } from '../../shared/api'
 
 export const BARS = 5
 
-export interface Recorder {
+export interface Recorder extends PhraseRecorder {
   readonly recording: boolean
   /** Whole seconds since it started. */
   readonly elapsed: number
@@ -23,8 +24,6 @@ export interface Recorder {
   /** Stops and hands back what was recorded, or nothing where there was none. */
   stop: () => void
   cancel: () => void
-  /** What has been recorded so far, while it records, to be heard before it ends. */
-  soFar: () => Blob | undefined
 }
 
 export function useRecorder(
@@ -49,6 +48,7 @@ export function useRecorder(
   const began = useRef(0)
   const tracking = useRef<(() => void) | undefined>(undefined)
   const keep = useRef(true)
+  const splitOff = useRef(false)
   const said = useRef(done)
   useEffect(() => {
     said.current = done
@@ -87,6 +87,45 @@ export function useRecorder(
     frame.current = requestAnimationFrame(tick)
   }, [])
 
+  const beginPhrase = useCallback((live: MediaStream) => {
+    const recorder = new MediaRecorder(live, bits === undefined ? undefined : { audioBitsPerSecond: bits })
+    const parts: Blob[] = []
+    recorder.ondataavailable = (event) => {
+      if (event.data.size > 0) parts.push(event.data)
+    }
+    recorder.onstop = () => {
+      const seconds = Math.round((Date.now() - began.current) / 1000)
+      const audio = new Blob(parts, { type: 'audio/webm' })
+      media.current = undefined
+      release()
+      setRecording(false)
+      if (keep.current && (audio.size > 0 || splitOff.current)) said.current(audio, seconds)
+    }
+    // A piece a second, so what was said so far can be heard while it goes on.
+    recorder.start(1000)
+    chunks.current = parts
+    media.current = recorder
+  }, [bits, release])
+
+  const split = useCallback((): Promise<Blob> | undefined => {
+    const previous = media.current
+    if (previous?.state !== 'recording' || !stream.current) return
+    const parts = chunks.current
+    // WebM slices need their original header. Start a fresh container before closing the old one.
+    try {
+      beginPhrase(stream.current)
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : String(problem))
+      previous.stop()
+      return
+    }
+    return new Promise((resolve) => {
+      splitOff.current = true
+      previous.onstop = () => resolve(new Blob(parts, { type: 'audio/webm' }))
+      previous.stop()
+    })
+  }, [beginPhrase])
+
   const start = useCallback(() => {
     if (media.current !== undefined || opening.current !== undefined) return
     const attempt = Symbol()
@@ -107,23 +146,9 @@ export function useRecorder(
       .then((live) => {
         if (opening.current !== attempt) { live.getTracks().forEach((track) => track.stop()); return }
         stream.current = live
-        const recorder = new MediaRecorder(live, bits === undefined ? undefined : { audioBitsPerSecond: bits })
-        media.current = recorder
-        chunks.current = []
+        splitOff.current = false
         keep.current = true
-        recorder.ondataavailable = (event) => {
-          if (event.data.size > 0) chunks.current.push(event.data)
-        }
-        recorder.onstop = () => {
-          const seconds = Math.round((Date.now() - began.current) / 1000)
-          const audio = new Blob(chunks.current, { type: 'audio/webm' })
-          media.current = undefined
-          release()
-          setRecording(false)
-          if (keep.current && audio.size > 0) said.current(audio, seconds)
-        }
-        // A piece a second, so what was said so far can be heard while it goes on.
-        recorder.start(1000)
+        beginPhrase(live)
         opening.current = undefined
         tracking.current = recordingTime(session)
         watch(live)
@@ -139,7 +164,7 @@ export function useRecorder(
         setRecording(false)
         setError(problem instanceof Error ? problem.message : String(problem))
       })
-  }, [deviceId, bits, release, watch, session])
+  }, [deviceId, beginPhrase, release, watch, session])
 
   const stop = useCallback(() => {
     opening.current = undefined
@@ -163,7 +188,7 @@ export function useRecorder(
 
   useEffect(() => release, [release])
 
-  return { recording, elapsed, levels, error, start, stop, cancel, soFar }
+  return { recording, elapsed, levels, error, start, stop, cancel, soFar, split }
 }
 
 /** base64, which is how a recording crosses to the main process. */
