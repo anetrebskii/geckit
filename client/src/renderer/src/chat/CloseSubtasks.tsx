@@ -1,12 +1,11 @@
 import { homeOf, taskNumber } from '../../../shared/api'
 import type { ChatSession, SessionStatus } from '../../../shared/api'
 import { projectColor } from '../../../shared/project-color'
-import { closedStatus } from '../../../shared/task-links'
 import { projectName, tint } from './project'
 import { childSaid } from './Request'
 import type { Chat } from './useChat'
 
-/** Tasks being closed while tasks started under them are still open: every subtask with how it stands, and closing the open ones together. */
+/** Tasks being closed while tasks started under them are still open: only the subtasks that will close with them. */
 export interface Closing {
   readonly ids: readonly string[]
   readonly status: Extract<SessionStatus, 'done' | 'archived'>
@@ -29,7 +28,7 @@ export function CloseSubtasks({
   const done = closing.status === 'done'
   const first = chat.everyone.find((one) => one.id === closing.ids[0])
   const what = closing.ids.length === 1 && first !== undefined ? `"${said(first)}"` : `${String(closing.ids.length)} tasks`
-  const count = closing.subtasks.filter(({ session }) => !closedStatus(session.status)).length
+  const count = closing.subtasks.length
   return (
     <div className="dialog-scrim" onMouseDown={onClose}>
       <div className="dialog close-subtasks" role="alertdialog" aria-labelledby="close-subtasks-head" onMouseDown={(event) => event.stopPropagation()}>

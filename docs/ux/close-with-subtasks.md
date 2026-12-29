@@ -30,7 +30,7 @@ Every place a person closes a task goes through one call in the window (`useChat
 
 - Title: `Mark "<title>" Done with its subtasks?` or `Archive "<title>" with its subtasks?`; for several cards, `Mark 3 tasks Done with their subtasks?`.
 - Text: `3 subtasks are still open. A task closes only after everything started under it, so they are marked Done too.` (`archived too` for Archive; `One subtask is` for one).
-- A list of every subtask under it, closed ones included so the nesting reads right: status dot, task number, title, then project and status (`in progress`, `to do`, `blocked`, `asking you`, `working`, `done`, `archived`), indented by depth, as the "Started" list draws them.
+- List only open subtasks that will close with the selection. Show the status dot, task number, title, project and status. Indent a subtask only when its parent is also listed.
 - Buttons: `Cancel` (focused) and `Mark all Done` or `Archive all`.
 
 ## 5. Without a person

@@ -30,9 +30,8 @@ import type {
   SessionStatus,
 } from '../../../shared/api'
 import { keptOrder } from '../../../shared/order'
-import { closedStatus } from '../../../shared/task-links'
 import type { Closing } from './CloseSubtasks'
-import { startedFrom } from './started'
+import { subtasksToClose } from './started'
 import { DEFAULT_SETTINGS, assistantFor, assistantsIn, homeOf, providerOf, resumeCommand, shownProjects } from '../../../shared/api'
 import { resolvedModel } from '../../../shared/model-details'
 import { isCodexProvider, modelPreference, providerModel, providerReasoning, reasoningPreference } from '../../../shared/providers'
@@ -1168,10 +1167,8 @@ export function useChat(): Chat {
   const mark = useCallback((target: string | readonly string[], status: SessionStatus | undefined) => {
     const ids: readonly string[] = typeof target === 'string' ? [target] : target
     if (status === 'done' || status === 'archived') {
-      const subtasks = ids
-        .flatMap((id) => startedFrom(everyoneRef.current, id))
-        .filter(({ session }, index, all) => !ids.includes(session.id) && all.findIndex((one) => one.session.id === session.id) === index)
-      if (subtasks.some(({ session }) => !closedStatus(session.status))) {
+      const subtasks = subtasksToClose(everyoneRef.current, ids)
+      if (subtasks.length > 0) {
         setClosing({ ids, status, subtasks })
         return
       }
