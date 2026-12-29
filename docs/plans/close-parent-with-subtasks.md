@@ -6,7 +6,7 @@
 
 ## Acceptance conditions
 
-- Mark a task Done or Archived while a child or grandchild is open -> a dialog lists every subtask with its status; the task does not move until confirmed.
+- Mark a task Done or Archived while a child or grandchild is open -> a dialog lists only open subtasks with their statuses; the task does not move until confirmed.
 - Confirm -> the task and all its open subtasks get the chosen status.
 - Cancel, Escape, click outside -> nothing changes.
 - A task with no open subtasks -> closes at once, no dialog.
