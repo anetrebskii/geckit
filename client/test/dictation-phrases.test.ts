@@ -13,9 +13,9 @@ it('replaces the preview once at a pause and appends only the new phrase on stop
   const phrases = dictationPhrases({ split, soFar: () => clip('Пер…') }, audio => audio.text(), show, () => true)
   const start = Date.now()
   phrases.tick(start + 3000, start + 3000)
-  phrases.tick(start + 3799, start + 3000)
+  phrases.tick(start + 3999, start + 3000)
   expect(split).not.toHaveBeenCalled()
-  phrases.tick(start + 3800, start + 3000)
+  phrases.tick(start + 4000, start + 3000)
   phrases.tick(start + 7000, start + 3000)
   expect(split).toHaveBeenCalledTimes(1)
   expect(await phrases.finish(clip('Second.'), start + 7100)).toBe('Первая. Second.')
@@ -26,9 +26,22 @@ it('waits for the final in flight and skips the silence after it', async () => {
   const read = vi.fn((audio: Blob) => audio.text())
   const phrases = dictationPhrases({ split: async () => clip('Done'), soFar: vi.fn() }, read, vi.fn(), () => true)
   const last = Date.now() + 1000
-  phrases.tick(last + 800, last)
-  expect(await phrases.finish(clip('silence'), last)).toBe('Done')
+  phrases.tick(last + 1000, last)
+  expect(await phrases.finish(clip('silence'), last)).toBe('Done.')
   expect(read).toHaveBeenCalledTimes(1)
+})
+
+it.each([
+  ['Закончено', 'Закончено.'],
+  ['Мы готовы,', 'Мы готовы.'],
+  ['Вопрос?', 'Вопрос?'],
+  ['«Готово!»', '«Готово!»'],
+  ['Думаю…', 'Думаю…'],
+])('punctuates a one-second pause before the next timer tick for %s', async (text, expected) => {
+  const phrases = dictationPhrases({ split: vi.fn(), soFar: vi.fn() }, audio => audio.text(), vi.fn(), () => true)
+  const last = Date.now() + 100
+  vi.mocked(Date.now).mockReturnValue(last + 1000)
+  expect(await phrases.finish(clip(text), last)).toBe(expected)
 })
 
 it('limits uninterrupted dictation to 24 seconds per clip and serializes recognition', async () => {
@@ -63,8 +76,8 @@ it('ignores late replies and queued clips after sending or switching sessions', 
   const read = vi.fn(async () => { current = false; return 'late' })
   const phrases = dictationPhrases({ split: async () => clip('first'), soFar: vi.fn() }, read, show, () => current)
   const last = Date.now() + 1000
-  phrases.tick(last + 800, last)
-  await phrases.finish(clip('second'), last + 1000)
+  phrases.tick(last + 1000, last)
+  await phrases.finish(clip('second'), last + 1200)
   expect(read).toHaveBeenCalledTimes(1)
   expect(show).not.toHaveBeenCalled()
 })
@@ -73,8 +86,8 @@ it('does not authorize sending when an earlier final failed', async () => {
   const phrases = dictationPhrases({ split: async () => clip('first'), soFar: vi.fn() },
     vi.fn(async (audio: Blob) => audio.text()).mockRejectedValueOnce(new Error('offline')), vi.fn(), () => true)
   const last = Date.now() + 1000
-  phrases.tick(last + 800, last)
-  await expect(phrases.finish(clip('second'), last + 1000)).rejects.toThrow('offline')
+  phrases.tick(last + 1000, last)
+  await expect(phrases.finish(clip('second'), last + 1200)).rejects.toThrow('offline')
 })
 
 it('keeps the preview for review if the final is blank and later speech succeeds', async () => {
@@ -83,7 +96,7 @@ it('keeps the preview for review if the final is blank and later speech succeeds
     audio => audio.text(), show, () => true)
   const last = Date.now() + 3000
   phrases.tick(last, last)
-  phrases.tick(last + 800, last)
-  await expect(phrases.finish(clip('second'), last + 1000)).rejects.toThrow('Nothing was heard')
+  phrases.tick(last + 1000, last)
+  await expect(phrases.finish(clip('second'), last + 1200)).rejects.toThrow('Nothing was heard')
   expect(show).toHaveBeenLastCalledWith('First second')
 })

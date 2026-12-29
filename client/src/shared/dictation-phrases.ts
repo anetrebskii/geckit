@@ -5,9 +5,14 @@ export interface PhraseRecorder {
   split: () => Promise<Blob> | undefined
 }
 
-const PAUSE = 800
+const PAUSE = 1000
 const MAX_PHRASE = 24_000
 const PREVIEW = 3000
+
+function endSentence(text: string): string {
+  if (/[.!?…。！？]["'»”’)]*$/.test(text)) return text
+  return text.replace(/[,;:]+$/, '') + '.'
+}
 
 /** One Whisper request at a time. Only the unfinished phrase can replace its preview. */
 export function dictationPhrases(
@@ -25,7 +30,9 @@ export function dictationPhrases(
   let queue = Promise.resolve()
   let failure: Error | undefined
 
-  const enqueue = (audio: Promise<Blob>, final: boolean): void => {
+  const atPause = (now: number, loudAt: number) => loudAt > since && now - loudAt >= PAUSE
+  const enqueue = (audio: Promise<Blob>, kind: 'preview' | 'pause' | 'final'): void => {
+    const final = kind !== 'preview'
     pending++
     queue = queue.then(async () => {
       const clip = await audio
@@ -35,7 +42,8 @@ export function dictationPhrases(
         if (!current()) return
         if (final && !text) throw new Error('Nothing was heard in part of the recording')
         if (!text) return
-        preview = fixed ? fixed + ' ' + text : text
+        const phrase = kind === 'pause' ? endSentence(text) : text
+        preview = fixed ? fixed + ' ' + phrase : phrase
         show(preview)
       } catch (error) {
         // Keep the best preview for manual recovery, but never auto-send an incomplete final.
@@ -49,22 +57,22 @@ export function dictationPhrases(
     tick(now: number, loudAt: number) {
       if (loudAt > since) paused = false
       if (paused) return
-      const pause = loudAt > since && now - loudAt >= PAUSE
+      const pause = atPause(now, loudAt)
       if (pause || now - since >= MAX_PHRASE) {
         const audio = recorder.split()
         if (!audio) return
-        enqueue(audio, true)
+        enqueue(audio, pause ? 'pause' : 'final')
         paused = pause
         since = now
         previewAt = now + PREVIEW
       } else if (!pending && now >= previewAt) {
         const audio = recorder.soFar()
-        if (audio) enqueue(Promise.resolve(audio), false)
+        if (audio) enqueue(Promise.resolve(audio), 'preview')
         previewAt = now + PREVIEW
       }
     },
     async finish(audio: Blob, loudAt: number) {
-      if (!paused || loudAt > since) enqueue(Promise.resolve(audio), true)
+      if (!paused || loudAt > since) enqueue(Promise.resolve(audio), atPause(Date.now(), loudAt) ? 'pause' : 'final')
       await queue
       if (failure) throw failure
       return fixed
