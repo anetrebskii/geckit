@@ -66,5 +66,5 @@ See [the UX document](../ux/assistant-sign-in.md#acceptance-conditions).
 
 ## Result
 
-- Delivery: local, uncommitted, in `geckit` and `geckit-claude-tmux`.
-- Remaining blockers: approval to commit and push both, to deploy `functions:secret` then hosting in `signal/`, and the feature-list entry.
+- Delivery: GeckIt commit 9912965f on main, released as v1.474.0 and promoted to Stable on 2026-12-30; relay function `secret` and hosting deployed to `geckit-signal`; geckit-claude-tmux b9df37f on main. TwinsAI bot (twinsaibot-prod) and ENTech bot (entechbot-prod) run v1.474.0, rollback copies `/opt/geckit/service.rollback-before-v1.474.0-*`.
+- Remaining blockers: the feature-list entry waits for Alex's approval; EntechBot's `var.versions` still pins v1.461.0; a sign-in completed with a real code is not yet observed.
