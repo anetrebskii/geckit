@@ -117,7 +117,8 @@ export function accountFrom(out: string): ClaudeAccount {
     // is the same for all of them, so it is not read.
     const plan = planName(string(said['subscriptionType']))
     const who = whoFrom(string(said['orgId']) || undefined, string(said['email']) || undefined)
-    return { here: true, signedIn: true, ...(plan === '' ? { key: true } : { plan }), ...(who === undefined ? {} : { who }) }
+    const expiresAt = Date.parse(string(said['loginExpiresAt']))
+    return { here: true, signedIn: true, ...(plan === '' ? { key: true } : { plan }), ...(who === undefined ? {} : { who }), ...(Number.isNaN(expiresAt) ? {} : { expiresAt }) }
   } catch {
     // An older build that answers in a sentence. Here, and unknown.
     return { here: true, signedIn: undefined }

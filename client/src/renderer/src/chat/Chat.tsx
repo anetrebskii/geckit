@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { DEFAULT_SETTINGS, homeOf, inProgress, providerOf, SESSION_STATUSES, shownProjects } from '../../../shared/api'
 import { sessionDraft } from '../../../shared/prompt-kinds'
-import type { ChatSession, CutOff, QueuedMessage, SessionImage, SessionStatus, ShortcutDraft } from '../../../shared/api'
+import type { ChatSession, CutOff, QueuedMessage, SessionImage, SessionProvider, SessionStatus, ShortcutDraft } from '../../../shared/api'
 import { linksIn } from '../../../shared/links'
 import { llmProviderInfo, registerProviderInfo } from '../../../shared/providers'
 import { Icon } from '../ui/Icon'
@@ -62,6 +62,7 @@ import { Files } from './Prose'
 import type { FileHow } from './Prose'
 import { Transcript } from './Transcript'
 import { Welcome } from './Welcome'
+import { SignInSheet } from './SignInSheet'
 import { ON_PHONE } from '../on-phone'
 import { PairAgain } from './PairAgain'
 import { Consent } from '../ui/Consent'
@@ -102,6 +103,7 @@ export function Chat(): React.JSX.Element {
   const [servers, setServers] = useState<string>()
   const [remote, setRemote] = useState(false)
   const [signIn, setSignIn] = useState<SignInLink>()
+  const [signingIn, setSigningIn] = useState<SessionProvider>()
   useEffect(() => window.geckit.signIn?.onOpen((url) => { const link = readSignIn(url); if (link !== undefined) { setSignIn(link); setServers(link.computer) } }), [])
   const chat = useChat()
   const peopleKey = chat.settings.people.map((one) => `${one.email} ${String(one.seen)}`).join()
@@ -988,7 +990,7 @@ export function Chat(): React.JSX.Element {
                       : chat.account.here !== true
                       ? `${assistant} is not on this computer. Install it, then reopen this window.`
                       : chat.account.signedIn === false
-                      ? providerInfo.loginCommand === '' ? `Nobody is signed in to ${assistant}.` : `Nobody is signed in. Run ${providerInfo.loginCommand} in a terminal, then return here.`
+                      ? <>Nobody is signed in to {assistant}. <button type="button" className="primary" onClick={() => setSigningIn(chat.provider)}>Sign in</button></>
                         : chat.account.key === true && providerInfo.planName !== ''
                           ? `${assistant} is signed in with an API key. Sign in with your ${providerInfo.planName} plan.`
                           : `Ask anything about ${projectLabel(chat.root)}. What it may do without asking is under the field.`}
@@ -1163,6 +1165,7 @@ export function Chat(): React.JSX.Element {
         <SettingsDialog assistantChat={chat} first={setting} settings={chat.settings} change={chat.change} onClose={closeSettings} onShortcuts={openKeys} />
       ) : null}
       {keys ? <ShortcutsDialog onClose={closeKeys} /> : null}
+      {signingIn === undefined ? null : <SignInSheet provider={signingIn} settings={chat.settings} phone={ON_PHONE} onClose={() => setSigningIn(undefined)} />}
       {chat.settings.welcomed || ON_PHONE ? null : <Welcome chat={chat} />}
       {managing === undefined ? null : (
         <ShortcutList key={managing.at} chat={chat} start={managing.edit} only={managing.only === true} onTeam={() => { setManaging(undefined); openTeam() }} onClose={closeShortcuts} />

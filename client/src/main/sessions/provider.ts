@@ -7,7 +7,10 @@ import { linksIn } from '../../shared/links'
 import { keepCodexGuide, keepGuide } from '../guide'
 import { llmProviderInfo } from '../../shared/providers'
 import type { LlmProviderInfo } from '../../shared/providers'
-import { claudeAccount, claudeProgram } from './account'
+import { claudeAccount, claudeCommand, claudeProgram, planOnly } from './account'
+import { codexEnvironment } from './codex-rpc'
+import { checkClaudeCode, readClaudeSignIn, readCodexSignIn, signInWith } from './sign-in'
+import type { ProviderSignIn } from './sign-in'
 import { holdClaude } from './claude'
 import type { ClaudeOptions } from './claude'
 import type { CodexGoal } from './codex-protocol'
@@ -61,6 +64,8 @@ export interface LlmProvider extends LlmProviderInfo {
   /** Manager's instructions are given to it when it starts, outside the conversation, so messages need not carry them. Absent is no. */
   readonly systemPrompt?: boolean
   account(): Promise<ClaudeAccount>
+  /** Starts the assistant's own sign-in on this computer; absent where it cannot sign anyone in. */
+  signIn?(): Promise<ProviderSignIn>
   program(): Promise<ClaudeProgram | undefined>
   models(root?: string): Promise<ClaudeModel[] | undefined>
   limits(models: readonly string[]): Promise<ProviderLimits>
@@ -117,6 +122,7 @@ export function llmProvider(deps: ProviderDeps, family: 'claude' | 'codex'): Llm
     compacts: true,
     compactCommand: '/compact',
     account: () => deps.codex?.account() ?? Promise.resolve({ provider: 'codex', here: false, signedIn: undefined }),
+    signIn: () => signInWith({ command: 'codex', args: ['login', '--device-auth'], env: codexEnvironment(), read: readCodexSignIn, asksCode: false }),
     program: async () => (await deps.codex?.account())?.program,
     models: (root) => root !== undefined && isRemote(root) ? Promise.resolve(undefined) : deps.codex?.models() ?? Promise.resolve(undefined),
     limits: async () => {
@@ -172,6 +178,7 @@ export function llmProvider(deps: ProviderDeps, family: 'claude' | 'codex'): Llm
     compactCommand: '/compact',
     systemPrompt: true,
     account: () => (deps.claudeAccount ?? claudeAccount)(),
+    signIn: () => { const env = planOnly(); return signInWith({ command: claudeCommand(env), args: ['auth', 'login'], env, read: readClaudeSignIn, check: checkClaudeCode, asksCode: true }) },
     program: () => (deps.claudeProgram ?? claudeProgram)(),
     models: (root) => (deps.claudeModels ?? claudeModels)(root),
     limits: (models) => (deps.usage ?? readUsage)(models),

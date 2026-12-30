@@ -429,6 +429,7 @@ export function createSlack(context: ChannelContext, transport: SlackTransport =
       }
       if (event.kind === 'answer') { unmark(thread); const sent = !namesLocal(event.text, context.shares) ? posted(channel, ts, event.text) : answers.then(() => linkLocal(event.text, context.shares, (words, url) => `<${url}|${words.replace(/[|>]/g, ' ')}>`, context.projects().map((one) => one.root))).then((text) => posted(channel, ts, text)); answers = sent.catch(() => undefined); status.after(sent) }
       if (event.kind === 'decisions') queue.update(event.decisions)
+      if (event.kind === 'said') { unmark(thread); posted(channel, ts, event.text).catch(() => undefined) }
     }))
     queue.refresh()
   }

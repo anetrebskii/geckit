@@ -1,5 +1,6 @@
 export type { LlmProvider, ProviderFork, ProviderGoal, ProviderLimits, ProviderRow, ProviderTaskRow } from './provider'
 export type { SkillReport } from './skill-events'
+export type { ProviderSignIn } from './sign-in'
 export type { Driver, Heard, Signal } from './heard'
 export type { TaskUsageReader } from './task-usage'
 export type { TaskUsageItem, TaskUsagePage, TaskUsageQuery, TaskUsageTokens } from '../../shared/task-usage'

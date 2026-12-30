@@ -4,6 +4,8 @@ import './secret.css'
 import { sealFor, keyHashOf } from '../shared/secret-seal'
 
 interface Card { readonly name: string; readonly kind: 'website' | 'http' | 'command' | 'ssh'; readonly places: readonly string[]; readonly note: string; readonly user?: string; readonly field: string; readonly computer: string; readonly task: string; readonly brokerKey: string }
+/** A sign-in to an assistant asked from a thread: its own sign-in page, and the code to enter there when it shows one instead of giving one back. */
+interface SignInCard { readonly kind: 'signin'; readonly assistant: string; readonly link: string; readonly show: string; readonly computer: string; readonly brokerKey: string }
 
 const KINDS: Record<Card['kind'], string> = { website: 'Website', http: 'HTTP API', command: 'Command', ssh: 'SSH key' }
 const KEEP = [['task', 'This task'], ['once', 'One use'], ['15m', '15 minutes'], ['1h', '1 hour'], ['1d', '1 day'], ['keep', 'Keep']] as const
@@ -37,8 +39,9 @@ async function call(body: object): Promise<{ status: number; json: Record<string
   return { status: answer.status, json: await answer.json().catch(() => ({})) as Record<string, unknown> }
 }
 
-function refused(error: unknown): void {
-  if (error === 'already-used') message('This link was already used.', 'Ask the agent for a new one if you need to change the secret.')
+function refused(error: unknown, signin = false): void {
+  if (signin) message(error === 'already-used' ? 'This link was already used.' : error === 'expired' ? 'This link has expired.' : 'This link is not valid.', 'Write in the thread again for a new link.')
+  else if (error === 'already-used') message('This link was already used.', 'Ask the agent for a new one if you need to change the secret.')
   else if (error === 'expired') message('This link has expired.', 'Nothing was saved from it. Ask the agent for a new link.')
   else message('This link is not valid.', 'Check that the whole link was copied, or ask the agent for a new one.')
 }
@@ -119,15 +122,66 @@ function form(card: Card, id: string, linkKey: string): void {
   else value.focus()
 }
 
+function signin(card: SignInCard, id: string, linkKey: string): void {
+  document.title = `GeckIt: sign in to ${card.assistant}`
+  const open = el('a', { className: 'signin-google', href: card.link, target: '_blank', rel: 'noopener noreferrer' }, `Open ${card.assistant} sign-in`)
+  const head = [el('h1', {}, `Sign in to ${card.assistant} on ${card.computer}`), el('p', { className: 'secret-note' }, 'Do not forward this link.')]
+  if (card.show !== '') {
+    show(...head, el('ol', { className: 'signin-steps' }, el('li', {}, open), el('li', {}, el('p', {}, 'Enter this code there:'), el('div', { className: 'secret-name' }, card.show))))
+    return
+  }
+  const code = el('input', { id: 'value', type: 'text', autocomplete: 'off', spellcheck: false, required: true, maxLength: 2000 })
+  code.setAttribute('autocapitalize', 'off')
+  const send = el('button', { type: 'submit', className: 'secret-save', disabled: true }, 'Send code')
+  const error = el('p', { className: 'secret-error', role: 'alert' })
+  error.hidden = true
+  code.addEventListener('input', () => { send.disabled = code.value.trim() === '' })
+  const shape = el('form', { className: 'secret', noValidate: true },
+    ...head,
+    el('ol', { className: 'signin-steps' },
+      el('li', {}, open),
+      el('li', {}, el('label', { htmlFor: 'value' }, 'Code'), el('div', { className: 'secret-value' }, code)),
+    ),
+    error,
+    send,
+    el('p', { className: 'secret-foot' }, `The code is encrypted for ${card.computer} on this page.`),
+  )
+  shape.style.padding = '0'
+  shape.addEventListener('submit', (event) => {
+    event.preventDefault()
+    if (code.value.trim() === '') return
+    code.disabled = true
+    send.disabled = true
+    send.textContent = 'Sending…'
+    error.hidden = true
+    void (async () => {
+      try {
+        const ciphertext = await sealFor(card.brokerKey, code.value.trim(), 'geckit-signin-v1')
+        const answer = await call({ action: 'save', id, linkKey, ciphertext, lifetime: 'once' })
+        if (answer.status === 200) { code.value = ''; message(`Code sent to ${card.computer}`, 'The thread says when the sign-in is done. You can close this page.', true); return }
+        refused(answer.json['error'], true)
+      } catch {
+        code.disabled = false
+        send.disabled = false
+        send.textContent = 'Try again'
+        error.textContent = 'No connection. Your code was not sent.'
+        error.hidden = false
+      }
+    })()
+  })
+  show(shape)
+}
+
 async function start(): Promise<void> {
   const [id, linkKey, keyHash] = location.hash.slice(1).split('.')
   if (!id || !linkKey || !keyHash) { refused('not-valid'); return }
   let answer: Awaited<ReturnType<typeof call>>
   try { answer = await call({ action: 'card', id, linkKey }) } catch { message('No connection.', 'Check the connection and open the link again.'); return }
-  if (answer.status !== 200) { refused(answer.json['error']); return }
-  const card = answer.json['card'] as Card
-  if (await keyHashOf(card.brokerKey) !== keyHash) { refused('not-valid'); return }
-  form(card, id, linkKey)
+  if (answer.status !== 200) { refused(answer.json['error'], answer.json['kind'] === 'signin'); return }
+  const card = answer.json['card'] as Card | SignInCard
+  if (await keyHashOf(card.brokerKey) !== keyHash) { refused('not-valid', card.kind === 'signin'); return }
+  if (card.kind === 'signin') signin(card, id, linkKey)
+  else form(card, id, linkKey)
 }
 
 void start()

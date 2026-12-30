@@ -1,9 +1,10 @@
 import { TimeTracker } from './time-tracker'
+import { SignInNotices, SignIns } from './sign-in'
 import { ShortcutRuns } from '../main/shortcut-runs'
 import { providerSettings } from '../main/provider-settings'
 import { join } from 'node:path'
 import { writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { homedir, hostname } from 'node:os'
 import type { ChatSession, Lineup } from '../shared/api'
 import type { ManagerConfig, ManagerView } from '../shared/manager'
 import { DEFAULT_MANAGER_INTAKE } from '../shared/manager-intake'
@@ -163,6 +164,8 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
     try { return await providerUpdateCheck } finally { providerUpdateCheck = undefined }
   }
   let stopSpeech: (() => void) | undefined
+  let signIns: SignIns | undefined
+  let signInNotices: SignInNotices | undefined
   let resumeSchedule: (() => void) | undefined
   let stopSchedule: (() => void) | undefined
   let stopSettings: (() => void) | undefined
@@ -179,6 +182,8 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
     if (channelUpdateTimer !== undefined) clearInterval(channelUpdateTimer)
     stopSpeech?.()
     stopCorrecting()
+    signInNotices?.dispose()
+    signIns?.dispose()
     shares.stopAll()
     await providerUpdateCheck?.catch((error: Error) => console.error('Provider update failed:', error.message))
     await channels?.dispose()
@@ -230,7 +235,7 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
       },
       listStatus: (status) => events.emit('chat:listStatus', status),
       items: (items) => { if (!sessions?.isManager(items.id)) events.emit('chat:items', items) },
-      account: (account) => events.emit('chat:accountChanged', account),
+      account: (account) => { events.emit('chat:accountChanged', account); signInNotices?.account(account) },
       show: (id, previous) => { if (!sessions?.isManager(id)) events.emit('chat:show', id, previous) },
       plan: (plan) => events.emit('chat:plan', plan),
       notify: (notice) => {
@@ -291,6 +296,23 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
       changed: (changed) => events.emit('channels:changed', changed),
     })
     channels = hub
+    const computer = (): string => hostname().replace(/\.local$/, '')
+    const assistant = (provider: Parameters<typeof started.providerFor>[0]) => started.providerFor(provider)
+    signIns = new SignIns({ assistant, computer, changed: (view) => events.emit('chat:signIn', view), ended: (provider, failed) => signInNotices?.ended(provider, failed) })
+    signInNotices = new SignInNotices({
+      signIns,
+      assistant,
+      providers: () => getSettings().chatProviders,
+      account: (provider) => started.providerFor(provider).account(),
+      computer,
+      managerView: () => view,
+      say: (thread, text) => { hub.say(thread, text) },
+      warnThreads: () => hub.noticeThreads(),
+      retry: (thread) => coordinator.retry(thread),
+      notice: (title, body) => events.emit('chat:notice', { session: '', title, subtitle: '', body, asks: false }),
+      accountChanged: (account) => events.emit('chat:accountChanged', account),
+    })
+    coordinator.on((changed) => signInNotices?.managerChanged(changed))
     const runs = new ShortcutRuns({ directory, onRun: (run) => events.emit('shortcuts:runChanged', run), items: (id) => started.items(id), manager: coordinator, conversations: () => all, publish: (destination, input) => hub.publishShortcut(destination, input) })
     shortcutRuns = runs
 
@@ -346,7 +368,7 @@ export async function createRuntime(cliScript: string, options: RuntimeOptions =
       void Promise.allSettled(hosts.map((id) => routes.hosts.ensure(id))).then(() => stopped ? undefined : started.reattach(running)).catch((error: Error) => console.error(error.message))
     }
     const configureManager = (change: Partial<ManagerConfig>): Promise<ManagerView> => coordinator.configure(change)
-    return { time, shortcutRuns: runs, cliRegistry: (args: readonly string[]): string => { if (cliTargets === undefined) throw new Error('Computer registry is unavailable on this runtime.'); return cliTargets.registry(args) }, setCliTargets: (targets: NonNullable<typeof cliTargets>) => { cliTargets = targets }, sessions: started, manager: coordinator, channels: hub, vault, shares, plans, employees, routes, notes, hostNamed, start, stopUpdates, dispose, wake: () => { resumeSchedule?.(); started.again() }, configureManager, checkProviderUpdates, subscribe: events.subscribe, emit: events.emit, managerView: () => view, refreshManager: async () => { view = await coordinator.view(); events.emit('manager:view', view) }, sessionList, current: () => ({ ...sessionList(), lineup, settings: getSettings(), employees: employees.list(), hosts: routes.hosts.views(), prompts: routes.hosts.prompts(), channels: hub.views(), channelPhoneViews: hub.views('phone'), shares: shares.rooms(), working: started.working(), wanting: started.wanting(), watched: started.watched() }) }
+    return { time, shortcutRuns: runs, cliRegistry: (args: readonly string[]): string => { if (cliTargets === undefined) throw new Error('Computer registry is unavailable on this runtime.'); return cliTargets.registry(args) }, setCliTargets: (targets: NonNullable<typeof cliTargets>) => { cliTargets = targets }, sessions: started, manager: coordinator, channels: hub, signIns, vault, shares, plans, employees, routes, notes, hostNamed, start, stopUpdates, dispose, wake: () => { resumeSchedule?.(); started.again() }, configureManager, checkProviderUpdates, subscribe: events.subscribe, emit: events.emit, managerView: () => view, refreshManager: async () => { view = await coordinator.view(); events.emit('manager:view', view) }, sessionList, current: () => ({ ...sessionList(), lineup, settings: getSettings(), employees: employees.list(), hosts: routes.hosts.views(), prompts: routes.hosts.prompts(), channels: hub.views(), channelPhoneViews: hub.views('phone'), shares: shares.rooms(), working: started.working(), wanting: started.wanting(), watched: started.watched() }) }
   } catch (error) {
     await dispose()
     throw error

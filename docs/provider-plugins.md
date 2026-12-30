@@ -141,7 +141,7 @@ Use event names and diagnostic counts/status/timing. Do not log prompts, answers
 |---|---|
 | Identity | `LlmProviderInfo`, manifest fields above |
 | Capabilities | `available`, `localOnly`, `subscriptionOnly`, `images`, `remoteControl`, `nativeGoals`, `idleMs`, `waitForExit`, optional `compacts` |
-| Account/catalog | `account`, `program`, `models`, `limits` |
+| Account/catalog | `account`, `program`, `models`, `limits`, optional `signIn` |
 | History | `list`, `search`, `hidden`, `has`, `read`, optional `recent`, `links`, `delete` |
 | Conversations | `create`, `fork`, `hold`, `rename`, `remote` |
 | Goals | `goal`, `setGoal`, `clearGoal` |
@@ -151,6 +151,22 @@ Use event names and diagnostic counts/status/timing. Do not log prompts, answers
 A library may offer `recent(root, id, count)` so desktop Chat can display recent items while `read` loads the full transcript. Return items in transcript order for GeckIt to fold and limit to `count` display rows. Return `undefined` when there is no separate recent page.
 
 Implement every method. Unsupported optional features return `undefined`, empty lists or the contract's empty result; advertise only supported capabilities. `subscriptionOnly` controls GeckIt's API-key guard. `hold` returns a `Driver` with `send`, `answer`, `stop`, `end` and optional live permission/control/detach operations.
+
+### Sign in
+
+`account()` may return `expiresAt`, the Unix milliseconds when the sign-in itself ends unless the person signs in again (Claude Code's `loginExpiresAt`). GeckIt warns in the app and the channels 24 hours before it.
+
+The optional `signIn()` starts the assistant's own sign-in on this computer and resolves once its page link is known, with a `ProviderSignIn` (import it from `plugin-api.ts`):
+
+| Field | Meaning |
+|---|---|
+| `link` | The page that signs the person in, opened in any browser, on any device |
+| `show` | A code to type on that page, for a device sign-in such as `codex login --device-auth`; nothing comes back |
+| `asksCode` | The page gives a code that GeckIt passes back with `enter(code)`, as `claude auth login` asks "Paste code here" |
+| `done` | Resolves when signed in, rejects with the tool's own reason |
+| `cancel()` | Stops waiting and ends the tool |
+
+GeckIt runs one sign-in at a time per assistant and stops waiting after 15 minutes. It calls `signIn` from the app's Sign in sheet and when a Slack, Telegram or Discord thread asked while the assistant was signed out; the person there gets a sealed GeckIt page for the code, so it never appears in the thread. Report a turn that failed for want of a sign-in as `{ kind: 'ended', how: 'signedOut', text }`, not `failed`: that is what offers the sign-in. Without `signIn`, GeckIt keeps telling the person to run `loginCommand` in a terminal. The design is [assistant sign-in](ux/assistant-sign-in.md).
 
 ### Session identity and persistence
 

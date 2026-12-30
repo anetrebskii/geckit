@@ -1,4 +1,4 @@
-import type { ChatSession, ClaudeAccount, GitState, Lineup, PlaceUsage, PlanUsage, SessionItems, SessionNotice, SpeechModel, Settings } from '../shared/api'
+import type { ChatSession, ClaudeAccount, SignInView, GitState, Lineup, PlaceUsage, PlanUsage, SessionItems, SessionNotice, SpeechModel, Settings } from '../shared/api'
 import type { Employees } from '../main/employees'
 import type { HostCheck, HostPrompt, HostView } from '../shared/hosts'
 import type { ManagerView } from '../shared/manager'
@@ -22,6 +22,8 @@ export interface CoreEvents {
   'chat:git': (git: Pick<ChatSession, 'root'> & { readonly state: GitState | undefined }) => void
   'chat:plans': (plans: readonly PlaceUsage[]) => void
   'chat:notice': (notice: SessionNotice) => void
+  /** Where an assistant's sign-in stands, for the sign-in sheet. */
+  'chat:signIn': (view: SignInView) => void
   'lineup:changed': (lineup: Lineup) => void
   /** Who has this computer's GeckIt open, and where they are. */
   'here:changed': (here: readonly Here[]) => void

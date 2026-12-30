@@ -50,6 +50,11 @@ describe('which Claude Code answers', () => {
     expect(JSON.stringify(account)).not.toContain('example.com')
   })
 
+  it('reads when the sign-in ends, and nothing where the tool does not say', () => {
+    expect(accountFrom(JSON.stringify({ loggedIn: true, subscriptionType: 'max', loginExpiresAt: '2027-01-08T19:19:12.078Z' })).expiresAt).toBe(Date.parse('2027-01-08T19:19:12.078Z'))
+    expect(accountFrom(JSON.stringify({ loggedIn: true, subscriptionType: 'max' })).expiresAt).toBeUndefined()
+  })
+
   it('has no key at all where the tool did not say who, or is signed out', () => {
     expect(accountFrom(JSON.stringify({ loggedIn: true, subscriptionType: 'max' })).who).toBeUndefined()
     expect(accountFrom(JSON.stringify({ loggedIn: false })).who).toBeUndefined()

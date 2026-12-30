@@ -233,7 +233,7 @@ export const AGAIN =
 const refused = (said: string): boolean =>
   said.includes(REFUSED) || said.startsWith("The user doesn't want to proceed with this tool use")
 
-const SIGNED_OUT = /\/login|not logged in|invalid api key|authenticat|unauthori[sz]ed|oauth token/i
+export const SIGNED_OUT = /\/login|not logged in|invalid api key|authenticat|unauthori[sz]ed|oauth token/i
 const LIMIT = /usage limit|hit your limit|limit reached|rate limit/i
 
 function empty(): Reading {

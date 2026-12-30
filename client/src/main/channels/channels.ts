@@ -143,6 +143,8 @@ export class Channels {
   #tick: ReturnType<typeof setInterval> | undefined
   readonly #builtIns: readonly LoadedChannel[]
   readonly #owners = new Map<string, { readonly channel: ChannelId; readonly pairing?: string }>()
+  /** The Manager thread a person last wrote in, per channel: where something nobody asked about is said when a channel has no owner chat. */
+  readonly #lastThread = new Map<ChannelId, string>()
   readonly #closedBy = new Map<ChannelId, string>()
   readonly #legacy = new Map<string, ChannelId>()
   readonly #routes = new Map<string, (text: string, origin: ManagerReplyOrigin, beforeSend: () => void) => Promise<void>>()
@@ -245,6 +247,17 @@ export class Channels {
   /** A shared thread takes messages only while its channel has a delivery route for it. */
   allowed(thread: string): boolean { return this.#deps.manager.threadRecord(thread)?.shared !== true || this.#routes.has(thread) }
   owner(thread: string): boolean { return this.#owners.has(thread) }
+  /** Posts GeckIt's own words in a thread a channel is watching, such as a sign-in notice. */
+  say(thread: string, text: string): void { this.#tell(thread, { kind: 'said', text }) }
+  /** Per running channel, its owner chats, or else the thread a person last wrote in. */
+  noticeThreads(): readonly string[] {
+    return [...this.#running.keys()].flatMap((channel) => {
+      const owners = [...this.#owners].filter(([, owner]) => owner.channel === channel).map(([thread]) => thread)
+      if (owners.length > 0) return owners
+      const last = this.#lastThread.get(channel)
+      return last === undefined ? [] : [last]
+    })
+  }
   /** The largest document a thread's channel takes, in MB. */
   fileLimit(thread: string): number | undefined { return this.#fileLimits.get(thread) }
 
@@ -762,6 +775,7 @@ export class Channels {
           const timeSource = { source: 'channel' as const, via: id.replace(/^channel:/, ''), id: messageId, by: said.sender?.id, name: said.sender?.name, chars: said.text.length, ...said.timeSource }
           if (isManager(conversation)) {
             if (!this.#mayTalk()) throw new Error(`Manager is off. Turn it on in Team, Manager.`)
+            this.#lastThread.set(id, conversation)
             if (said.from !== undefined && said.from.trim() !== '') this.#deps.manager.thread({ channel: id, place: setting().info.name, key: this.#deps.manager.threadRecord(conversation)?.key ?? conversation.slice(id.length + 1), from: said.from.trim() })
             const text = `${via(said.from)}${said.text}`
             const authorized = may(conversation, said.authorized)

@@ -92,6 +92,8 @@ export type ChannelEvent =
   | { readonly kind: 'answer'; readonly text: string; readonly reply?: ManagerReplyOrigin; readonly language?: ManagerSpeech }
   /** delivery: a message this channel sent changed state. */
   | { readonly kind: 'delivery'; readonly message: string; readonly state: ChannelDelivery }
+  /** GeckIt's own words for the thread, such as a sign-in notice: post them as they are. Not Manager's answer, so nothing waits on its delivery. */
+  | { readonly kind: 'said'; readonly text: string }
   /** An owner chat only: a worker Manager follows asks for the person. */
   | { readonly kind: 'review'; readonly title: string; readonly body: string }
   /** What Manager and the workers of a thread are doing now, sent when it changes; `StatusMessage` turns it into one edited status message. */

@@ -17,11 +17,19 @@ const doc = (id) => getFirestore().doc(`secretRequests/${id}`)
 // Where the computer listens to hear a value was saved: only it knows the owner token this is made from, and the note holds nothing but the time.
 const ready = (ownerHash) => getFirestore().doc(`secretReady/${hash(`ready:${ownerHash}`)}`)
 
+const https = (value) => {
+  if (text(value, 600) === undefined) return undefined
+  try { return new URL(value).protocol === 'https:' ? value : undefined } catch { return undefined }
+}
+
 function cardOf(body) {
   const card = body.card ?? {}
+  const signin = card.kind === 'signin'
   const places = Array.isArray(card.places) && card.places.length <= 20 && card.places.every((one) => text(one, 200) !== undefined) ? card.places : undefined
-  const out = { name: text(card.name, 48), kind: KINDS.includes(card.kind) ? card.kind : undefined, places, note: text(card.note ?? '', 200), user: text(card.user ?? '', 200), field: text(card.field ?? '', 200), computer: text(card.computer, 80), task: text(card.task ?? '', 80), brokerKey: text(card.brokerKey, 200) }
-  return Object.values(out).every((one) => one !== undefined) && /^[a-z0-9][a-z0-9-]{1,47}$/.test(out.name) && B64.test(out.brokerKey) ? out : undefined
+  // A sign-in card carries an assistant's own sign-in page and, when it shows one, the code to enter there; the page sends back only a sealed code.
+  const more = signin ? { assistant: text(card.assistant, 60) || undefined, link: https(card.link), show: text(card.show ?? '', 40) } : {}
+  const out = { name: text(card.name, 48), kind: KINDS.includes(card.kind) || signin ? card.kind : undefined, places, note: text(card.note ?? '', 200), user: text(card.user ?? '', 200), field: text(card.field ?? '', 200), computer: text(card.computer, 80), task: text(card.task ?? '', 80), brokerKey: text(card.brokerKey, 200), ...more }
+  return Object.values(out).every((one) => one !== undefined) && (signin ? out.name === 'sign-in' : /^[a-z0-9][a-z0-9-]{1,47}$/.test(out.name)) && B64.test(out.brokerKey) ? out : undefined
 }
 
 // The page and the computer meet here. It keeps the card a page shows, and for a few minutes the value sealed in the page for the computer's broker, never anything it could open.
@@ -43,8 +51,9 @@ export const secret = onRequest({ region: 'europe-west1', maxInstances: 10 }, as
       case 'card': {
         const held = (await doc(id).get()).data()
         if (held === undefined || held.linkKey !== hash(String(body.linkKey ?? ''))) { response.status(404).json({ error: 'not-valid' }); return }
-        if (held.state !== 'sent') { response.status(409).json({ error: 'already-used' }); return }
-        if (held.expiresAt.toMillis() < now) { response.status(410).json({ error: 'expired' }); return }
+        // The kind lets a sign-in page say where to get a new link; only someone holding the link learns it.
+        if (held.state !== 'sent') { response.status(409).json({ error: 'already-used', kind: held.card.kind }); return }
+        if (held.expiresAt.toMillis() < now) { response.status(410).json({ error: 'expired', kind: held.card.kind }); return }
         response.json({ card: held.card, expiresAt: held.expiresAt.toMillis() })
         return
       }

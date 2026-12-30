@@ -759,8 +759,24 @@ export interface ClaudeAccount {
   readonly key?: boolean
   /** Who is signed in, as an opaque key: the same account on another computer says the same. */
   readonly who?: string
+  /** When the sign-in itself ends unless the person signs in again, Unix ms; absent where the tool does not say. */
+  readonly expiresAt?: number
   /** The Claude Code that answers, which is also what the models and their windows were asked of. */
   readonly program?: ClaudeProgram
+}
+
+/** Where an assistant's sign-in on this computer stands, as the sign-in sheet draws it. */
+export interface SignInView {
+  readonly provider: SessionProvider
+  readonly state: 'starting' | 'waiting' | 'checking' | 'signedIn' | 'failed' | 'cancelled'
+  /** The page that signs the person in. */
+  readonly link?: string
+  /** A code to type on that page; nothing comes back. */
+  readonly show?: string
+  /** The page gives a code to paste back. */
+  readonly asksCode: boolean
+  /** The tool's own words when it failed. */
+  readonly reason?: string
 }
 
 /**

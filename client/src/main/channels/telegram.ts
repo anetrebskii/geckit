@@ -106,6 +106,7 @@ function createTelegram(context: ChannelContext, deps: TelegramChannelDeps): Cha
         case 'answer': if (!team()) void telegram.notify(event.text, undefined, event.reply).catch(() => undefined); break
         case 'review': if (!team()) void telegram.notify(`${event.title}\n${event.body}\n\n${say(conversations.language?.(id)).reviewWorker}`).catch(() => undefined); break
         case 'history': telegram.historyChanged(event.change); break
+        case 'said': void telegram.notify(event.text).catch(() => undefined); break
         default:
       }
       for (const listener of pendingListeners) listener()

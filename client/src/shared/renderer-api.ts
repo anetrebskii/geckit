@@ -29,6 +29,7 @@ import type {
   ConversationExport,
   ClaudeTransport,
   ClaudeAccount,
+  SignInView,
   ClaudeModel,
   HiddenFolder,
   CutOff,
@@ -290,6 +291,9 @@ return {
     checkProviderUpdates: (): Promise<PluginUpdateResult> => rendererTransport.invoke('chat:checkProviderUpdates'),
     getProviderPluginFailures: (): Promise<readonly ProviderPluginFailure[]> => rendererTransport.invoke('chat:providerPluginFailures'),
     account: (provider?: SessionProvider): Promise<ClaudeAccount> => rendererTransport.invoke('chat:account', provider),
+    signIn: (provider: SessionProvider): Promise<SignInView> => rendererTransport.invoke('chat:signIn', provider),
+    signInCode: (provider: SessionProvider, code: string): Promise<void> => rendererTransport.invoke('chat:signInCode', provider, code),
+    signInCancel: (provider: SessionProvider): Promise<void> => rendererTransport.invoke('chat:signInCancel', provider),
     taskUsage: (provider: SessionProvider, query: TaskUsageQuery): Promise<TaskUsagePage | null> => rendererTransport.invoke('chat:taskUsage', provider, query),
     /** A project's own root asks a host's own claude, where one is given; without it, this computer's. */
     models: (root?: string, provider?: SessionProvider): Promise<ClaudeModel[] | undefined> => rendererTransport.invoke('chat:models', root, provider),
@@ -453,6 +457,7 @@ return {
       rendererTransport.listen('chat:sessions', said),
     onItems: (said: (items: SessionItems) => void): (() => void) => rendererTransport.listen('chat:items', said),
     onAccount: (said: (account: ClaudeAccount) => void): (() => void) => rendererTransport.listen('chat:accountChanged', said),
+    onSignIn: (said: (view: SignInView) => void): (() => void) => rendererTransport.listen('chat:signIn', said),
     /** A notification was pressed, or the panel asked for a session to be shown. */
     onShow: (said: (id: string) => void): (() => void) => rendererTransport.listen('chat:show', said),
     /** A recording made for the open form, to go into it. */

@@ -471,6 +471,10 @@ export function installGeckit(first: Link | undefined, boot: Boot, mac: string):
       checkProviderUpdates: () => Promise.reject(new Error('Check provider updates on the computer.')),
       getProviderPluginFailures: async () => [],
       account: (provider) => call('chat.account', provider),
+      // The old phone link is kept only for the screen; signing in goes over the server path.
+      signIn: () => Promise.reject(new Error(PAIR_AGAIN)),
+      signInCode: () => Promise.reject(new Error(PAIR_AGAIN)),
+      signInCancel: () => Promise.resolve(),
       taskUsage: (provider, query) => call('chat.taskUsage', provider, query),
       models: (root, provider) => call('chat.models', root, provider),
       plan: () => call('chat.plan'),
@@ -596,6 +600,7 @@ export function installGeckit(first: Link | undefined, boot: Boot, mac: string):
       onSessions: (said) => listen('chat:sessions', said),
       onItems: (said) => listen('chat:items', said),
       onAccount: (said) => listen('chat:accountChanged', said),
+      onSignIn: never,
       onShow: (said) => {
         if (toShow !== undefined) said(toShow)
         toShow = undefined

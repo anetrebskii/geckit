@@ -184,6 +184,18 @@ it('opens a Discord thread per mention, keeps each thread and direct message its
   await run.channel.stop()
 })
 
+it('posts GeckIt\'s own notice in the thread as it is', async () => {
+  const run = harness()
+  await run.channel.start()
+  run.ready()
+  run.message('500000000000000001', ALLOWED, `<@${BOT}> fix the login redirect`)
+  await run.settle()
+  run.watchers.get('channel:discord:500000000000000001')?.({ kind: 'said', text: 'Claude Code is signed out on bot, so this was not answered.' })
+  await run.settle()
+  expect(run.posts().at(-1)).toMatchObject({ path: '/channels/500000000000000001/messages', body: { content: 'Claude Code is signed out on bot, so this was not answered.' } })
+  await run.channel.stop()
+})
+
 it('posts and edits worker status with Discord list formatting', async () => {
   const run = harness()
   await run.channel.start()

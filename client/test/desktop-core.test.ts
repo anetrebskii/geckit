@@ -198,3 +198,29 @@ desktopTest('passes a closing browser preview to the renderer without logging an
     watcher.close()
   }
 }, 30_000)
+
+desktopTest('offers sign-in to a signed-out Claude Code and stops it when cancelled', async () => {
+  await prepareDesktop()
+  // A fake `open`, so `claude auth login` opens no browser on the computer running the test.
+  const bin = join(folder ?? '', 'bin')
+  await mkdir(bin)
+  await writeFile(join(bin, 'open'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  env = { ...env, PATH: `${bin}:${env['PATH'] ?? ''}` }
+  const settings = JSON.parse(await readFile(join(data, 'settings.json'), 'utf8')) as Record<string, unknown>
+  await writeFile(join(data, 'settings.json'), JSON.stringify({ ...settings, chatProviders: ['claude'], chatProvider: 'claude' }))
+  const evaluate = await startDesktop()
+  // The Assistants chip along the bottom says Claude Code needs a sign-in, and its panel offers one.
+  const chip = await until(() => evaluate<string>('[...document.querySelectorAll(".assistant-chip")].map(one => one.getAttribute("aria-label")).join("|")'), (labels) => labels.includes('Sign in required'), 30_000)
+  expect(chip).toContain('Claude Code')
+  await evaluate('[...document.querySelectorAll(".assistant-chip")].find(one => one.getAttribute("aria-label").includes("Sign in required")).click(); true')
+  await until(() => evaluate<boolean>('[...document.querySelectorAll(".assistant-details-list button")].some(one => one.textContent === "Sign in")'), Boolean)
+  await evaluate('window.__signIn=[]; window.geckit.chat.onSignIn(view=>window.__signIn.push(view)); [...document.querySelectorAll(".assistant-details-list button")].find(one => one.textContent === "Sign in").click(); true')
+  const waiting = await until(() => evaluate<{ state: string; link?: string; asksCode: boolean }[]>('window.__signIn'), (views) => views.some((view) => view.state === 'waiting'), 40_000)
+  expect(waiting.find((view) => view.state === 'waiting')).toMatchObject({ asksCode: true, link: expect.stringMatching(/^https:\/\/claude\.ai\/oauth\/authorize\?/) as string })
+  const sheet = await evaluate<string>('document.querySelector(".sign-in-dialog")?.innerText ?? ""')
+  expect(sheet).toContain('Open the sign-in page')
+  expect(sheet).toContain('Paste the code the page shows')
+  await evaluate('[...document.querySelectorAll(".sign-in-dialog button")].find(one=>one.textContent==="Cancel").click(); true')
+  await until(() => evaluate<{ state: string }[]>('window.__signIn'), (views) => views.some((view) => view.state === 'cancelled'))
+  expect(await evaluate<boolean>('document.querySelector(".sign-in-dialog") === null')).toBe(true)
+}, 90_000)

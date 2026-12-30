@@ -9,6 +9,7 @@ import { accountUsage, providerQuotas, quotaPart } from '../../../shared/provide
 import { llmProviderInfo } from '../../../shared/providers'
 import { Icon } from '../ui/Icon'
 import { Sheet } from '../ui/Sheet'
+import { SignInSheet } from './SignInSheet'
 import { accountsOf, usageOf } from './plans'
 import { quotaValue } from './ProviderUsage'
 import { Meter, until } from './UsageMeter'
@@ -117,6 +118,7 @@ function Rings({ parts, children }: { readonly parts: readonly (number | undefin
 function Details({ chat, snapshots, providers, phone, now, onClose }: { readonly chat: AssistantStatusChat; readonly snapshots: readonly Snapshot[]; readonly providers: readonly SessionProvider[]; readonly phone: boolean; readonly now: number; readonly onClose: () => void }): React.JSX.Element {
   const title = useId()
   const body = useRef<HTMLDivElement>(null)
+  const [signingIn, setSigningIn] = useState<SessionProvider>()
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
     const dialog = body.current?.closest('[role="dialog"]')
@@ -124,6 +126,8 @@ function Details({ chat, snapshots, providers, phone, now, onClose }: { readonly
     dialog?.setAttribute('aria-labelledby', title)
     body.current?.querySelector<HTMLButtonElement>('button')?.focus()
     const key = (event: KeyboardEvent): void => {
+      // The sign-in sheet over this closes first.
+      if (event.key === 'Escape' && document.querySelector('.sign-in-dialog') !== null) return
       if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); onClose(); return }
       if (event.key !== 'Tab') return
       const controls = body.current?.querySelectorAll<HTMLElement>('button, a[href], [tabindex="0"]')
@@ -153,6 +157,10 @@ function Details({ chat, snapshots, providers, phone, now, onClose }: { readonly
               {group.name === '' || (groups.length === 1 && !group.remote) ? null : <h4>{group.name}</h4>}
               {plan === undefined ? null : <p className="assistant-plan">{plan}</p>}
               {state === undefined ? null : <p className="assistant-state" role="status">{state}</p>}
+              {group.remote || (group.account?.signedIn !== false && !endsSoon(group.account, now)) ? null : <p className="assistant-sign-in">
+                {group.account?.signedIn === false || group.account?.expiresAt === undefined ? null : <span>Sign-in ends in {until(group.account.expiresAt, now)}</span>}
+                <button type="button" className="primary" onClick={() => setSigningIn(provider)}>Sign in</button>
+              </p>}
               {!ready || !group.usage?.quotas?.length ? null : <ul className="assistant-quota-list">{group.usage.quotas.map((quota) => {
                 const part = quotaPart(quota)
                 return <li key={quota.id} className="assistant-quota-row">
@@ -168,9 +176,14 @@ function Details({ chat, snapshots, providers, phone, now, onClose }: { readonly
       })}
     </div>
   </div>
-  if (phone) return <Sheet className="assistant-details-sheet" cancel={false} onClose={onClose}>{content}</Sheet>
-  return createPortal(<div className="dialog-scrim" onMouseDown={onClose}><div className="dialog assistant-details-dialog" role="dialog" aria-modal="true" aria-labelledby={title} onMouseDown={(event) => event.stopPropagation()}>{content}</div></div>, document.body)
+  const sheet = signingIn === undefined ? null : <SignInSheet provider={signingIn} settings={chat.settings} phone={phone} onClose={() => setSigningIn(undefined)} />
+  if (phone) return <><Sheet className="assistant-details-sheet" cancel={false} onClose={onClose}>{content}</Sheet>{sheet}</>
+  // Beside the panel, not in it: React passes a press in the sheet's scrim up its own tree, which would close the panel too.
+  return <>{createPortal(<div className="dialog-scrim" onMouseDown={onClose}><div className="dialog assistant-details-dialog" role="dialog" aria-modal="true" aria-labelledby={title} onMouseDown={(event) => event.stopPropagation()}>{content}</div></div>, document.body)}{sheet}</>
 }
+
+/** A sign-in that ends within a day is offered again before it does. */
+const endsSoon = (account: ClaudeAccount | undefined, now: number): boolean => account?.expiresAt !== undefined && account.expiresAt - now < 24 * 60 * 60_000
 
 function AssistantStatusView({ chat, phone = false, onManagerSettings }: { readonly chat: AssistantStatusChat; readonly phone?: boolean; readonly onManagerSettings?: (() => void) | undefined }): React.JSX.Element {
   // Every settings broadcast arrives as a fresh array; keyed by content so an unrelated setting does not reset the accounts to Checking.

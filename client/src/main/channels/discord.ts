@@ -408,6 +408,7 @@ export function createDiscord(context: ChannelContext, transport: DiscordTranspo
       }
       if (event.kind === 'answer') { unmark(thread); const sent = !namesLocal(event.text, context.shares) ? posted(channel, event.text) : answers.then(() => linkLocal(event.text, context.shares, (words, url) => `[${words.replace(/[[\]]/g, '')}](${url})`, context.projects().map((one) => one.root))).then((text) => posted(channel, text)); answers = sent.catch(() => undefined); void sent.then((id) => remember(id, event.reply, event.text), () => undefined); status.after(sent) }
       if (event.kind === 'decisions') queue.update(event.decisions)
+      if (event.kind === 'said') { unmark(thread); posted(channel, event.text).catch(() => undefined) }
     }))
     queue.refresh()
   }

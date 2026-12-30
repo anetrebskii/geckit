@@ -1007,6 +1007,9 @@ export class Sessions {
     return provider
   }
 
+  /** The assistant behind a provider ID, for what is asked of it outside a conversation, such as signing in. */
+  providerFor(family: SessionProvider): LlmProvider { return this.#provider(family) }
+
   addProvider(provider: LlmProvider): void {
     if (this.#providers.plugins.has(provider.id)) throw new Error(`${provider.name} is already installed.`)
     this.#providers.plugins.set(provider.id, provider)
@@ -5339,7 +5342,7 @@ export class Sessions {
         // host's own claude is not this computer's account, so nothing here
         // is told to every window over it: the row above already says Not sent.
         if (!isRemote(live.root)) {
-          void this.account().then((account) =>
+          void this.account(providerOf(live.id)).then((account) =>
             this.#deps.account(signal.how === 'offPlan' ? { ...account, key: true } : account),
           ).catch(() => undefined)
         }
