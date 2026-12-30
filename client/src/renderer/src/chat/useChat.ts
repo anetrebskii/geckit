@@ -45,6 +45,7 @@ import { matchesTags, tagLookup } from '../../../shared/tags'
 import { type ChatComment, withAuthorIds, withComments } from './comments'
 import { readKept, useKeep } from './kept'
 import { hostName } from './project'
+import { withTables } from './paste'
 import { useHosts } from './useHosts'
 import { updatedItems } from '../../../shared/transcript-items'
 import { isPending } from '../../../shared/steps'
@@ -78,7 +79,7 @@ const NO_TRANSCRIPT: OpenTranscript = { id: NEW, items: NO_ITEMS, status: 'loadi
 export const ALL = 'all'
 
 /** More than this in one message is a mistake rather than an intention. */
-const MOST_PICTURES = 8
+export const MOST_PICTURES = 8
 
 /** How long a notice that asks for nothing stays up. */
 const NOTICE_FOR = 8000
@@ -206,6 +207,8 @@ export interface Chat {
   dropComment: (session: string, id: ChatComment['id']) => void
   /** Dropped or pasted: pictures are carried, anything else goes into the field as its path. */
   addFiles: (files: readonly File[]) => void
+  /** Carries pictures with the message and gives their names, `[Image #n]`, for the words; those past the limit are left out. */
+  addPictures: (images: readonly SessionImage[]) => string[]
   dropPicture: (at: number) => void
   setMode: (mode: SessionMode) => void
   setModel: (model: string) => void
@@ -827,6 +830,14 @@ export function useChat(): Chat {
     return true
   }, [addPath])
 
+  const addPictures = useCallback((images: readonly SessionImage[]): string[] => {
+    const key = keyOf(shownRef.current)
+    const before = held.current.pictures[key]?.length ?? 0
+    const added = images.slice(0, Math.max(0, MOST_PICTURES - before))
+    if (added.length > 0) setPictures((now) => ({ ...now, [key]: [...(now[key] ?? []), ...added].slice(0, MOST_PICTURES) }))
+    return added.map((_one, index) => `[Image #${before + index + 1}]`)
+  }, [])
+
   const addFiles = useCallback((files: readonly File[]) => {
     const key = keyOf(shownRef.current)
     const dropped = files.filter((one) => !canShow(one))
@@ -846,14 +857,11 @@ export function useChat(): Chat {
     void Promise.all(wanted.map((file) => asImage(file).catch(() => undefined))).then((read) => {
       const kept = read.filter((one): one is SessionImage => one !== undefined)
       if (kept.length < wanted.length) setTrouble('A picture was too big to send')
-      const before = held.current.pictures[key]?.length ?? 0
-      const added = kept.slice(0, Math.max(0, MOST_PICTURES - before))
-      if (added.length === 0) return
-      setPictures((now) => ({ ...now, [key]: [...(now[key] ?? []), ...added].slice(0, MOST_PICTURES) }))
+      const names = addPictures(kept)
       // Each picture is named in the words where it was put, as the terminal does, so the message can point at it.
-      addWords(key, added.map((_one, index) => `[Image #${before + index + 1}]`).join(' '))
+      if (names.length > 0) addWords(key, names.join(' '))
     })
-  }, [addLocal, addWords])
+  }, [addLocal, addWords, addPictures])
 
   const dropPicture = useCallback((at: number) => {
     const key = keyOf(shownRef.current)
@@ -905,7 +913,7 @@ export function useChat(): Chat {
       const draft = now.drafts[key] ?? ''
       // A command after ! goes to the folder, not the assistant, so the comments wait for the message after it.
       const noted = fromDraft && !draft.trim().startsWith('!') ? now.comments[key] ?? NO_COMMENTS : NO_COMMENTS
-      const text = original?.text ?? said ?? withComments(draft, noted, now.me, now.names)
+      const text = original?.text ?? said ?? withComments(withTables(draft), noted, now.me, now.names)
       const carried = original !== undefined ? original.images ?? [] : fromDraft ? now.pictures[key] ?? [] : []
       // The path of a file still on its way to the host is not in the words yet; it goes once it is.
       if (fromDraft && (uploadsRef.current[key] ?? 0) > 0) return
@@ -1320,6 +1328,7 @@ export function useChat(): Chat {
     startNew,
     setDraft,
     addFiles,
+    addPictures,
     dropPicture,
     setMode: (next) => {
       change({ chatMode: next })

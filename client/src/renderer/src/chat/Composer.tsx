@@ -33,8 +33,11 @@ import { WaitNote } from './TaskRefs'
 import { waitingLinks } from '../../../shared/task-links'
 import { voiceSendBlocked } from '../../../shared/voice-turn'
 import type { Chat, SendFrom } from './useChat'
+import { MOST_PICTURES } from './useChat'
 import { useComposerKey } from './composer-keys'
 import { StartVoiceMode, VoiceConversation } from './VoiceConversation'
+import { TableChip } from './ContextMenus'
+import { keepTable, namedTables, pastedPicture, pastedPictures, pastedRows, withPictures } from './paste'
 
 const DESKTOP_FILE_PICKER = !ON_PHONE && !document.documentElement.classList.contains('remote-workspace-page')
 
@@ -143,6 +146,10 @@ export function Composer({ chat, visibleSession, onContinue, onChecklist, onComm
   // Where the caret is, so the @ being typed can be found; and where to put it once a path is in.
   const [caret, setCaret] = useState(0)
   const putCaret = useRef<number | undefined>(undefined)
+  // Shift with V pastes plain text, a table included.
+  const plainPaste = useRef(false)
+  // The tables the draft names, shown as chips with the pictures; the field holds only their names.
+  const draftTables = useMemo(() => namedTables(chat.draft), [chat.draft])
   const [files, setFiles] = useState<{ readonly root: string; readonly paths: readonly string[] } | undefined>()
   const [at, setAt] = useState(0)
   // Escape puts the list away for the @ it was up for.
@@ -712,8 +719,15 @@ export function Composer({ chat, visibleSession, onContinue, onChecklist, onComm
         />
       )}
       <div className={command ? 'composer-inner command' : 'composer-inner'}>
-        {chat.pictures.length === 0 ? null : (
+        {chat.pictures.length === 0 && draftTables.length === 0 ? null : (
           <div className="pending">
+            {draftTables.map((one) => (
+              <TableChip
+                key={one.name}
+                rows={one.rows}
+                onRemove={() => chat.setDraft(chat.draft.replace(` ${one.name} `, ' ').replace(one.name, ''))}
+              />
+            ))}
             {chat.pictures.map((one, at) => (
               <span key={`${String(at)}:${one.data.slice(0, 16)}`} className="pending-one">
                 <img src={`data:${one.media};base64,${one.data}`} alt="" onClick={() => setLooking(`data:${one.media};base64,${one.data}`)} />
@@ -820,11 +834,42 @@ export function Composer({ chat, visibleSession, onContinue, onChecklist, onComm
           onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
           onPaste={(event) => {
             const files = [...event.clipboardData.files]
-            if (files.length === 0) return
+            if (files.length > 0) {
+              event.preventDefault()
+              addFiles(files)
+              return
+            }
+            const plain = plainPaste.current
+            plainPaste.current = false
+            const html = plain ? '' : event.clipboardData.getData('text/html')
+            const rows = pastedRows(html)
+            const area = event.currentTarget
+            if (rows === undefined) {
+              const rich = pastedPictures(html, MOST_PICTURES)
+              if (rich === undefined) return
+              event.preventDefault()
+              const [start, end] = [area.selectionStart, area.selectionEnd]
+              void Promise.all(rich.sources.map((src) => pastedPicture(src, window.geckit.webPicture))).then((read) => {
+                const names = chat.addPictures(read.filter((one) => one !== undefined))
+                let next = 0
+                const named = read.map((one) => (one === undefined ? undefined : names[next++]))
+                area.focus()
+                area.setSelectionRange(start, end)
+                document.execCommand('insertText', false, withPictures(rich.text, named))
+              })
+              return
+            }
             event.preventDefault()
-            addFiles(files)
+            // The field holds the table's name, a word apart from the text around it; the message gets the table itself.
+            const before = area.value.slice(0, area.selectionStart)
+            const after = area.value.slice(area.selectionEnd)
+            const lead = before === '' || /\s$/.test(before) ? '' : ' '
+            const tail = /^\s/.test(after) ? '' : ' '
+            // insertText keeps the paste on the field's own undo stack and fires onChange.
+            document.execCommand('insertText', false, `${lead}${keepTable(rows)}${tail}`)
           }}
           onKeyDown={(event) => {
+            plainPaste.current = event.shiftKey && event.code === 'KeyV'
             if (ON_PHONE && event.key === 'Enter') return
             if (dictation.keyDown(event)) return
             if (found !== undefined && offer !== undefined) {

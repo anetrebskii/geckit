@@ -68,7 +68,7 @@ function Preview(): React.JSX.Element {
     account: { provider: 'codex', here: true, signedIn: true, plan: 'Plus' }, plan: undefined, plans: [], plansAt: {}, models: [{ value: 'gpt-preview', name: 'Preview model' }],
     mode, transport: 'stream', provider: scenario === 'helpers' ? 'plugin:claude-tmux' : 'codex', showProviders: true, reasoning: '', setReasoning: noop, model, working: session.state !== 'idle', focusSeed: 0, chosen: [session.root],
     setScope: noop, alsoScope: noop, choose: noop, setRoot: noop, addProject: noop, forgetProject: noop, open: noop, show: noop, goTo: noop, dismiss: noop, startNew: noop,
-    setDraft, addFiles: noop, dropPicture: noop, setMode, setModel, setProvider: noop, askModels: noop,
+    setDraft, addFiles: noop, addPictures: () => [], dropPicture: noop, setMode, setModel, setProvider: noop, askModels: noop,
     send: () => { const text = withComments(draft, comments); if (text.trim() === '') return; setQueued((rows) => [...rows, { id: `queued:${String(Date.now())}`, text, images: 0 }]); setDraft(''); setComments([]) },
     ask: async () => undefined, startTask: async () => undefined, planTask: async () => undefined, clearDraft: noop, comments, keepComment: (_session, comment) => setComments((all) => all.some((one) => one.id === comment.id) ? all.map((one) => one.id === comment.id ? comment : one) : [...all, comment]), dropComment: (_session, id) => setComments((all) => all.filter((one) => one.id !== id)), say: noop, answer: noop, stop: noop,
     unqueue: (id) => setQueued((rows) => rows.filter((row) => row.id !== id)),

@@ -35,6 +35,8 @@ const geckit = {
   connectionStorage,
   /** Shows a paired computer in its own window, a new one when `open`; false when it has none and the window asking should show it. */
   showComputer: (id: string, open: boolean): Promise<boolean> => ipcRenderer.invoke('computer:show', id, open),
+  /** A picture a pasted page points at, read by this computer, since a window cannot read one from another site. */
+  webPicture: (url: string): Promise<SessionImage | undefined> => ipcRenderer.invoke('picture:fetch', url),
   ...rendererApi,
   browser: {
     ...rendererApi.browser,
@@ -73,4 +75,4 @@ const geckit = {
 
 contextBridge.exposeInMainWorld('geckit', geckit)
 
-export type Geckit = Omit<typeof geckit, 'connectionStorage' | 'showComputer' | 'cartesia' | 'vad'> & Partial<Pick<typeof geckit, 'connectionStorage' | 'showComputer' | 'cartesia' | 'vad'>>
+export type Geckit = Omit<typeof geckit, 'connectionStorage' | 'showComputer' | 'webPicture' | 'cartesia' | 'vad'> & Partial<Pick<typeof geckit, 'connectionStorage' | 'showComputer' | 'webPicture' | 'cartesia' | 'vad'>>

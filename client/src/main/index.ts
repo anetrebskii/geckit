@@ -38,6 +38,7 @@ import { getSettings, onSettings, configureSettingsClient } from './store'
 import { drawTray, startTray } from './tray'
 import { geckoListens, startGecko, tellGecko } from './gecko'
 import { checkForUpdates, follow, restartToUpdate, startUpdates, updateView } from './updates'
+import { webPicture } from './web-picture'
 import { chatListening, chatPages, chatShowsAway, chatWindow, closePeer, conversationWindows, focusedChat, isChatPage, isComputerPage, openConversationWindow, showComputerWindow, closeVoice, everyWindow, openChat, panelWindow, peerWindow, personWindows, shownChat, shownPeer, listeningVoice, sizeVoice, tellChat, voiceWindow, watchingChat } from './windows'
 import { badgeIcon } from './overlay'
 import { connectionStorage } from './connection-storage'
@@ -601,6 +602,7 @@ function wire(): void {
     if (event.sender !== shownChat()?.webContents && !isComputerPage(event.sender)) throw new Error('Connection storage is only available in Chat.')
     return storedConnections(method, ...args)
   })
+  ipcMain.handle('picture:fetch', (event, url: unknown) => (isChatPage(event.sender) || isComputerPage(event.sender) ? webPicture(url) : undefined))
   // A computer's own window never shows this computer, so choosing that there brings Chat forward.
   ipcMain.handle('computer:show', (event, id: string, open: boolean) => {
     const own = isComputerPage(event.sender)
