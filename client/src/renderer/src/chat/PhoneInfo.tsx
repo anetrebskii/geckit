@@ -119,7 +119,7 @@ export const contextLine = (chat: Chat): string | undefined => {
  */
 const STATUS_CHOICES: readonly { readonly status: SessionStatus | ''; readonly label: string }[] = [{ status: 'todo', label: 'To do' }, { status: '', label: 'In progress' }, ...SESSION_STATUSES.filter((one) => one.status !== 'todo')]
 
-function StatusName({ status, label }: { readonly status: SessionStatus | ''; readonly label: string }): React.JSX.Element {
+export function StatusName({ status, label }: { readonly status: SessionStatus | ''; readonly label: string }): React.JSX.Element {
   return <span className={`status-choice ${status === '' ? 'progress' : status}`}><Icon name={status === '' ? 'progress' : status} size={16} /><span>{label}</span></span>
 }
 

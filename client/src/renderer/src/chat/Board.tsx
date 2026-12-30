@@ -486,12 +486,13 @@ const BoardView = memo(function BoardView({
               : [{ value: 'favorite', label: 'Add to favorites', icon: 'star' }]),
             {
               value: 'status',
-              label: 'Mark as',
+              label: 'Status',
               icon: 'board',
               choices: SESSION_STATUSES.map((one) => ({
                 value: `status:${one.status}`,
                 label: one.label,
                 icon: STATUS_ICONS[one.status],
+                tone: one.status,
                 on: targets(menu.id).every((id) => chat.everyone.some((session) => session.id === id && session.status === one.status)),
               })),
             },

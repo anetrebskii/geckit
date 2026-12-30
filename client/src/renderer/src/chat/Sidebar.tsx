@@ -740,12 +740,13 @@ export function Sidebar({
                 ]),
             {
               value: 'status',
-              label: 'Mark as',
+              label: 'Status',
               icon: 'board',
               choices: SESSION_STATUSES.map((one) => ({
                 value: `status:${one.status}`,
                 label: one.label,
                 icon: STATUS_ICONS[one.status],
+                tone: one.status,
                 on: chat.everyone.some((session) => session.id === menu.id && session.status === one.status),
               })),
             },

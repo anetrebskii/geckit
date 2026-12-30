@@ -18330,9 +18330,10 @@ button.task-links-open:focus-visible { outline: 2px solid var(--accent); outline
 .menu-item > .label:has(> .status-choice) { flex: 1; }
 .status-choice { display: flex; gap: 10px; align-items: center; width: 100%; min-width: 150px; }
 .status-choice > svg:first-child { flex: none; color: var(--text-dim); }
-.status-choice.progress > svg:first-child { color: var(--unread); }
-.status-choice.blocked > svg:first-child { color: var(--danger); }
-.status-choice.done > svg:first-child { color: var(--success-text); }
+.menu-tone { display: inline-flex; color: var(--text-dim); }
+:is(.status-choice.progress > svg:first-child, .menu-tone.progress) { color: var(--unread); }
+:is(.status-choice.blocked > svg:first-child, .menu-tone.blocked) { color: var(--danger); }
+:is(.status-choice.done > svg:first-child, .menu-tone.done) { color: var(--success-text); }
 .status-choice > svg:last-child:not(:first-child) { margin-left: auto; color: var(--text-dim); }
 /* Top bar breadcrumb: <project> > ID Name. */
 .head-crumb { display: inline-flex; flex: none; gap: 6px; align-items: center; font-size: 13px; }

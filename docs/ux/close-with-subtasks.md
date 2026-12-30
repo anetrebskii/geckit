@@ -15,7 +15,7 @@ Opening a closed subtask again, in any way (the board, the menu, the status pick
 
 ## 2. Entry points
 
-Every place a person closes a task goes through one call in the window (`useChat.mark`): dragging cards to Done or Archived, the card and list menus (Mark as, Archive), the status picker in the conversation head, the phone's swipe, sheet and drawer. Several cards at once count as one close.
+Every place a person closes a task goes through one call in the window (`useChat.mark`): dragging cards to Done or Archived, the card and list menus (Status, Archive), the status picker in the conversation head, the phone's swipe, sheet and drawer. Several cards at once count as one close.
 
 ## 3. States
 

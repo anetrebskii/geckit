@@ -20,6 +20,7 @@ import { movedOrder, ordered } from '../../../shared/order'
 import { projectColor } from '../../../shared/project-color'
 import { tap } from '../tap'
 import { Icon } from '../ui/Icon'
+import { StatusName } from './PhoneInfo'
 import { Menu } from '../ui/Menu'
 import { Sheet } from '../ui/Sheet'
 import { PhoneScope, ScopeButton } from './PhoneScope'
@@ -542,12 +543,12 @@ export function PhoneBoard({
       {more === undefined ? null : (
         <Menu
           anchor={new DOMRect()}
-          title="Where it stands"
+          title="Status"
           explained
           chosen={more.status ?? ''}
           choices={[
-            ...SESSION_STATUSES.map((one) => ({ value: one.status, label: one.label, says: one.why })),
-            { value: '', label: 'No status', says: 'In progress, with nothing marked' },
+            ...SESSION_STATUSES.map((one) => ({ value: one.status, label: <StatusName status={one.status} label={one.label} />, says: one.why })),
+            { value: '', label: <StatusName status="" label="No status" />, says: 'In progress, with nothing marked' },
             { value: 'hide', label: 'Hide from this list', says: 'Asked about first', icon: 'hidden' },
             { value: 'delete', label: 'Delete', says: 'Asked about first', danger: true, icon: 'trash' },
           ]}
@@ -1066,12 +1067,12 @@ function Pressed({
         ) : null}
         {SESSION_STATUSES.map((one) => (
           <button key={one.status} type="button" role="menuitem" onClick={() => pick(() => onMark(is(one.status) ? undefined : one.status))}>
-            {one.label}
+            <StatusName status={one.status} label={one.label} />
             {is(one.status) ? <Icon name="check" size={16} /> : null}
           </button>
         ))}
         <button type="button" role="menuitem" onClick={() => pick(() => onMark(undefined))}>
-          No status
+          <StatusName status="" label="No status" />
           {session.status === undefined ? <Icon name="check" size={16} /> : null}
         </button>
         <div className="gap" />

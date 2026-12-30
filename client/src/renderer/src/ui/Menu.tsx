@@ -24,6 +24,8 @@ export interface Choice {
   readonly on?: boolean
   /** Drawn where the check goes, and given way to by the check while it is on. */
   readonly icon?: string
+  /** A status colouring the icon (and the check that takes its place), in the colours of the status picker (`.status-choice`). */
+  readonly tone?: string
   /** Shown and not choosable: what it says is why. */
   readonly disabled?: boolean
   /** Starts a group of its own, set off from the choices before it by a line. */
@@ -254,7 +256,7 @@ export function Menu({
 function row(choice: Choice, chosen: string | undefined): React.JSX.Element {
   return (
     <>
-      <span style={{ width: 14, flexShrink: 0 }}>
+      <span className={choice.tone === undefined ? undefined : `menu-tone ${choice.tone}`} style={{ width: 14, flexShrink: 0 }}>
         {choice.value === chosen || choice.on === true ? (
           <Icon name="check" size={13} />
         ) : choice.icon === undefined ? null : (
