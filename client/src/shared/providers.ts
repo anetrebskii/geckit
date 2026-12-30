@@ -111,6 +111,13 @@ export const providerModes = (info: LlmProviderInfo): readonly { mode: SessionMo
 
 export const isCodexProvider = (family: SessionProvider): boolean => family === 'codex' || llmProviderInfo(family).runtime === 'codex'
 
+export function modelSelection(model: SessionMessage['model'], reasoning: SessionMessage['reasoning']): Pick<SessionMessage, 'model' | 'reasoning'> {
+  return {
+    ...(model === undefined ? {} : { model }),
+    ...(reasoning === undefined ? {} : { reasoning }),
+  }
+}
+
 type ModelSettings = Pick<Settings, 'chatModel' | 'codexModel' | 'providerModels'>
 
 export const providerModel = (settings: ModelSettings, provider: SessionProvider): string =>

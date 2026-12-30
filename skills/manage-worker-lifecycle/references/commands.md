@@ -18,7 +18,7 @@ An employee can run several tasks in parallel. Each task has its own GeckIt chat
 | Inspect employees | `employees list`, then `employees show <employee-id>` if advertised |
 | Inspect projects/providers | `projects list`, `providers list`, `providers models --provider <provider-id>` |
 | Find checklists | `checklists list --project <project>` |
-| Assign new work | `sessions start --project <project> --text <assignment> --goal <condition> --employee <active-id>` |
+| Assign new work | `sessions start --project <project> --text <assignment> --goal <condition> --employee <active-id> [--model <value>] [--reasoning <level|default>]` |
 | Change a worker's employee | `sessions assign --id <managed-worker-id> --employee <active-id\|none>` |
 | Tag a worker when the user asks | `sessions tag --id <managed-worker-id> --add <tag name>` or `--remove <tag name>` |
 | Start a worker after other tasks are Done | `sessions after --id <managed-worker-id> --on T-140,T-141`, or `--on none` to stop waiting; `--id` also takes a task number such as `T-142` |
@@ -34,6 +34,8 @@ An employee can run several tasks in parallel. Each task has its own GeckIt chat
 Give exactly one of `--goal`, `--checklist` or `--items`; with none, the folder's default checklist applies, and start fails when there is no default. `--items` is a JSON array of titles or `{"title", "description", "check": "none|command|review|person", "command", "final"}`; each item is a result reached in order. The returned `goal` is the goal the worker received first; a checklist sets each next item as its goal in turn. `sessions list` gives each task's `checklist` progress (`passed`, `all`, `current`, `waitsForPerson`, `done`) and `sessions show` its items with `state` (`open`, `passed`, `approval`). `sessions checklist` replaces the task's own copy; an item with unchanged title and check keeps its state, the saved checklist is untouched, and a `person` item passes when the worker's turn on it ends, with no approval. Omit `--employee` for unassigned work. Add an enabled `--provider` and available `--model` only when chosen under the provider rules. Supply a self-contained prompt even when assigning an employee; the employee recovers their own prior context.
 
 `done` and `archived` are refused while any task started under the task, at any depth, is still open; the error names them. Verify and close those first, deepest first. Moving a closed subtask back to an open status reopens its closed parents with it.
+
+For a requested reasoning level, check `providers models --provider <id>` and use a `reasoning[].value` of the chosen model. Pass `--reasoning` on `sessions start`, separately from `--model`. Omit it to inherit the assistant preference or use `default` for the model default. A specific level without `--model` uses the saved model or pins the provider's advertised default. If neither is available, specify an available model first. If the level is unavailable, report the choices. Check the start receipt for the selection. The worker cannot verify its own level.
 
 Manager's list has no `--status`, `--since` or text-search flag. Select candidate rows from the returned status and context; inspect likely completed tasks rather than assuming a title proves continuity. Show is bounded to the latest 1-30 items. Recover missing original requirements before judging Done.
 

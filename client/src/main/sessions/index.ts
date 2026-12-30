@@ -81,7 +81,7 @@ import { VPN_IP_CANCELLED_ERROR, VPN_IP_UNAVAILABLE_ERROR, retryableVpnIpError, 
 import { VpnSessionMonitor } from './vpn-monitor'
 import { HOOK_BLOCKED } from './claude-read'
 import { providerQuotas } from '../../shared/provider-usage'
-import { instructionsFor, isCodexProvider } from '../../shared/providers'
+import { instructionsFor, isCodexProvider, modelSelection } from '../../shared/providers'
 import { browserBridge } from '../guide'
 import { isRemote, pathOf } from '../../shared/hosts'
 import type { Link } from '../../shared/links'
@@ -994,8 +994,11 @@ export class Sessions {
       await backend.delete(message.root, id).catch(() => false)
       throw new Error('The originating request changed. No worker message was sent.')
     }
-    this.#fresh(id, message.root, firstLine(message.text, 80), message.mode)
-    this.#note(id, { ...ownership, here: true, linked: [{ kind: 'from', to: parent }], managerOwner: owner, managerOperation: operation, ...(message.tags === undefined || message.tags.length === 0 ? {} : { tags: [...message.tags] }), ...(message.employeeId === undefined ? {} : { employeeId: message.employeeId, employeeRoot: message.root }), unborn: message.root, title: firstLine(message.text, 80) })
+    // Follow-ups can arrive while the first message is still waiting for a slot.
+    const live = this.#fresh(id, message.root, firstLine(message.text, 80), message.mode)
+    live.chosen = message.model
+    live.reasoning = message.reasoning
+    this.#note(id, { ...ownership, ...modelSelection(message.model, message.reasoning), here: true, linked: [{ kind: 'from', to: parent }], managerOwner: owner, managerOperation: operation, ...(message.tags === undefined || message.tags.length === 0 ? {} : { tags: [...message.tags] }), ...(message.employeeId === undefined ? {} : { employeeId: message.employeeId, employeeRoot: message.root }), unborn: message.root, title: firstLine(message.text, 80) })
     return this.send({ ...message, session: id })
   }
 
@@ -1163,7 +1166,8 @@ export class Sessions {
     const note = this.#deps.notes.all()[id]
     const root = live?.root ?? this.#rows.get(id)?.root ?? note?.unborn
     if (root === undefined) return
-    const base = { session: id, root, mode: live?.mode ?? note?.mode ?? 'auto', ...(live?.chosen === undefined ? {} : { model: live.chosen }) } as const
+    const selection = live === undefined ? modelSelection(note?.model, note?.reasoning) : modelSelection(live.chosen, live.reasoning)
+    const base = { session: id, root, mode: live?.mode ?? note?.mode ?? 'auto', ...selection } as const
     if ((live?.goal ?? note?.goal) !== undefined) await this.send({ ...base, text: '/goal clear' })
     this.#note(id, { personItem: item.id })
     const message: SessionMessage = { ...base, text: personTurn(item) }
@@ -1190,7 +1194,8 @@ export class Sessions {
     const note = this.#deps.notes.all()[id]
     const root = live?.root ?? this.#rows.get(id)?.root ?? note?.unborn
     if (root === undefined) return
-    const base = { session: id, root, mode: live?.mode ?? note?.mode ?? 'auto', ...(live?.chosen === undefined ? {} : { model: live.chosen }) } as const
+    const selection = live === undefined ? modelSelection(note?.model, note?.reasoning) : modelSelection(live.chosen, live.reasoning)
+    const base = { session: id, root, mode: live?.mode ?? note?.mode ?? 'auto', ...selection } as const
     await this.send(isCodexProvider(providerOf(id)) ? { ...base, text: '', goal: condition } : { ...base, text: `/goal ${condition}` })
   }
 
@@ -1275,7 +1280,7 @@ export class Sessions {
     this.#note(sent, { checklist })
     if (!codex) {
       if (isCodexProvider(providerOf(sent))) await this.#sendGoal(sent, goal)
-      else await this.send({ session: sent, root: rest.root, mode: rest.mode, text: `/goal ${goal}`, ...(rest.model === undefined ? {} : { model: rest.model }) })
+      else await this.send({ session: sent, root: rest.root, mode: rest.mode, text: `/goal ${goal}`, ...modelSelection(rest.model, rest.reasoning) })
     }
     this.#changed()
     return sent
@@ -3114,7 +3119,7 @@ export class Sessions {
           if (!live.asks.has(ask)) {
             live.state = 'failed'
             this.#clearGuard(live)
-            return await this.send({ session: id, root: live.root, mode: live.mode, text: 'continue', ...(live.chosen === undefined ? {} : { model: live.chosen }) }, true, undefined, undefined, undefined, undefined, delivery)
+            return await this.send({ session: id, root: live.root, mode: live.mode, text: 'continue', ...modelSelection(live.chosen, live.reasoning) }, true, undefined, undefined, undefined, undefined, delivery)
           }
           await this.answer(id, operation.card, operation.answer)
           break
@@ -3123,7 +3128,7 @@ export class Sessions {
           if (!live.asks.has(operation.ask)) {
             live.state = 'failed'
             this.#clearGuard(live)
-            return await this.send({ session: id, root: live.root, mode: live.mode, text: 'continue', ...(live.chosen === undefined ? {} : { model: live.chosen }) }, true, undefined, undefined, undefined, undefined, delivery)
+            return await this.send({ session: id, root: live.root, mode: live.mode, text: 'continue', ...modelSelection(live.chosen, live.reasoning) }, true, undefined, undefined, undefined, undefined, delivery)
           }
           await this.#allowed(live, operation.ask, operation.wanted)
           break
@@ -3217,7 +3222,7 @@ export class Sessions {
     if (message.session !== undefined && guardSource === undefined && queued === undefined && message.again === undefined && !goalOnly && !this.#personSends.has(message) && !this.isManager(message.session) && !/^[!/]/.test(message.text.trim()) && this.#onPersonItem(message.session)) {
       const id = message.session
       const stale = this.#live.get(id)?.goal ?? this.#deps.notes.all()[id]?.goal
-      if (stale !== undefined && isPersonGoal(stale.condition)) await this.send({ session: id, root: message.root, mode: message.mode, text: '/goal clear' })
+      if (stale !== undefined && isPersonGoal(stale.condition)) await this.send({ session: id, root: message.root, mode: message.mode, text: '/goal clear', ...modelSelection(message.model, message.reasoning) })
       this.#sendBack(id)
     }
     if (message.session !== undefined && this.isManager(message.session) && !this.#managerMessages.has(message)) {
@@ -4313,7 +4318,7 @@ export class Sessions {
   /** A task closed as Done or Archived works toward nothing: its goal is cleared, and sent again if it goes back into progress. */
   #stopGoal(id: string): void {
     const live = this.#live.get(id)
-    if (live?.goal !== undefined) void this.send({ session: id, root: live.root, mode: live.mode, text: '/goal clear', ...(live.chosen === undefined ? {} : { model: live.chosen }) }, true).catch(() => undefined)
+    if (live?.goal !== undefined) void this.send({ session: id, root: live.root, mode: live.mode, text: '/goal clear', ...modelSelection(live.chosen, live.reasoning) }, true).catch(() => undefined)
     else if (this.#deps.notes.all()[id]?.goal !== undefined) this.#note(id, { goal: undefined })
   }
 
@@ -4340,7 +4345,7 @@ export class Sessions {
       try { await this.#hold(live) } catch (error) {
         if (!(error instanceof GuardRefused)) throw error
         live.state = 'failed'
-        this.#blocked(live, { kind: 'message', message: { session: live.id, root: live.root, mode: live.mode, text: 'continue', ...(live.chosen === undefined ? {} : { model: live.chosen }) }, go: true }, error.message)
+        this.#blocked(live, { kind: 'message', message: { session: live.id, root: live.root, mode: live.mode, text: 'continue', ...modelSelection(live.chosen, live.reasoning) }, go: true }, error.message)
         continue
       }
       if (note?.goalSafeguard?.pause !== undefined && live.state === 'working') this.stop(run.id)
@@ -5383,7 +5388,7 @@ export class Sessions {
     void this.#goal(live).catch(() => undefined)
     if (live.clearing) {
       live.clearing = false
-      void this.send({ session: live.id, root: live.root, mode: live.mode, text: '/goal clear', ...(live.chosen === undefined ? {} : { model: live.chosen }) }, true).catch(() => undefined)
+      void this.send({ session: live.id, root: live.root, mode: live.mode, text: '/goal clear', ...modelSelection(live.chosen, live.reasoning) }, true).catch(() => undefined)
     }
 
     if (signal.how === 'done' && !live.summarising && live.contextMeasuredAt !== undefined && this.#eligible(live)) {

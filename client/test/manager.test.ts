@@ -2977,6 +2977,105 @@ describe('Manager CLI preferences and explicit new-worker models', () => {
     expect(employees.get(employee.id)).toEqual(employee)
   })
 
+  it('passes worker reasoning through the project Codex provider without changing preferences', async () => {
+    const driver = library()
+    const f = await fixture(0, { codex: {
+      account: async () => ({ provider: 'codex', here: true, signedIn: true }),
+      models: async () => [{ value: 'test-model', name: 'Test', reasoning: [{ value: 'xhigh', says: '' }] }],
+      create: async () => 'codex:worker', hold: driver.provider.hold,
+      list: async () => [], read: async () => undefined, turns: async () => [], search: async () => [],
+      delete: async () => false, rename: () => undefined, dispose: () => undefined,
+      goal: async () => null, clearGoal: async () => undefined,
+      setGoal: async (threadId, objective) => ({ threadId, objective, status: 'active', tokenBudget: null, tokensUsed: 0, timeUsedSeconds: 0, createdAt: 0, updatedAt: 0 }),
+      correct: async () => ({ ok: true, text: '' }),
+    } })
+    f.set({ projectAssistants: [{ root: f.root, provider: 'codex' }], codexModel: 'test-model', codexReasoning: 'low' })
+    const ops = operationsFor(f)
+    await ops.run(['sessions', 'start', '--project', f.root, '--text', 'Work', '--goal', 'Verified', '--reasoning', 'xhigh'], 'codex')
+    expect(driver.made[0]).toMatchObject({ id: 'codex:worker', model: 'test-model', reasoning: 'xhigh' })
+    expect(f.settings().codexReasoning).toBe('low')
+  })
+
+  it('keeps worker reasoning visible and on follow-ups while waiting for a slot', async () => {
+    const f = await fixture(1, { claudeModels: async () => [
+      { value: 'sonnet', name: 'Sonnet', reasoning: [{ value: 'high', says: '' }] },
+    ] })
+    await f.sessions.startManaged({ root: f.root, mode: 'manual', text: 'Busy' }, 'manager', 'busy')
+    const ops = operationsFor(f)
+    const receipt = JSON.parse(await ops.run(['sessions', 'start', '--project', f.root, '--text', 'Work', '--goal', 'Verified', '--model', 'sonnet', '--reasoning', 'high'], 'queued')) as { id: string }
+    expect(receipt).toMatchObject({ state: 'queued', reasoning: 'high' })
+    expect(JSON.parse(await ops.run(['sessions', 'show', '--id', receipt.id], 'queued-show'))).toMatchObject({ model: 'sonnet', reasoning: 'high' })
+    await ops.run(['sessions', 'send', '--id', receipt.id, '--text', 'Also check'], 'queued-send')
+    const queued = f.notes.all()[receipt.id]?.queued
+    expect(queued?.map((item) => item.message.text)).toEqual(['Work', '/goal Verified', 'Also check'])
+    for (const item of queued ?? []) expect(item.message).toMatchObject({ model: 'sonnet', reasoning: 'high' })
+  })
+
+  it('keeps worker reasoning when closing the card clears its goal', async () => {
+    const f = await fixture()
+    const id = await f.sessions.startManaged({ root: f.root, mode: 'manual', text: '/goal Check', model: 'sonnet', reasoning: 'high' }, 'manager', 'started')
+    f.finish(id, 'Checked')
+    f.sessions.mark(id, 'done')
+    await vi.waitFor(() => expect(f.sent.at(-1)?.text).toBe('/goal clear'))
+    expect(f.notes.all()[id]).toMatchObject({ model: 'sonnet', reasoning: 'high' })
+  })
+
+  it('rejects worker reasoning when the saved model changes during lookup', async () => {
+    const f = await fixture()
+    f.set({ chatModel: 'sonnet' })
+    vi.spyOn(f.sessions, 'models').mockImplementationOnce(async () => {
+      f.set({ chatModel: 'other' })
+      return [{ value: 'sonnet', name: 'Sonnet', reasoning: [{ value: 'high', says: '' }] }]
+    })
+    await expect(operationsFor(f).run(['sessions', 'start', '--project', f.root, '--text', 'Work', '--goal', 'Check', '--reasoning', 'high'], 'changed')).rejects.toThrow('default model changed')
+    expect(f.made).toHaveLength(0)
+  })
+
+  it('applies worker reasoning to one task and keeps it on follow-up', async () => {
+    const f = await fixture(0, { claudeModels: async () => [
+      { value: 'sonnet', name: 'Sonnet', reasoning: [{ value: 'high', says: '' }, { value: 'low', says: '' }] },
+    ] })
+    f.set({ providerReasoning: [{ provider: 'claude', reasoning: 'low' }] })
+    const ops = operationsFor(f)
+    const start = ['sessions', 'start', '--project', f.root, '--text', 'Work', '--goal', 'Verified', '--model', 'sonnet']
+    const caps: object = JSON.parse(await ops.run(['capabilities'], 'caps')) as object
+    expect(caps).toHaveProperty('commands', expect.arrayContaining([expect.stringMatching(/^sessions start .*--reasoning/)]))
+    const receipt = JSON.parse(await ops.run([...start, '--reasoning', 'high'], 'high')) as { id: string }
+    expect(receipt).toMatchObject({ model: 'sonnet', reasoning: 'high', reasoningSource: 'task' })
+    expect(f.made.at(-1)).toMatchObject({ model: 'sonnet', reasoning: 'high' })
+    f.finish(receipt.id, 'Ready')
+    await ops.run(['sessions', 'send', '--id', receipt.id, '--text', 'Check again'], 'more')
+    expect(f.notes.all()[receipt.id]?.reasoning).toBe('high')
+    expect(JSON.parse(await ops.run(['sessions', 'show', '--id', receipt.id], 'read'))).toMatchObject({ model: 'sonnet', reasoning: 'high' })
+    await ops.run(start, 'inherited')
+    expect(f.made.at(-1)?.reasoning).toBe('low')
+    const reset = JSON.parse(await ops.run([...start, '--reasoning', 'default'], 'reset')) as { id: string }
+    expect(f.made.at(-1)?.reasoning).toBe('')
+    expect(JSON.parse(await ops.run(['sessions', 'show', '--id', reset.id], 'show-default'))).toMatchObject({ reasoning: 'default' })
+    expect(f.settings().providerReasoning).toEqual([{ provider: 'claude', reasoning: 'low' }])
+  })
+
+  it('validates worker reasoning against the saved or advertised default model before creation', async () => {
+    const f = await fixture(0, { claudeModels: async () => [
+      { value: 'sonnet', name: 'Sonnet', isDefault: true, reasoning: [{ value: 'high', says: '' }] },
+      { value: 'opus', name: 'Opus', reasoning: [{ value: 'max', says: '' }] },
+      { value: 'other', name: 'Other' },
+    ] })
+    const ops = operationsFor(f)
+    const start = ['sessions', 'start', '--project', f.root, '--text', 'Work', '--goal', 'Verified', '--reasoning']
+    for (const level of ['max', 'fake', '']) await expect(ops.run([...start, level], 'bad-' + level)).rejects.toThrow(/reasoning/)
+    await expect(ops.run([...start, 'high', '--model', 'other'], 'unsupported')).rejects.toThrow(/reasoning/)
+    expect(f.made).toHaveLength(0)
+    const receipt = JSON.parse(await ops.run([...start, 'high'], 'automatic')) as { model: string }
+    expect(receipt.model).toBe('sonnet')
+    expect(f.made.at(-1)).toMatchObject({ model: 'sonnet', reasoning: 'high' })
+    f.set({ chatModel: 'opus' })
+    await ops.run([...start, 'max'], 'saved')
+    expect(f.made.at(-1)).toMatchObject({ model: 'opus', reasoning: 'max' })
+    await expect(ops.run([...start, 'high'], 'wrong-level')).rejects.toThrow(/reasoning/)
+    expect(f.made).toHaveLength(2)
+  })
+
   it('validates explicit models before creation, reports selection and preserves existing workers', async () => {
     const f = await fixture()
     const ops = operationsFor(f)
