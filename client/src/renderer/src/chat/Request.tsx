@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { LINK_KINDS, START_LINK_KINDS, parentOf } from '../../../shared/task-links'
 
-import { homeOf, taskNumber } from '../../../shared/api'
+import { columnOf, homeOf, taskNumber } from '../../../shared/api'
 import type { ChatSession, Lineup, SessionItem } from '../../../shared/api'
 import { projectColor } from '../../../shared/project-color'
 import { ON_PHONE } from '../on-phone'
@@ -9,6 +9,7 @@ import { Icon } from '../ui/Icon'
 import { Menu } from '../ui/Menu'
 import { projectName, tint } from './project'
 import { startedFrom } from './started'
+import { cardSays } from './Tasks'
 import type { Chat } from './useChat'
 
 /**
@@ -426,6 +427,8 @@ export function StartedMenu({
     <Menu anchor={anchor} choices={[]} title="Children" onPick={() => undefined} onClose={onClose}>
       {startedFrom(chat.sessions, id).map(({ session, depth }) => {
         const said = childSaid(session)
+        // What its own card says ("Waiting for a slot", "Stopped by an error"), else the column it stands in.
+        const stands = cardSays(session) ?? { words: session.status === 'blocked' ? 'Blocked' : columnOf(session.status).title, tone: said.tone }
         const reports = session.parentFollowed === true
         return (
           <div key={session.id} className="started-item">
@@ -439,8 +442,8 @@ export function StartedMenu({
               chat.goTo(session.id)
             }}
           >
-            <span className={`state-said ${said.tone}`}>
-              <span className="state-dot" />
+            <span className={`started-state ${said.tone}`} role="img" aria-label={said.words}>
+              <Icon name={said.icon} size={14} />
             </span>
             <span className="started-words">
               <span className="started-title">{session.title}</span>
@@ -449,7 +452,7 @@ export function StartedMenu({
                   {projectName(homeOf(session))}
                 </span>
                 {' · '}
-                <span className={`state-said ${said.tone}`}>{said.words}</span>
+                <span className={`state-said ${stands.tone}`}>{stands.words}</span>
                 {reports ? ' · reporting' : null}
               </span>
             </span>

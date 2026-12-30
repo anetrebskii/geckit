@@ -4729,9 +4729,9 @@ html.phone .request-foot .request-reply {
   opacity: 0.6;
 }
 
-.started-row > .state-said {
+.started-row > .started-state {
   flex: none;
-  margin-top: 6px;
+  margin-top: 2px;
 }
 
 .started-words {
@@ -16353,21 +16353,25 @@ html.phone .phone-team-block .employee-section-head h3 {
 }
 
 /* How the task stands, in the icons and colours its request row uses. */
-.manager-work-state {
+.manager-work-state,
+.started-state {
   display: inline-flex;
   flex: none;
   color: var(--text-faint);
 }
 
-.manager-work-state.said-working {
+.manager-work-state.said-working,
+.started-state.said-working {
   color: var(--accent);
 }
 
-.manager-work-state.said-asks {
+.manager-work-state.said-asks,
+.started-state.said-asks {
   color: var(--warning-text);
 }
 
-.manager-work-state.said-done {
+.manager-work-state.said-done,
+.started-state.said-done {
   color: var(--done-solid);
 }
 
