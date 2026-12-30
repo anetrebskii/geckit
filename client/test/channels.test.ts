@@ -923,3 +923,47 @@ it('Slack: persists a consumed reply before reporting an uncertain answer, so it
   expect(run.answered).toEqual([[thread, 'first', 'allow']])
   await run.channel.stop()
 })
+
+it('keeps reconnecting Slack through network failures instead of stopping after one', async () => {
+  vi.useFakeTimers()
+  try {
+    const statuses: string[] = []
+    let down = 0
+    const opens: number[] = []
+    const fetch = (async (url: string) => {
+      const method = url.split('/').at(-1)
+      if (method === 'apps.connections.open') { opens.push(Date.now()); if (down-- > 0) throw new TypeError('fetch failed') }
+      return { status: 200, json: async () => method === 'auth.test' ? { ok: true, user_id: 'B1', team_id: 'T1' } : method === 'apps.connections.open' ? { ok: true, url: 'wss://example' } : { ok: true } }
+    }) as unknown as typeof globalThis.fetch
+    const context = { id: 'channel:slack', log: { path: '', write: () => undefined }, secret: () => 'x', store: { get: () => undefined, set: () => undefined }, status: (state: string) => statuses.push(state), conversations: { manager: () => undefined } } as unknown as ChannelContext
+    const channel = createSlack(context, { fetch, WebSocket: FakeSocket as unknown as SlackTransport['WebSocket'] })
+    await channel.start()
+    down = 3
+    FakeSocket.last?.listeners.close?.()
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(opens.length).toBe(5)
+    expect(statuses).not.toContain('failed')
+    FakeSocket.last?.emit({ type: 'hello' })
+    expect(statuses.at(-1)).toBe('connected')
+    await channel.stop()
+  } finally { vi.useRealTimers() }
+})
+
+it('starts a channel again after its start failed', async () => {
+  const { channels, deps } = await setup()
+  await channels.dispose()
+  let starts = 0
+  const flaky = { info: { id: 'channel:flaky' as const, name: 'Flaky', icon: 'chat', fields: [], capabilities: ['conversations' as const] }, path: 'built-in', module: {
+    migrate: (migration: ChannelMigration) => { if (migration.created) migration.configure({ enabled: true }) },
+    create: () => ({ start: async () => { if (starts++ === 0) throw new Error('Flaky: connection failed.') }, stop: async () => undefined }),
+  } }
+  const again = new Channels({ ...deps, builtIns: [flaky] })
+  vi.useFakeTimers({ toFake: ['setTimeout'] })
+  try {
+    await again.start()
+    expect(again.view().channels.find((one) => one.id === 'channel:flaky')).toMatchObject({ state: 'failed', says: 'Flaky: connection failed. Trying again in 5 s.' })
+    await vi.advanceTimersByTimeAsync(5_000)
+    await vi.waitFor(() => expect(again.view().channels.find((one) => one.id === 'channel:flaky')?.state).toBe('connected'))
+    expect(starts).toBe(2)
+  } finally { vi.useRealTimers(); await again.dispose() }
+})

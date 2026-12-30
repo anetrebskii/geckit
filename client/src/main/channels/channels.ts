@@ -479,7 +479,7 @@ export class Channels {
     }))
   }
 
-  async #launch(id: ChannelId, running: Running): Promise<void> {
+  async #launch(id: ChannelId, running: Running, attempt = 0): Promise<void> {
     const alive = { value: true }
     running.alive = alive
     running.state = 'starting'
@@ -494,8 +494,14 @@ export class Channels {
       if (alive.value && running.state === 'starting') running.state = 'connected'
     } catch (error) {
       if (!alive.value) return
+      // A start that failed (often the network, after a restart or sleep) is tried again, so the channel never stays down for good.
+      const delay = Math.min(300_000, 5_000 * 2 ** Math.min(attempt, 6))
       running.state = 'failed'
-      running.says = message(error)
+      running.says = `${message(error)} Trying again in ${String(delay / 1000)} s.`
+      setTimeout(() => {
+        if (!alive.value || this.#stopped) return
+        void this.#halt(running).then(() => { if (running.alive === alive && !this.#stopped) return this.#launch(id, running, attempt + 1) })
+      }, delay).unref?.()
     }
     this.#emit()
   }

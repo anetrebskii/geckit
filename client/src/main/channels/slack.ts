@@ -171,6 +171,7 @@ export function createSlack(context: ChannelContext, transport: SlackTransport =
   let socket: SlackSocket | undefined
   let stopped = false
   let retry: ReturnType<typeof setTimeout> | undefined
+  let failures = 0
   const watching = new Map<string, () => void>()
   const approvals = new Map<string, ApprovalQueue>()
   const names = new Map<string, string>()
@@ -514,7 +515,7 @@ export function createSlack(context: ChannelContext, transport: SlackTransport =
     opened.addEventListener('message', (message) => {
       let envelope: { readonly type?: string; readonly envelope_id?: string; readonly payload?: SlackAction & { readonly event?: SlackEvent } }
       try { envelope = JSON.parse(String(message.data)) as typeof envelope } catch { return }
-      if (envelope.type === 'hello') { context.status('connected', 'Listening'); for (const queue of approvals.values()) queue.refresh() }
+      if (envelope.type === 'hello') { failures = 0; context.status('connected', 'Listening'); for (const queue of approvals.values()) queue.refresh() }
       if (envelope.type === 'disconnect') opened.close()
       if (envelope.envelope_id !== undefined) opened.send(JSON.stringify({ envelope_id: envelope.envelope_id }))
       if (envelope.type === 'interactive' && envelope.payload !== undefined) void pressed(envelope.payload).catch((error: Error) => context.log.write('warn', 'slack.interaction.failed', { reason: said(error) }))
@@ -527,11 +528,21 @@ export function createSlack(context: ChannelContext, transport: SlackTransport =
         void next.then(() => { if (incoming.get(route) === next) incoming.delete(route) })
       }
     })
-    opened.addEventListener('close', () => {
-      if (stopped) return
-      context.status('starting', 'Reconnecting to Slack')
-      retry = setTimeout(() => { void connect().catch((error: unknown) => context.status('failed', said(error))) }, 5_000)
-    })
+    opened.addEventListener('close', () => { if (socket === opened) reconnect() })
+  }
+  // Each failed attempt waits longer, up to a minute; only Slack refusing the token itself stops it.
+  const reconnect = (): void => {
+    if (stopped) return
+    failures++
+    context.status('starting', 'Reconnecting to Slack')
+    clearTimeout(retry)
+    retry = setTimeout(() => {
+      void connect().catch((error: unknown) => {
+        context.log.write('warn', 'slack.reconnect.failed', { reason: said(error) })
+        if (error instanceof SlackApiFailure && /: (invalid_auth|not_authed|account_inactive|token_revoked|token_expired|not_allowed_token_type)$/.test(error.message)) context.status('failed', said(error))
+        else reconnect()
+      })
+    }, Math.min(60_000, 5_000 * 2 ** Math.min(failures - 1, 4)))
   }
 
   return {
