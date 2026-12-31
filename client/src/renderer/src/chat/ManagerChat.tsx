@@ -17,7 +17,8 @@ import { childSaid } from './Request'
 import { checklistDone, checklistProgress } from '../../../shared/checklists'
 import { Transcript } from './Transcript'
 import { ManagerHistory } from './ManagerHistory'
-import { ManagerComposer, NEW_CONVERSATION } from './ManagerComposer'
+import { ManagerComposer } from './ManagerComposer'
+import { NEW_CONVERSATION } from './manager-drafts'
 import { managerAssistant } from './manager-label'
 import { COMPACT_ASK, ManagerStatus, cantCompact } from './ManagerStatus'
 import { money } from '../../../shared/provider-usage'
@@ -296,6 +297,7 @@ function Details({ rows, actions = [], onAction = noop }: { readonly rows: reado
 }
 
 export function ManagerChat({ view: all, settings, connected = true, onSettings, onOpen, onBack, head, tail, initial = MANAGER_MAIN_THREAD, renameFirst = false }: { readonly initial?: string; readonly renameFirst?: boolean; readonly onBack?: (() => void) | undefined; readonly view: ManagerView; readonly settings: Settings; readonly connected?: boolean; readonly onSettings?: (() => void) | undefined; readonly onOpen?: ((id: string) => void) | undefined; readonly head?: React.ReactNode; readonly tail?: React.ReactNode }): React.JSX.Element {
+  const drop = useRef<(files: File[]) => void>(null)
   const [chosen, setChosen] = useState(initial)
   const [sideWidth, setSideWidth] = useWidth('managerThreadsWidth', SIDE_WIDTH)
   const [workWidth, setWorkWidth] = useWidth('managerTasksWidth', WORK_WIDTH)
@@ -411,7 +413,14 @@ export function ManagerChat({ view: all, settings, connected = true, onSettings,
       {drafting ? null : <ManagerHistory view={view} thread={thread} connected={connected} clearAsked={clearAsked} onDeleted={() => setPicked(MANAGER_MAIN_THREAD)} />}
     </span>
   </div>
-  const chat = <div className="manager-chat">
+  const chat = <div className="manager-chat" onDragOver={(event) => {
+    if (event.dataTransfer.types.includes('Files')) event.preventDefault()
+  }} onDrop={(event) => {
+    if (!event.dataTransfer.types.includes('Files')) return
+    event.preventDefault()
+    event.stopPropagation()
+    drop.current?.(Array.from(event.dataTransfer.files))
+  }}>
     {ON_PHONE && phoneBar !== undefined ? phoneBar : toolbar}
     {notices.length === 0 && !recoverable && !setUp ? null : <div className="manager-inspection-info">
       {notices}
@@ -419,7 +428,7 @@ export function ManagerChat({ view: all, settings, connected = true, onSettings,
       {setUp ? <button type="button" className="quiet small" onClick={onSettings}>Open Manager in Team</button> : null}
     </div>}
     <History key={view.session?.id ?? thread?.id ?? 'manager'} view={view} connected={connected} onReady={historyRead} onVoice={talking ? setVoice : undefined} />
-    <ManagerComposer voiceItems={talking ? voice.items : undefined}
+    <ManagerComposer key={`${thread?.id ?? MANAGER_MAIN_THREAD}:${view.historyRevision ?? ''}`} drop={drop} voiceItems={talking ? voice.items : undefined}
       onVoice={(on) => setVoice(on ? { id: activeSession ?? '', items: EMPTY } : undefined)}
       view={view} settings={settings} connected={connected} historyReady={view.session === undefined
         ? thread?.session === undefined && !(drafting && made !== undefined)

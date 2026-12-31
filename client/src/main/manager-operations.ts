@@ -512,16 +512,21 @@ export class ManagerOperations {
       if (isRemote(worker.root)) throw new Error('Channel file transfer to or from SSH workers is unavailable. Use a local worker or an explicitly authorized host transfer; no local fallback was used.')
       if (!settings.chatProviders.includes(providerOf(worker.id))) throw new Error('This worker provider is disabled. Enable it in GeckIt before handing off files.')
       let isolated = domain === 'channels' && !owner || team
+      const belongsToThread = (): boolean => {
+        if (domain === 'attachments' && this.#deps.trackedBy) return this.#deps.trackedBy(worker.id)?.id === thread
+        const note = this.#deps.notes.all()[worker.id]
+        return (domain === 'channels' || !note?.managerUntracked) && (note?.managerThread ?? MANAGER_MAIN_THREAD) === thread
+      }
       const currentFileWorker = async (): Promise<void> => {
         await this.#currentWorker(worker, managerSession)
-        if (isolated && (this.#deps.notes.all()[worker.id]?.managerThread ?? (domain === 'channels' ? MANAGER_MAIN_THREAD : undefined)) !== thread) throw new Error('The worker belongs to another Manager thread.')
+        if (isolated && !belongsToThread()) throw new Error('The worker belongs to another Manager thread.')
       }
       if (domain === 'attachments') {
         if (this.#deps.attachments === undefined) throw new Error('Attachment storage is unavailable.')
         const instruction = required(flags, '--text')
         const input = this.#deps.attachments.read(required(flags, '--attachment'), thread)
         isolated = input.attachment.scope !== undefined
-        if (input.attachment.scope !== undefined && this.#deps.notes.all()[worker.id]?.managerThread !== thread) throw new Error('This attachment and worker belong to different Manager threads.')
+        if (isolated && !belongsToThread()) throw new Error('This attachment and worker belong to different Manager threads.')
         const relativePath = `.geckit-attachments/${input.attachment.id}/${attachmentFilename(input.attachment.name)}`
         const root = await realpath(worker.root)
         for (const directory of ['.geckit-attachments', `.geckit-attachments/${input.attachment.id}`]) {

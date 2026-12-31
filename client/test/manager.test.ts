@@ -5,7 +5,7 @@ import type { ChannelFileReceipt, ChannelFileSender } from '../src/main/channels
 import { Employees } from '../src/main/employees'
 import { configuration } from '../src/core/configuration'
 import { existsSync } from 'node:fs'
-import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:net'
@@ -284,6 +284,107 @@ describe('Manager app conversation', () => {
     off()
     expect(changed.length).toBeGreaterThan(0)
     expect(changed.every((view) => view.appChat === true)).toBe(true)
+  })
+
+  it('hands an app attachment to a main-thread worker only while it belongs to that thread', async () => {
+    const f = await fixture()
+    await f.manager.configure({ enabled: true })
+    const session = await f.manager.open()
+    const file = { name: 'report.txt', media: 'text/plain', data: Buffer.from('Report').toString('base64') }
+    await f.manager.sendApp({ id: 'app:handoff', text: 'Review', session, files: [file] })
+    const attachments = new ChannelAttachments(f.directory)
+    const [attachment] = await readdir(attachments.directory)
+    if (!attachment) throw new Error('Missing attachment')
+    const ops = new ManagerOperations({ attachments, sessions: f.sessions, notes: f.notes, settings: f.settings, saveSettings: () => f.settings(), owner: 'manager', managed: (id) => f.manager.manages(id), managerSession: () => session })
+    const worker = await f.sessions.startManaged({ root: f.root, mode: 'manual', text: 'Review' }, 'manager', 'app-worker')
+    const args = ['attachments', 'send', '--attachment', attachment, '--id', worker, '--text', 'Read this']
+    const note = f.notes.all()[worker] ?? {}
+    f.notes.set(worker, { ...note, managerThread: 'other' })
+    await expect(ops.run(args, 'wrong-thread')).rejects.toThrow(/thread/)
+    f.notes.set(worker, { ...note, managerUntracked: true })
+    await expect(ops.run(args, 'untracked')).rejects.toThrow(/thread/)
+    expect(existsSync(join(f.root, '.geckit-attachments'))).toBe(false)
+    f.notes.set(worker, note)
+    const copy = JSON.parse(await ops.run(args, 'same-thread')) as { path: string }
+    expect(await readFile(copy.path, 'utf8')).toBe('Report')
+  })
+
+  it('keeps simultaneous retries of a new app attachment in one conversation', async () => {
+    const f = await fixture()
+    const view = await f.manager.configure({ enabled: true })
+    const request = { id: 'app:double', text: '', create: {}, files: [{ name: 'brief.txt', media: 'text/plain', data: 'YWJj' }] }
+    const [first, second] = await Promise.all([f.manager.sendApp(request), f.manager.sendApp(request)])
+    expect(first.session).toBe(second.session)
+    expect(first.thread).toMatch(/^geckit:/)
+    expect(f.manager.receipt(request.id)?.thread).toBe(first.thread)
+    expect((await f.manager.view()).threads).toHaveLength((view.threads?.length ?? 0) + 1)
+    expect(await readdir(new ChannelAttachments(f.directory).directory)).toHaveLength(1)
+  })
+
+  it('delivers app files once and binds the receipt to their contents', async () => {
+    const f = await fixture()
+    const view = await f.manager.configure({ enabled: true })
+    expect(view.appFiles).toBe(true)
+    if (!view.session) throw new Error('Missing Manager session')
+    const deliver = vi.spyOn(f.sessions, 'sendManager')
+    const doc = { name: 'notes.txt', media: 'text/plain', data: Buffer.from('File contents').toString('base64') }
+    const image = { name: 'shot.png', media: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==' }
+    const request = { id: 'app:files', text: 'Check both', session: view.session.id, files: [doc, image] }
+    await Promise.all([f.manager.sendApp(request), f.manager.sendApp(request)])
+    await vi.waitFor(() => expect(f.sent).toHaveLength(1))
+    expect(f.sent[0]?.text).toContain('File contents')
+    expect(deliver.mock.calls[0]?.[0].images).toEqual([{ media: image.media, data: image.data }])
+    const visible = (await f.manager.inspect(request.session)).items.find((item) => item.kind === 'mine')
+    expect(visible).toMatchObject({ text: 'Check both\n📎 notes.txt, shot.png' })
+    await expect(f.manager.sendApp({ ...request, files: [{ ...doc, data: 'YWJj' }, image] })).rejects.toThrow('different request')
+    expect(await f.reload().sendApp(request)).toMatchObject({ session: request.session })
+    expect(f.sent).toHaveLength(1)
+  })
+
+  it('accepts an attachment alone in a new phone conversation and scopes it to that thread', async () => {
+    const f = await fixture()
+    await f.manager.configure({ enabled: true })
+    const file = { name: 'brief.pdf', media: 'application/pdf', data: 'JVBERg==' }
+    const receipt = await f.manager.sendApp({ id: 'app:only', text: '', create: {}, files: [file] }, 'phone')
+    await vi.waitFor(() => expect(f.sent.some((one) => one.text.includes('brief.pdf'))).toBe(true))
+    const thread = (await f.manager.view()).threads?.find((one) => one.session === receipt.session)
+    const cache = new ChannelAttachments(f.directory)
+    const [id] = await readdir(cache.directory)
+    if (!id || !thread) throw new Error('Missing attachment or thread')
+    const visible = (await f.manager.inspect(receipt.session)).items.find((item) => item.kind === 'mine')
+    expect(visible).toMatchObject({ text: '📎 brief.pdf' })
+    expect(cache.read(id, thread.id).bytes.toString()).toBe('%PDF')
+    expect(() => cache.read(id, 'main')).toThrow('unavailable')
+  })
+
+  it('leaves no new app attachment or conversation when storage or opening fails', async () => {
+    const f = await fixture()
+    const view = await f.manager.configure({ enabled: true })
+    const request = { id: 'app:rollback', text: '', create: {}, files: [{ name: 'brief.pdf', media: 'application/pdf', data: 'JVBERg==' }] }
+    const cache = new ChannelAttachments(f.directory)
+    const existing = cache.put(Buffer.from('kept'), 'kept.txt', 'text/plain')
+    const full = vi.spyOn(ChannelAttachments.prototype, 'stage').mockImplementationOnce(() => { throw new Error('Attachment storage is full') })
+    try { await expect(f.manager.sendApp(request)).rejects.toThrow('storage is full') } finally { full.mockRestore() }
+    const open = vi.spyOn(f.manager, 'open').mockRejectedValueOnce(new Error('Cannot open'))
+    try { await expect(f.manager.sendApp(request)).rejects.toThrow('Cannot open') } finally { open.mockRestore() }
+    expect(f.manager.receipt(request.id)).toBeUndefined()
+    expect((await f.manager.view()).threads).toHaveLength(view.threads?.length ?? 0)
+    expect(await readdir(cache.directory)).toEqual([existing.id])
+    await expect(f.manager.sendApp(request)).resolves.toMatchObject({ id: request.id })
+  })
+
+  it('rejects invalid batches before creating a conversation or saving partial input', async () => {
+    const f = await fixture()
+    const view = await f.manager.configure({ enabled: true })
+    const file = { name: 'brief.pdf', media: 'application/pdf', data: 'JVBERg==' }
+    const start = { id: 'app:invalid', text: 'Check', create: {} }
+    for (const files of [[file, { ...file, data: 'broken!' }], [{ ...file, data: '' }], Array.from({ length: 9 }, () => file)]) {
+      await expect(f.manager.sendApp({ ...start, files })).rejects.toThrow(/attachment|files/i)
+    }
+    expect(f.manager.receipt(start.id)).toBeUndefined()
+    expect((await f.manager.view()).threads?.length).toBe(view.threads?.length)
+    expect(await readdir(new ChannelAttachments(f.directory).directory)).toEqual([])
+    expect(f.sent).toHaveLength(0)
   })
 
   it('accepts app messages without Telegram once, queues across channels and keeps receipts after restart and pruning', async () => {

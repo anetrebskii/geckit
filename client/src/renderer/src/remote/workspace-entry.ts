@@ -14,6 +14,10 @@ function scopedStorage(storage: Storage, prefix: string): Storage {
   }
 }
 
+declare global {
+  interface Window { geckitWorkspaceId?: string }
+}
+
 let mounted = false
 window.mountRemoteWorkspace = async ({ connection, server, phone, source, onSignIn }: WorkspaceMount): Promise<void> => {
   if (mounted) return
@@ -21,6 +25,7 @@ window.mountRemoteWorkspace = async ({ connection, server, phone, source, onSign
   document.documentElement.classList.toggle('phone', phone)
   document.documentElement.classList.toggle('framed', phone || window.parent.document.documentElement.classList.contains('framed'))
   document.documentElement.classList.add('remote-workspace-page')
+  window.geckitWorkspaceId = server.id
   if (phone) {
     const app = window.parent
     if (app.geckitDictate !== undefined) window.geckitDictate = app.geckitDictate

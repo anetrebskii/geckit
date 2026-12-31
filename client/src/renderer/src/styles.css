@@ -16045,6 +16045,43 @@ html.phone .phone-team-block .employee-section-head h3 {
   min-block-size: 0;
 }
 
+.manager-files {
+  align-items: center;
+  max-height: 160px;
+  overflow: auto;
+  padding-bottom: 7px;
+}
+
+.manager-file {
+  max-width: min(240px, 100%);
+}
+
+.manager-file-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 12px 9px 9px;
+  font-size: 13px;
+  line-height: 18px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.manager-file-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.manager-file-preview {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  line-height: 0;
+}
+
 .manager-composer-hint:empty {
   display: none;
 }

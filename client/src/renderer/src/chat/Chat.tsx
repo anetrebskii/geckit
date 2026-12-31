@@ -668,7 +668,7 @@ export function Chat(): React.JSX.Element {
         if (!event.dataTransfer.types.includes('Files')) return
         event.preventDefault()
         event.dataTransfer.dropEffect = 'copy'
-        setOver(!making && !asking)
+        setOver(!making && !asking && (place !== 'manager' || raised))
       }}
       onDragLeave={(event) => {
         if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
@@ -678,7 +678,7 @@ export function Chat(): React.JSX.Element {
         if (!event.dataTransfer.types.includes('Files')) return
         event.preventDefault()
         setOver(false)
-        if (making || asking) return
+        if (making || asking || (place === 'manager' && !raised)) return
         addFiles([...event.dataTransfer.files])
       }}
     >
