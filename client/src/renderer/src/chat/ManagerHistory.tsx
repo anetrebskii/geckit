@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 
 import type { ManagerHistoryRequest, ManagerThread, ManagerView } from '../../../shared/manager'
 import { MANAGER_MAIN_THREAD } from '../../../shared/manager'
+import { discardDraft } from './manager-drafts'
 import { useBack } from '../phone-back'
 import { Icon } from '../ui/Icon'
 import { Menu } from '../ui/Menu'
@@ -68,6 +69,6 @@ export function ManagerHistory({ view, thread, connected, onDeleted, clearAsked 
       if (action !== 'clear' && action !== 'delete') return
       ask(action)
     }} />}
-    {target === undefined ? null : <Confirm target={target} opener={opener} onClose={() => setTarget(undefined)} onDone={() => { if (target.request.action === 'delete') onDeleted(); setTarget(undefined) }} />}
+    {target === undefined ? null : <Confirm target={target} opener={opener} onClose={() => setTarget(undefined)} onDone={() => { if (target.request.action === 'delete') { discardDraft(target.request.id, target.request.historyRevision); onDeleted() } setTarget(undefined) }} />}
   </>
 }

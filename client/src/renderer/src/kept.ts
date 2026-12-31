@@ -30,13 +30,27 @@ export async function readKept<T>(key: string): Promise<T | undefined> {
 }
 
 export async function keep(key: string, value: unknown): Promise<void> {
+  await keepEntries([[key, value]])
+}
+
+/** Save related entries together, including deletions. A failed write must also settle. */
+export async function keepEntries(entries: readonly [string, unknown][]): Promise<boolean> {
   const db = await database()
-  if (db === undefined) return
-  await new Promise<void>((done) => {
-    const writing = db.transaction('kept', 'readwrite')
-    if (value === undefined) writing.objectStore('kept').delete(key)
-    else writing.objectStore('kept').put(value, key)
-    writing.oncomplete = () => done()
-    writing.onerror = () => done()
+  if (db === undefined) return false
+  return new Promise<boolean>((done) => {
+    let writing: IDBTransaction | undefined
+    try {
+      writing = db.transaction('kept', 'readwrite')
+      writing.oncomplete = () => done(true)
+      writing.onabort = () => done(false)
+      const store = writing.objectStore('kept')
+      for (const [key, value] of entries) {
+        if (value === undefined) store.delete(key)
+        else store.put(value, key)
+      }
+    } catch {
+      try { writing?.abort() } catch { /* Already finished. */ }
+      done(false)
+    }
   })
 }

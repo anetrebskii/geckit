@@ -69,7 +69,7 @@ block-beta
   style s2 fill:#dbeafe,stroke:#2563eb
 ```
 
-The card line and Session info do not depend on the window and come with the core. The window layout is built on top of spec 021's header and transcript. The list is shown whenever Manager is on (`manager-conversations.md`). The composer keeps one draft for all threads: text typed in one thread stays in the field when another is opened, and the line under it says where Manager's answer goes.
+The card line and Session info do not depend on the window and come with the core. The window layout is built on top of spec 021's header and transcript. The list is shown whenever Manager is on (`manager-conversations.md`). The composer keeps text and attachments in a separate draft for each thread on each computer. Switching threads restores the matching draft. The line below the field says where Manager’s answer goes.
 
 ### Reply formatting skills (2026-11-13)
 

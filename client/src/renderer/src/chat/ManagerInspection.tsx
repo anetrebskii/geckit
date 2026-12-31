@@ -11,7 +11,7 @@ import { Icon } from '../ui/Icon'
 import { EmployeeAvatar } from '../employees/Employees'
 import { managerFace } from '../employees/TeamManager'
 import { ManagerChat, threadFrom, threadName, threadOrder } from './ManagerChat'
-import { NEW_CONVERSATION } from './ManagerComposer'
+import { discardDraft, NEW_CONVERSATION } from './manager-drafts'
 import { SwipeRow } from './SwipeRow'
 import { Menu } from '../ui/Menu'
 import { ago } from './time'
@@ -109,7 +109,7 @@ function ManagerList({ view, connected, onPick, onRename }: { readonly view: Man
   const threads = threadOrder(view.threads ?? [])
   const remove = (thread: ManagerThread): void => {
     setError('')
-    void window.geckit.manager.history({ id: thread.id, ...(thread.session === undefined ? {} : { session: thread.session }), historyRevision: thread.historyRevision, action: 'delete' }).catch((caught: Error) => setError(caught.message))
+    void window.geckit.manager.history({ id: thread.id, ...(thread.session === undefined ? {} : { session: thread.session }), historyRevision: thread.historyRevision, action: 'delete' }).then(() => discardDraft(thread.id, thread.historyRevision)).catch((caught: Error) => setError(caught.message))
   }
   return <>
     {!connected ? <div className="phone-note">Computer disconnected. Reconnect to send.</div> : null}

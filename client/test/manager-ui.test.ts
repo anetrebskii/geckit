@@ -292,6 +292,12 @@ describe('Manager threads in the window', () => {
     { id: 'main', title: 'Manager', labels: {}, session: 'manager-main', conversation: backing, provider: 'claude', model: '', state: 'idle', at: 10, owns: [] },
   ] }
 
+  it('offers attachments only when the Manager service can accept them', () => {
+    const render = (files: boolean) => renderToStaticMarkup(createElement(ManagerChat, { view: { ...threaded, appChat: true, appFiles: files }, settings: DEFAULT_SETTINGS }))
+    expect(render(true)).toContain('aria-label="Attach files"')
+    expect(render(false)).not.toContain('aria-label="Attach files"')
+  })
+
   it('offers voice mode in new and existing desktop Manager chats only, excluding posted channel threads', () => {
     const render = (initial: string) => renderToStaticMarkup(createElement(ManagerChat, { view: { ...threaded, appChat: true }, initial, settings: DEFAULT_SETTINGS }))
     const label = 'aria-label="Start voice mode"'

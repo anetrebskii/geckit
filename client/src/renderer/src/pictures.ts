@@ -19,11 +19,11 @@ const MOST = 5_000_000
 
 export const canShow = (file: File): boolean => KINDS.has(file.type)
 
-const dataUrl = (file: File): Promise<string> =>
+export const dataUrl = (file: File): Promise<string> =>
   new Promise((ok, fail) => {
     const reader = new FileReader()
     reader.onload = () => ok(String(reader.result))
-    reader.onerror = () => fail(new Error('The picture could not be read'))
+    reader.onerror = () => fail(new Error('The file could not be read'))
     reader.readAsDataURL(file)
   })
 

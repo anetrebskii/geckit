@@ -4,12 +4,20 @@ import type { ChatSession, ManagerLabels, SessionItem, SessionItems, SessionMess
 export const MANAGER_CHAT_GUIDANCE = 'Open Manager chat to send a request.'
 export const MANAGER_CHAT_UPDATE = 'Manager chat needs a service update. Finish active work, then restart GeckIt.'
 
+export const MANAGER_FILE_COUNT = 8
+// Base64, text and the RPC envelope must fit the remote channel's 8M character limit.
+export const MANAGER_REMOTE_BYTES = 5 * 1024 * 1024
+export type ManagerFile = { readonly name: string; readonly media: string; readonly data: string }
+
 export type ManagerSendRequest = Pick<Extract<SessionItem, { kind: 'mine' }>, 'id' | 'text'> & Pick<SessionMessage, 'session'> & {
+  readonly files?: ManagerFile[]
   /** Starts a new conversation with this message, on the model chosen for it or the one Manager settings name. */
   readonly create?: Partial<Pick<ManagerThread, 'model'>>
 }
 export type ManagerRequestReceipt = Pick<ManagerSendRequest, 'id'> & Required<Pick<SessionMessage, 'session'>> & {
   readonly state: 'queued' | 'sending' | 'sent'
+  /** The thread created by this first message, so an unsent draft can follow it. */
+  readonly thread?: string
 }
 export type ManagerQueuedRequest = ManagerRequestReceipt & Pick<Extract<SessionItem, { kind: 'mine' }>, 'text' | 'at'> & {
   readonly source: 'desktop' | 'phone' | 'channel' | 'operator'
@@ -117,6 +125,7 @@ export function managerThreadSaid(thread: Pick<ManagerThread, 'place' | 'from' |
 
 export interface ManagerView extends Pick<ManagerThread, 'historyPending' | 'historyRevision'> {
   readonly appChat?: boolean
+  readonly appFiles?: boolean
   readonly intake?: ManagerIntakeView
   readonly config: ManagerConfig
   readonly state: 'off' | 'idle' | 'working' | 'paused' | 'blocked'
